@@ -127,7 +127,6 @@ gamma = np.log(rh_intake / 100.0) + (b_mag * t_intake) / (c_mag + t_intake)
 t_dp = (c_mag * gamma) / (b_mag - gamma)
 
 # C. Selectable M-Cycle Air Split Ratio (λ = m_pro / m_wor)
-# Format: (eps_wb_max, product_flow_multiplier, evap_water_multiplier, short_label)
 if lambda_choice.startswith("1:1"):
     eps_max, flow_mult, water_mult, lambda_tag = 1.07, 1.00, 0.85, "1:1"
 elif lambda_choice.startswith("1:2"):
@@ -139,7 +138,6 @@ airflow_factor = ((fan_pct / 100.0) ** 0.75) * flow_mult
 bed_permeability = 0.85  # Granular KMnO4 biochar bed resistance
 circ_factor = ((circ_fan_pct / 100.0) ** 0.75) * bed_permeability
 
-# Higher working-air fraction (1:2 and 1:3) evaporates slightly more water in wet channels
 water_req = (20.0 + 45.0 * (fan_pct / 100.0)) * water_mult
 wetness_factor = min(1.0, water_flow / max(1.0, water_req))
 
@@ -174,7 +172,7 @@ X_START, X_END = 155.0, L - WALL
 Y_START, Y_END = WALL, W - WALL
 Z_START, Z_END = WALL + 30.0, H - WALL
 
-nx, ny, nz = 15, 11, 9
+nx, ny, nz = 16, 12, 10
 xg = np.linspace(X_START + 10, X_END - 10, nx)
 yg = np.linspace(Y_START + 10, Y_END - 10, ny)
 zg = np.linspace(Z_START + 10, Z_END - 10, nz)
@@ -184,7 +182,7 @@ norm_x = (X - xg.min()) / (xg.max() - xg.min())
 norm_z = (Z - zg.min()) / (zg.max() - zg.min())
 
 mixing_factor = 1.0 - 0.48 * circ_factor
-spread = (3.4 if is_full else 1.7) * (1.20 - 0.45 * airflow_factor) * mixing_factor
+spread = max(0.6, (3.4 if is_full else 1.7) * (1.20 - 0.45 * airflow_factor) * mixing_factor)
 T_field = (t_core - 0.45 * spread) + spread * (0.65 * norm_x + 0.35 * norm_z)
 
 probes = [
@@ -223,10 +221,9 @@ add_3d_box(fig, WALL, 145, 240, W - WALL, 230, 365, color="#38bdf8", opacity=0.3
 add_3d_box(fig, 40, 130, -8, 4, 215, 305, color="#1e293b", opacity=0.85, name="12V Intake Fans (y=0)")
 add_3d_box(fig, 40, 130, -8, 4, 105, 195, color="#1e293b", opacity=0.85, name="")
 
-# D. Opposite-Side Wet Exhaust Vent on Right Wall (y = W) -> Prevents Short-Circuiting
+# D. Opposite-Side Wet Exhaust Vent on Right Wall (y = W)
 add_3d_box(fig, 45, 125, W - 4, W + 8, 120, 220, color="#dc2626", opacity=0.85, name="Opposite Exhaust Vent (y=W)")
 if fan_pct > 0:
-    # Scale exhaust cone slightly with working-air fraction (larger for 1:2 and 1:3)
     exhaust_cone_size = 18 if lambda_tag == "1:1" else (23 if lambda_tag == "1:2" else 28)
     fig.add_trace(go.Cone(
         x=[85], y=[W + 38], z=[170],
@@ -261,12 +258,22 @@ lid_z1 = lid_z0 + 22
 add_3d_box(fig, 0, L, 0, W, lid_z0, lid_z1, color="#94a3b8", opacity=0.35, name="Insulated Lid")
 add_3d_box(fig, 60, 240, 260, 440, lid_z1, lid_z1 + 6, color="#1d4ed8", opacity=0.85, name="12W Solar Panel")
 
-# I. Translucent Blue -> Red Volumetric Temperature Cloud
+# I. Translucent Blue -> Red Volumetric Temperature Cloud (Smooth, non-sliced mist)
+t_min_box = float(T_field.min()) + 0.05
+t_max_box = float(T_field.max()) - 0.05
 fig.add_trace(go.Volume(
     x=X.flatten(), y=Y.flatten(), z=Z.flatten(),
-    value=T_field.flatten(), isomin=20.0, isomax=36.0, opacity=0.16,
-    surface_count=14, colorscale="RdBu_r",
-    colorbar=dict(title="Internal Temp (°C)", x=1.02), name="Thermal Field"
+    value=T_field.flatten(),
+    isomin=t_min_box,
+    isomax=t_max_box,
+    cmin=20.0,
+    cmax=36.0,
+    opacity=0.03,
+    surface_count=30,
+    caps=dict(x_show=False, y_show=False, z_show=False),
+    colorscale="RdBu_r",
+    colorbar=dict(title="Internal Temp (°C)", x=1.02),
+    name="Thermal Field"
 ))
 
 # J. Fruits & Vegetables Inside Chamber
@@ -284,9 +291,9 @@ fig.add_trace(go.Scatter3d(
 # K. Floating 3D Temperature Probe Callouts
 fig.add_trace(go.Scatter3d(
     x=[p["x"] for p in probes], y=[p["y"] for p in probes], z=[p["z"] for p in probes],
-    mode="markers+text", marker=dict(size=7, color="#0f172a", symbol="diamond"),
+    mode="markers+text", marker=dict(size=7, color="#f8fafc", symbol="diamond", line=dict(color="#0f172a", width=1.5)),
     text=[f"{p['name']}<br><b>{p['T']}°C</b>" for p in probes],
-    textposition="top center", textfont=dict(size=11, color="#0f172a"), name="Temp Probes"
+    textposition="top center", textfont=dict(size=12, color="#f8fafc"), name="Temp Probes"
 ))
 
 fig.update_layout(
