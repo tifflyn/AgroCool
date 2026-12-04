@@ -1,0 +1,14 @@
+# Python environment
+.venv/
+__pycache__/
+*.py[cod]
+
+# Environment and secrets
+.env
+.env.*
+*.key
+*.pem
+
+# IDE and OS
+.vscode/
+.DS_Store
