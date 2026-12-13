@@ -1,5 +1,5 @@
 """
-AgroCool Bio-vault — Farmer Monitoring & ROI Dashboard (Streamlit Web App)
+AgroCool Bio-vault — Farmer Monitoring & ROI Dashboard (Fresh Agri-Tech Light Mode)
 
 Standalone farmer-facing web dashboard separated from the 3D engineering simulator
 (agrocool_sim.py). Connects directly to bench-trial .csv / .json datasets and the
@@ -24,11 +24,11 @@ from sklearn.preprocessing import StandardScaler
 from ml.train_model import FEATURE_COLUMNS, load_dataset
 
 # ============================================================================
-# PAGE CONFIG & STYLING
+# PAGE CONFIG & FRESH AGRI-TECH LIGHT THEME CSS
 # ============================================================================
 st.set_page_config(
     page_title="AgroCool Bio-vault | Farmer Monitor & ROI",
-    page_icon="❄️",
+    page_icon="🌿",
     layout="wide",
     initial_sidebar_state="expanded",
 )
@@ -36,40 +36,303 @@ st.set_page_config(
 st.markdown(
     """
     <style>
-    .hero-card {
-        padding: 1.15rem 1.35rem;
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+
+    html, body, [class*="css"] {
+        font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+        color: #0F172A;
+    }
+
+    /* Clean page spacing */
+    .block-container {
+        padding-top: 1.5rem;
+        padding-bottom: 2.5rem;
+        max-width: 1220px;
+    }
+
+    /* Hide default Streamlit footer & colored top bar */
+    footer { visibility: hidden; }
+    [data-testid="stDecoration"] { display: none; }
+
+    /* Sidebar polish */
+    [data-testid="stSidebar"] {
+        background-color: #FFFFFF;
+        border-right: 1px solid #E2E8F0;
+    }
+
+    /* Top Brand Header */
+    .brand-bar {
+        background: linear-gradient(135deg, #FFFFFF 0%, #ECFDF5 100%);
+        border: 1px solid #D1FAE5;
+        border-radius: 18px;
+        padding: 1.15rem 1.5rem;
+        margin-bottom: 1.1rem;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        box-shadow: 0 4px 18px rgba(5, 150, 105, 0.06);
+    }
+    .brand-left {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+    }
+    .brand-logo {
+        width: 46px;
+        height: 46px;
+        border-radius: 13px;
+        background: linear-gradient(135deg, #059669, #10B981);
+        color: #FFFFFF;
+        font-size: 1.45rem;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        box-shadow: 0 6px 14px rgba(5, 150, 105, 0.25);
+        flex-shrink: 0;
+    }
+    .brand-title {
+        font-size: 1.35rem;
+        font-weight: 800;
+        color: #064E3B;
+        letter-spacing: -0.02em;
+        margin: 0;
+        line-height: 1.2;
+    }
+    .brand-sub {
+        font-size: 0.86rem;
+        color: #475569;
+        margin: 2px 0 0 0;
+    }
+    .brand-pill {
+        background: #FFFFFF;
+        border: 1px solid #A7F3D0;
+        color: #047857;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.76rem;
+        font-weight: 600;
+        padding: 6px 12px;
+        border-radius: 999px;
+    }
+
+    /* Segmented Pill Tabs */
+    .stTabs [data-baseweb="tab-list"] {
+        gap: 8px;
+        background: #FFFFFF;
+        padding: 6px;
         border-radius: 14px;
-        border-left: 6px solid #10b981;
-        background: rgba(16, 185, 129, 0.10);
-        margin-bottom: 1rem;
+        border: 1px solid #E2E8F0;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.03);
+        margin-bottom: 1.1rem;
     }
-    .hero-card.grade-b {
-        border-left-color: #f59e0b;
-        background: rgba(245, 158, 11, 0.12);
+    .stTabs [data-baseweb="tab"] {
+        border-radius: 10px;
+        padding: 8px 18px;
+        font-weight: 600;
+        font-size: 0.9rem;
+        color: #475569;
+        background: transparent;
+        border: none;
     }
-    .hero-card.grade-c {
-        border-left-color: #f97316;
-        background: rgba(249, 115, 22, 0.14);
+    .stTabs [aria-selected="true"] {
+        background: #059669 !important;
+        color: #FFFFFF !important;
+        box-shadow: 0 3px 10px rgba(5, 150, 105, 0.22);
     }
-    .hero-card.grade-d {
-        border-left-color: #ef4444;
-        background: rgba(239, 68, 68, 0.14);
+    .stTabs [data-baseweb="tab-highlight"] {
+        display: none;
     }
-    .led-row {
+
+    /* Hero Freshness Status Card */
+    .hero-card {
+        border-radius: 20px;
+        padding: 1.45rem 1.65rem;
+        margin: 0.75rem 0 1.1rem 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 16px;
+        box-shadow: 0 8px 24px rgba(15, 23, 42, 0.05);
+    }
+    .hero-a {
+        background: linear-gradient(135deg, #ECFDF5 0%, #D1FAE5 100%);
+        border: 1px solid #6EE7B7;
+    }
+    .hero-b {
+        background: linear-gradient(135deg, #FFFBEB 0%, #FEF3C7 100%);
+        border: 1px solid #FCD34D;
+    }
+    .hero-c {
+        background: linear-gradient(135deg, #FFF7ED 0%, #FFEDD5 100%);
+        border: 1px solid #FDBA74;
+    }
+    .hero-d {
+        background: linear-gradient(135deg, #FEF2F2 0%, #FEE2E2 100%);
+        border: 1px solid #FCA5A5;
+    }
+    .hero-eyebrow {
+        font-size: 0.75rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: #475569;
+    }
+    .hero-headline {
+        font-size: 2rem;
+        font-weight: 800;
+        color: #0F172A;
+        letter-spacing: -0.03em;
+        margin: 4px 0;
+        line-height: 1.1;
+    }
+    .hero-advice {
+        font-size: 0.96rem;
+        font-weight: 500;
+        color: #1E293B;
+        margin-top: 4px;
+    }
+    .grade-circle {
+        width: 78px;
+        height: 78px;
+        border-radius: 50%;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        color: #FFFFFF;
+        font-weight: 800;
+        box-shadow: 0 8px 18px rgba(15, 23, 42, 0.14);
+        flex-shrink: 0;
+    }
+    .grade-circle .g-label { font-size: 0.62rem; letter-spacing: 0.08em; opacity: 0.9; }
+    .grade-circle .g-val   { font-size: 2rem; line-height: 1; }
+
+    .led-pill {
         display: inline-flex;
         align-items: center;
         gap: 8px;
-        font-family: monospace;
-        font-size: 0.85rem;
-        margin-top: 0.4rem;
+        background: rgba(255,255,255,0.78);
+        border: 1px solid rgba(15,23,42,0.08);
+        padding: 5px 12px;
+        border-radius: 999px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 0.75rem;
+        font-weight: 600;
+        color: #334155;
+        margin-top: 10px;
     }
     .led-dot {
-        display: inline-block;
-        width: 12px;
-        height: 12px;
+        width: 11px;
+        height: 11px;
         border-radius: 50%;
-        border: 1px solid rgba(255,255,255,0.25);
+        display: inline-block;
     }
+
+    /* Elevated White KPI Cards */
+    .kpi-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        padding: 1.05rem 1.2rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.035);
+        height: 100%;
+    }
+    .kpi-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 0.55rem;
+    }
+    .kpi-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #64748B;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .kpi-icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 9px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 0.95rem;
+    }
+    .kpi-value {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 1.65rem;
+        font-weight: 700;
+        color: #0F172A;
+        line-height: 1.15;
+    }
+    .kpi-badge {
+        display: inline-block;
+        margin-top: 0.5rem;
+        padding: 3px 9px;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 600;
+    }
+    .badge-green  { background: #ECFDF5; color: #047857; }
+    .badge-amber  { background: #FFFBEB; color: #B45309; }
+    .badge-red    { background: #FEF2F2; color: #B91C1C; }
+    .badge-slate  { background: #F1F5F9; color: #475569; }
+    .badge-purple { background: #FAF5FF; color: #7E22CE; }
+
+    /* Progress Bar Card */
+    .maint-card {
+        background: #FFFFFF;
+        border: 1px solid #E2E8F0;
+        border-radius: 16px;
+        padding: 1rem 1.2rem;
+        box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+    }
+    .maint-header {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.86rem;
+        font-weight: 600;
+        color: #1E293B;
+        margin-bottom: 8px;
+    }
+    .bar-track {
+        width: 100%;
+        height: 10px;
+        background: #F1F5F9;
+        border-radius: 999px;
+        overflow: hidden;
+    }
+    .bar-fill {
+        height: 100%;
+        border-radius: 999px;
+    }
+
+    /* Section Header */
+    .sec-title {
+        font-size: 1.02rem;
+        font-weight: 700;
+        color: #0F172A;
+        margin: 1.1rem 0 0.55rem 0;
+    }
+
+    /* Climate Banner */
+    .climate-banner {
+        background: linear-gradient(135deg, #065F46 0%, #059669 100%);
+        color: #FFFFFF;
+        border-radius: 16px;
+        padding: 1.1rem 1.35rem;
+        margin: 1rem 0;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 12px;
+        box-shadow: 0 8px 20px rgba(5, 150, 105, 0.18);
+    }
+    .climate-banner strong { color: #A7F3D0; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -80,22 +343,22 @@ st.markdown(
 # ============================================================================
 TEXT = {
     "EN": {
-        "title": "❄️ AgroCool Bio-vault — Farmer Monitoring Dashboard",
-        "subtitle": "Offline Edge-AI Freshness Monitor, Cooled vs. Ambient Trends & Smallholder ROI Calculator",
+        "title": "AgroCool Bio-vault",
+        "subtitle": "Smart Farmer Freshness Monitor · Offline Edge-AI · Smallholder ROI",
         "tab_live": "📡 Live Crate Monitor",
         "tab_trends": "📈 Batch Trends",
         "tab_roi": "💰 ROI & Climate Impact",
-        "advice_A": "Fresh (Grade A) — Safe to hold 2–3 days for better market price.",
+        "advice_A": "Fresh (Grade A) — Safe to hold 2–3 days for a better market price.",
         "advice_B": "Good (Grade B) — Plan to sell within the next 24–48 hours.",
         "advice_C": "Ripening Fast (Grade C) — Sell today or prioritize for processing.",
         "advice_D": "Urgent (Grade D) — High spoilage risk. Move produce immediately.",
     },
     "BM": {
-        "title": "❄️ AgroCool Bio-vault — Papan Pemuka Pemantauan Petani",
-        "subtitle": "Pemantau Kesegaran Edge-AI Luar Talian, Trend Penyejukan & Kalkulator ROI Petani",
-        "tab_live": "📡 Pantau Kotak Langsung",
+        "title": "AgroCool Bio-vault",
+        "subtitle": "Pemantau Kesegaran Petani · Edge-AI Luar Talian · Kalkulator ROI",
+        "tab_live": "📡 Pantau Kotak",
         "tab_trends": "📈 Trend Kelompok",
-        "tab_roi": "💰 Kalkulator ROI & Impak",
+        "tab_roi": "💰 ROI & Impak Iklim",
         "advice_A": "Segar (Gred A) — Selamat disimpan 2–3 hari untuk harga pasaran lebih baik.",
         "advice_B": "Baik (Gred B) — Rancang jualan dalam tempoh 24–48 jam.",
         "advice_C": "Cepat Masak (Gred C) — Jual hari ini atau utamakan pemprosesan.",
@@ -197,85 +460,131 @@ def classify_grade(rem_hours: float) -> str:
     return "D"
 
 
-def led_html(grade: str) -> str:
-    g_on = "#22c55e" if grade == "A" else "#334155"
-    y_on = "#eab308" if grade in ("B", "C") else "#334155"
-    r_on = "#ef4444" if grade in ("C", "D") else "#334155"
+def render_kpi_card(label: str, value: str, badge_text: str, badge_cls: str, icon: str, icon_bg: str) -> str:
+    return f"""
+    <div class="kpi-card">
+        <div class="kpi-top">
+            <span class="kpi-label">{label}</span>
+            <span class="kpi-icon" style="background:{icon_bg};">{icon}</span>
+        </div>
+        <div class="kpi-value">{value}</div>
+        <span class="kpi-badge {badge_cls}">{badge_text}</span>
+    </div>
+    """
+
+
+def led_pill_html(grade: str) -> str:
+    g = "#10B981" if grade == "A" else "#CBD5E1"
+    y = "#F59E0B" if grade in ("B", "C") else "#CBD5E1"
+    r = "#EF4444" if grade in ("C", "D") else "#CBD5E1"
+    g_glow = "box-shadow:0 0 8px #10B981;" if grade == "A" else ""
+    y_glow = "box-shadow:0 0 8px #F59E0B;" if grade in ("B", "C") else ""
+    r_glow = "box-shadow:0 0 8px #EF4444;" if grade in ("C", "D") else ""
     return (
-        f'<div class="led-row">'
-        f'<span>ESP32 Status LEDs:</span>'
-        f'<span class="led-dot" style="background:{g_on};" title="Green (GPIO 25)"></span>'
-        f'<span class="led-dot" style="background:{y_on};" title="Yellow (GPIO 26)"></span>'
-        f'<span class="led-dot" style="background:{r_on};" title="Red (GPIO 27)"></span>'
+        f'<div class="led-pill">'
+        f'<span>ESP32 LEDs</span>'
+        f'<span class="led-dot" style="background:{g};{g_glow}" title="Green · GPIO 25"></span>'
+        f'<span class="led-dot" style="background:{y};{y_glow}" title="Yellow · GPIO 26"></span>'
+        f'<span class="led-dot" style="background:{r};{r_glow}" title="Red · GPIO 27"></span>'
         f"</div>"
     )
+
+
+def style_plotly_light(fig: go.Figure, title: str, x_title: str, y_title: str, height: int = 350) -> go.Figure:
+    fig.update_layout(
+        template="plotly_white",
+        title=dict(text=title, font=dict(family="Plus Jakarta Sans", size=15, color="#0F172A")),
+        font=dict(family="Plus Jakarta Sans", color="#334155", size=12),
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        height=height,
+        margin=dict(l=16, r=16, t=48, b=16),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        xaxis=dict(title=x_title, gridcolor="#F1F5F9", zeroline=False),
+        yaxis=dict(title=y_title, gridcolor="#F1F5F9", zeroline=False),
+    )
+    return fig
 
 
 # ============================================================================
 # SIDEBAR: LANGUAGE & DATA SOURCE
 # ============================================================================
-st.sidebar.header("⚙️ Dashboard Settings")
-lang = st.sidebar.radio("🌐 Language / Bahasa", ["EN", "BM"], horizontal=True)
-t = TEXT[lang]
+with st.sidebar:
+    st.markdown("### 🌿 AgroCool Controls")
+    lang = st.radio("Language / Bahasa", ["EN", "BM"], horizontal=True)
+    t = TEXT[lang]
 
-st.sidebar.subheader("📂 Produce Trial Dataset")
-data_source = st.sidebar.radio(
-    "Select data source",
-    ["Sample JSON (data/sample_trial.json)", "Sample CSV (data/sample_trial.csv)", "Upload .csv / .json"],
-)
-
-df = None
-active_source_label = ""
-
-if data_source.startswith("Sample JSON"):
-    json_path = DATA_DIR / "sample_trial.json"
-    if json_path.exists():
-        df = load_repo_dataset(str(json_path))
-        active_source_label = "data/sample_trial.json"
-elif data_source.startswith("Sample CSV"):
-    csv_path = DATA_DIR / "sample_trial.csv"
-    if csv_path.exists():
-        df = load_repo_dataset(str(csv_path))
-        active_source_label = "data/sample_trial.csv"
-else:
-    uploaded = st.sidebar.file_uploader(
-        "Upload ESP32 / trial log (.csv or .json)",
-        type=["csv", "json"],
+    st.markdown("---")
+    st.markdown("**📂 Trial Dataset Source**")
+    data_source = st.radio(
+        "Dataset",
+        ["Sample JSON (data/sample_trial.json)", "Sample CSV (data/sample_trial.csv)", "Upload .csv / .json"],
+        label_visibility="collapsed",
     )
-    if uploaded is not None:
-        suffix = Path(uploaded.name).suffix
-        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
-            tmp.write(uploaded.getvalue())
-            tmp_path = Path(tmp.name)
-        try:
-            df = load_dataset(tmp_path)
-            active_source_label = uploaded.name
-        except Exception as exc:
-            st.sidebar.error(f"Could not load file: {exc}")
-        finally:
-            tmp_path.unlink(missing_ok=True)
+
+    df = None
+    active_source_label = ""
+
+    if data_source.startswith("Sample JSON"):
+        json_path = DATA_DIR / "sample_trial.json"
+        if json_path.exists():
+            df = load_repo_dataset(str(json_path))
+            active_source_label = "sample_trial.json"
+    elif data_source.startswith("Sample CSV"):
+        csv_path = DATA_DIR / "sample_trial.csv"
+        if csv_path.exists():
+            df = load_repo_dataset(str(csv_path))
+            active_source_label = "sample_trial.csv"
     else:
-        fallback = DATA_DIR / "sample_trial.json"
-        if fallback.exists():
-            df = load_repo_dataset(str(fallback))
-            active_source_label = "data/sample_trial.json (default)"
+        uploaded = st.file_uploader("Upload ESP32 / trial log", type=["csv", "json"])
+        if uploaded is not None:
+            suffix = Path(uploaded.name).suffix
+            with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+                tmp.write(uploaded.getvalue())
+                tmp_path = Path(tmp.name)
+            try:
+                df = load_dataset(tmp_path)
+                active_source_label = uploaded.name
+            except Exception as exc:
+                st.error(f"Could not load file: {exc}")
+            finally:
+                tmp_path.unlink(missing_ok=True)
+        else:
+            fallback = DATA_DIR / "sample_trial.json"
+            if fallback.exists():
+                df = load_repo_dataset(str(fallback))
+                active_source_label = "sample_trial.json"
 
-if df is None or df.empty:
-    st.error("No dataset available. Place `sample_trial.csv` or `sample_trial.json` in `data/` or upload a file.")
-    st.stop()
+    if df is None or df.empty:
+        st.error("No dataset available.")
+        st.stop()
 
-weights = fit_ridge_weights(df)
+    weights = fit_ridge_weights(df)
 
-st.sidebar.markdown("---")
-st.sidebar.caption(f"**Active Dataset:** `{active_source_label}`")
-st.sidebar.caption(f"**Rows:** {len(df)} | **Batches:** {df['BatchID'].nunique()}")
-st.sidebar.caption(f"**Ridge Model MAE:** {weights['mae']:.2f} hrs (R² = {weights['r2']:.3f})")
+    st.markdown("---")
+    st.markdown("**🧠 Edge-AI Model Health**")
+    st.caption(f"Source: `{active_source_label}`")
+    st.caption(f"Records: **{len(df)}** across **{df['BatchID'].nunique()}** batches")
+    st.caption(f"Unseen-Batch MAE: **{weights['mae']:.2f} hrs** · R² = **{weights['r2']:.3f}**")
 
 # ============================================================================
-# HEADER & TABS
+# TOP BRAND HEADER
 # ============================================================================
-st.title(t["title"])
-st.caption(t["subtitle"])
+st.markdown(
+    f"""
+    <div class="brand-bar">
+        <div class="brand-left">
+            <div class="brand-logo">🌿</div>
+            <div>
+                <div class="brand-title">{t['title']}</div>
+                <div class="brand-sub">{t['subtitle']}</div>
+            </div>
+        </div>
+        <div class="brand-pill">● EDGE-AI READY · {active_source_label}</div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
 
 tab_live, tab_trends, tab_roi = st.tabs([t["tab_live"], t["tab_trends"], t["tab_roi"]])
 
@@ -283,19 +592,14 @@ tab_live, tab_trends, tab_roi = st.tabs([t["tab_live"], t["tab_trends"], t["tab_
 # TAB 1: LIVE CRATE MONITOR
 # ============================================================================
 with tab_live:
-    col_sel1, col_sel2, col_sel3 = st.columns([2, 2, 1.5])
+    c_sel1, c_sel2, c_sel3 = st.columns([2, 2.2, 1.3])
     batch_list = list(df["BatchID"].unique())
-    selected_batch = col_sel1.selectbox("📦 Select Crate Batch", batch_list, index=0)
+    selected_batch = c_sel1.selectbox("Active Crate Batch", batch_list, index=0)
 
     batch_df = df[df["BatchID"] == selected_batch].reset_index(drop=True)
     max_idx = max(0, len(batch_df) - 1)
-    step_idx = col_sel2.slider(
-        "⏱️ Reading Checkpoint (scrub to replay batch)",
-        0,
-        max_idx,
-        min(2, max_idx),
-    )
-    ambient_ref = col_sel3.number_input("☀️ Outside Ambient (°C)", 25.0, 42.0, 33.0, 0.5)
+    step_idx = c_sel2.slider("Replay Reading Checkpoint", 0, max_idx, min(2, max_idx))
+    ambient_ref = c_sel3.number_input("Outside Temp (°C)", 25.0, 42.0, 33.0, 0.5)
 
     row = batch_df.iloc[step_idx]
     temp_now = float(row["Temp"])
@@ -314,49 +618,81 @@ with tab_live:
     grade = classify_grade(pred_rem)
     advice = t[f"advice_{grade}"]
 
+    grade_bg = {"A": "#059669", "B": "#D97706", "C": "#EA580C", "D": "#DC2626"}[grade]
+
     st.markdown(
         f"""
-        <div class="hero-card grade-{grade.lower()}">
-            <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-                <div>
-                    <div style="font-size:0.85rem; opacity:0.8; font-weight:600;">CURRENT CRATE STATUS · {selected_batch}</div>
-                    <div style="font-size:2rem; font-weight:800; line-height:1.15;">Grade {grade} · {pred_rem:.1f} hrs left</div>
-                    <div style="font-size:1rem; margin-top:0.25rem;">{advice}</div>
-                    {led_html(grade)}
-                </div>
+        <div class="hero-card hero-{grade.lower()}">
+            <div>
+                <div class="hero-eyebrow">Crate Freshness Forecast · {selected_batch}</div>
+                <div class="hero-headline">{pred_rem:.1f} hrs remaining</div>
+                <div class="hero-advice">{advice}</div>
+                {led_pill_html(grade)}
+            </div>
+            <div class="grade-circle" style="background:{grade_bg};">
+                <span class="g-label">GRADE</span>
+                <span class="g-val">{grade}</span>
             </div>
         </div>
         """,
         unsafe_allow_html=True,
     )
 
-    m1, m2, m3, m4 = st.columns(4)
+    # 4 Custom Elevated KPI Cards
     delta_t = temp_now - ambient_ref
-    m1.metric("🌡️ Chamber Temp", f"{temp_now:.1f} °C", f"{delta_t:+.1f} °C vs Ambient", delta_color="inverse")
+    t_badge_cls = "badge-green" if temp_now <= 26.5 else ("badge-amber" if temp_now <= 29.0 else "badge-red")
+    rh_ok = 82.0 <= rh_now <= 92.0
+    rh_text = "Optimal (85–90%)" if rh_ok else ("Low Moisture" if rh_now < 82.0 else "High Moisture")
+    rh_cls = "badge-green" if rh_ok else "badge-amber"
+    gas_text = "Low Spoilage Risk" if gas_now < 250 else ("Moderate Gas" if gas_now < 500 else "High Spoilage Gas")
+    gas_cls = "badge-green" if gas_now < 250 else ("badge-amber" if gas_now < 500 else "badge-red")
 
-    rh_status = "Optimal (85–90%)" if 82.0 <= rh_now <= 92.0 else ("Dry Risk" if rh_now < 82.0 else "Condensation Risk")
-    m2.metric("💧 Relative Humidity (RH)", f"{rh_now:.1f} %", rh_status)
+    k1, k2, k3, k4 = st.columns(4)
+    k1.markdown(
+        render_kpi_card("Chamber Temp", f"{temp_now:.1f} °C", f"{delta_t:+.1f} °C vs Ambient", t_badge_cls, "🌡️", "#ECFDF5"),
+        unsafe_allow_html=True,
+    )
+    k2.markdown(
+        render_kpi_card("Relative Humidity", f"{rh_now:.1f} %", rh_text, rh_cls, "💧", "#EFF6FF"),
+        unsafe_allow_html=True,
+    )
+    k3.markdown(
+        render_kpi_card("Volatile Gas", f"{gas_now:.0f} ppm", gas_text, gas_cls, "🫧", "#FAF5FF"),
+        unsafe_allow_html=True,
+    )
+    k4.markdown(
+        render_kpi_card("Thermal Dose", f"{thermal_now:.0f} °C·h", f"Dataset label: {row['Remaining_Hours']:.0f} h", "badge-slate", "⏱️", "#F8FAFC"),
+        unsafe_allow_html=True,
+    )
 
-    gas_status = "Low Risk" if gas_now < 250 else ("Moderate" if gas_now < 500 else "High Spoilage Gas")
-    m3.metric("🫧 Volatile Gas (MQ-135)", f"{gas_now:.0f} ppm", gas_status, delta_color="off")
-
-    m4.metric("🔥 Cumulative Thermal Dose", f"{thermal_now:.0f} °C·h", f"Actual label: {row['Remaining_Hours']:.0f} h")
-
-    # Hardware care quick indicators (estimated from thermal/time progress)
+    # Maintenance Status Cards
     progress_frac = step_idx / max(1, max_idx)
-    water_pct = max(5, int(round((1.0 - 0.72 * progress_frac) * 100)))
-    scrubber_pct = max(10, int(round((1.0 - 0.35 * progress_frac) * 100)))
+    water_pct = max(8, int(round((1.0 - 0.72 * progress_frac) * 100)))
+    scrubber_pct = max(12, int(round((1.0 - 0.35 * progress_frac) * 100)))
 
-    st.markdown("#### 🛠️ Crate Maintenance Status (Estimated)")
-    h1, h2 = st.columns(2)
-    with h1:
-        st.write(f"🚰 **Water Reservoir Level:** `{water_pct}%`")
-        st.progress(water_pct / 100.0)
-    with h2:
-        st.write(f"🟣 **KMnO₄–Biochar Scrubber Media Life:** `{scrubber_pct}%`")
-        st.progress(scrubber_pct / 100.0)
+    st.markdown('<div class="sec-title">Hardware Care Indicators (Estimated)</div>', unsafe_allow_html=True)
+    m1, m2 = st.columns(2)
+    m1.markdown(
+        f"""
+        <div class="maint-card">
+            <div class="maint-header"><span>🚰 Water Reservoir Level</span><span style="color:#0284C7;">{water_pct}%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:{water_pct}%; background:linear-gradient(90deg,#38BDF8,#0284C7);"></div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    m2.markdown(
+        f"""
+        <div class="maint-card">
+            <div class="maint-header"><span>🟣 KMnO₄–Biochar Scrubber Life</span><span style="color:#7E22CE;">{scrubber_pct}%</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:{scrubber_pct}%; background:linear-gradient(90deg,#C084FC,#7E22CE);"></div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-    with st.expander("🧠 Exportable ESP32 Ridge Weights (from current dataset)"):
+    st.write("")
+    with st.expander("🔌 Exportable ESP32 Ridge Regression Weights (for main.cpp)"):
         st.code(
             f"const float BIAS      = {weights['bias']:.4f}f;\n"
             f"const float W_TEMP    = {weights['w_temp']:.4f}f;\n"
@@ -370,58 +706,69 @@ with tab_live:
 # TAB 2: BATCH TRENDS (COOLED VS. AMBIENT)
 # ============================================================================
 with tab_trends:
-    st.subheader("Cooled Bio-vault vs. Ambient Control Comparison")
+    cooled_palette = ["#059669", "#10B981", "#0D9488"]
+    ambient_palette = ["#D97706", "#EA580C", "#DC2626"]
 
     c_left, c_right = st.columns(2)
 
     with c_left:
         fig_temp = go.Figure()
+        ci, ai = 0, 0
         for bid, grp in df.groupby("BatchID"):
             grp = grp.reset_index(drop=True)
             is_cooled = "cool" in str(bid).lower()
+            color = cooled_palette[ci % len(cooled_palette)] if is_cooled else ambient_palette[ai % len(ambient_palette)]
+            if is_cooled:
+                ci += 1
+            else:
+                ai += 1
             fig_temp.add_trace(
                 go.Scatter(
                     x=grp.index,
                     y=grp["Temp"],
                     mode="lines+markers",
                     name=str(bid),
-                    line=dict(width=2.5 if is_cooled else 2, dash="solid" if is_cooled else "dot"),
+                    line=dict(color=color, width=2.8 if is_cooled else 2.2, dash="solid" if is_cooled else "dot"),
+                    marker=dict(size=6),
                 )
             )
-        fig_temp.add_hrect(y0=22, y1=26, fillcolor="rgba(16,185,129,0.12)", line_width=0, annotation_text="Target 22–26°C")
-        fig_temp.update_layout(
-            title="Chamber Temperature Across Readings",
-            xaxis_title="Reading Checkpoint",
-            yaxis_title="Temperature (°C)",
-            height=360,
-            margin=dict(l=10, r=10, t=40, b=10),
+        fig_temp.add_hrect(
+            y0=22,
+            y1=26,
+            fillcolor="rgba(16,185,129,0.10)",
+            line_width=0,
+            annotation_text="Target 22–26 °C",
+            annotation_position="top left",
+            annotation_font_color="#047857",
         )
-        st.plotly_chart(fig_temp, width="stretch")
+        style_plotly_light(fig_temp, "Chamber Temperature: Cooled vs. Ambient", "Reading Checkpoint", "Temp (°C)")
+        st.plotly_chart(fig_temp, width="stretch", config={"displayModeBar": False})
 
     with c_right:
         fig_life = go.Figure()
+        ci, ai = 0, 0
         for bid, grp in df.groupby("BatchID"):
             grp = grp.reset_index(drop=True)
             is_cooled = "cool" in str(bid).lower()
+            color = cooled_palette[ci % len(cooled_palette)] if is_cooled else ambient_palette[ai % len(ambient_palette)]
+            if is_cooled:
+                ci += 1
+            else:
+                ai += 1
             fig_life.add_trace(
                 go.Scatter(
                     x=grp.index,
                     y=grp["Remaining_Hours"],
                     mode="lines+markers",
                     name=str(bid),
-                    line=dict(width=2.5 if is_cooled else 2, dash="solid" if is_cooled else "dot"),
+                    line=dict(color=color, width=2.8 if is_cooled else 2.2, dash="solid" if is_cooled else "dot"),
+                    marker=dict(size=6),
                 )
             )
-        fig_life.update_layout(
-            title="Remaining Grade-A Shelf Life Trajectory",
-            xaxis_title="Reading Checkpoint",
-            yaxis_title="Remaining Hours (h)",
-            height=360,
-            margin=dict(l=10, r=10, t=40, b=10),
-        )
-        st.plotly_chart(fig_life, width="stretch")
+        style_plotly_light(fig_life, "Remaining Grade-A Shelf Life Trajectory", "Reading Checkpoint", "Remaining Hours (h)")
+        st.plotly_chart(fig_life, width="stretch", config={"displayModeBar": False})
 
-    st.markdown("#### 📋 Batch Summary Table")
+    st.markdown('<div class="sec-title">Batch Comparison Summary</div>', unsafe_allow_html=True)
     summary = (
         df.groupby("BatchID", as_index=False)
         .agg(
@@ -439,35 +786,33 @@ with tab_trends:
 # TAB 3: FARMER ROI & CLIMATE IMPACT CALCULATOR
 # ============================================================================
 with tab_roi:
-    st.subheader("💰 Smallholder Farmer ROI & Climate Impact Calculator")
-    st.write(
-        "Estimate how fast an **AgroCool Bio-vault** pays for itself using Malaysian farm-gate "
-        "crop presets — or adjust any slider to match your own farm's selling prices."
-    )
+    left_col, right_col = st.columns([1.05, 1.55], gap="large")
 
-    preset_name = st.selectbox("🌱 Choose Malaysian Crop Preset", list(CROP_PRESETS.keys()))
-    preset = CROP_PRESETS[preset_name]
-    st.caption(f"Reference range: **{preset['fama_range']}** (FAMA Malaysia — adjust freely below)")
+    with left_col:
+        st.markdown('<div class="sec-title" style="margin-top:0;">Farm & Crop Assumptions</div>', unsafe_allow_html=True)
+        preset_name = st.selectbox("🌱 Malaysian Crop Preset", list(CROP_PRESETS.keys()))
+        preset = CROP_PRESETS[preset_name]
+        st.caption(f"FAMA reference: **{preset['fama_range']}**")
 
-    r1, r2, r3 = st.columns(3)
-    with r1:
-        crate_cost = st.number_input("Crate Cost (RM)", 150.0, 2000.0, 500.0, 25.0)
-        price_per_kg = st.number_input("Farm-Gate Price (RM/kg)", 1.0, 30.0, float(preset["price_rm_kg"]), 0.20)
-    with r2:
+        p1, p2 = st.columns(2)
+        crate_cost = p1.number_input("Crate Cost (RM)", 150.0, 2000.0, 500.0, 25.0)
+        price_per_kg = p2.number_input("Price (RM/kg)", 1.0, 30.0, float(preset["price_rm_kg"]), 0.20)
+
         batch_kg = st.slider("Produce per Batch (kg)", 5.0, 35.0, float(preset["batch_kg"]), 1.0)
         batches_mo = st.slider("Batches per Month", 2, 24, int(preset["batches_per_month"]), 1)
-    with r3:
-        spoil_amb = st.slider("Spoilage Without Cooling (%)", 10, 60, int(preset["spoilage_ambient"]), 1)
-        spoil_cool = st.slider("Spoilage With AgroCool (%)", 0, 30, int(preset["spoilage_agrocool"]), 1)
 
-    distress_bonus = st.slider(
-        "Optional: Extra Price Earned by Avoiding Same-Day Distress Sale (RM/kg)",
-        0.0,
-        3.0,
-        float(preset["distress_bonus"]),
-        0.10,
-        help="Holding Grade-A produce 2–3 days lets farmers sell at normal market price instead of discounted same-day clearance.",
-    )
+        s1, s2 = st.columns(2)
+        spoil_amb = s1.slider("Spoilage: No Cooling (%)", 10, 60, int(preset["spoilage_ambient"]), 1)
+        spoil_cool = s2.slider("Spoilage: AgroCool (%)", 0, 30, int(preset["spoilage_agrocool"]), 1)
+
+        distress_bonus = st.slider(
+            "Distress-Sale Price Gain (RM/kg)",
+            0.0,
+            3.0,
+            float(preset["distress_bonus"]),
+            0.10,
+            help="Extra RM/kg earned by holding Grade-A produce 2–3 days instead of selling cheap on harvest day.",
+        )
 
     # ROI Calculations
     monthly_kg = batch_kg * batches_mo
@@ -476,60 +821,64 @@ with tab_roi:
     saved_kg_yr = saved_kg_mo * 12.0
 
     sellable_kg_cool_mo = monthly_kg * (1.0 - spoil_cool / 100.0)
-    spoilage_rev_saved_mo = saved_kg_mo * price_per_kg
-    distress_rev_gain_mo = sellable_kg_cool_mo * distress_bonus
-    total_extra_income_mo = spoilage_rev_saved_mo + distress_rev_gain_mo
-
+    total_extra_income_mo = (saved_kg_mo * price_per_kg) + (sellable_kg_cool_mo * distress_bonus)
     annual_extra_income = total_extra_income_mo * 12.0
     net_profit_yr1 = annual_extra_income - crate_cost
     roi_yr1_pct = (net_profit_yr1 / crate_cost) * 100.0 if crate_cost > 0 else 0.0
     payback_months = (crate_cost / total_extra_income_mo) if total_extra_income_mo > 0 else float("inf")
-
-    # Conservative carbon factor: ~1.0 kg CO2e / kg avoided tropical produce production + landfill methane
     co2e_saved_yr = saved_kg_yr * 1.0
 
-    k1, k2, k3, k4 = st.columns(4)
-    k1.metric("🥬 Produce Saved / Month", f"{saved_kg_mo:.1f} kg", f"{saved_kg_yr:.0f} kg / year")
-    k2.metric("💵 Extra Income / Month", f"RM {total_extra_income_mo:,.0f}", f"RM {annual_extra_income:,.0f} / year")
-    payback_str = f"{payback_months:.1f} months" if np.isfinite(payback_months) else "N/A"
-    k3.metric("⏳ Payback Period", payback_str, "Break-even time")
-    k4.metric("📈 1-Year Net Profit", f"RM {net_profit_yr1:,.0f}", f"{roi_yr1_pct:.0f}% ROI")
-
-    st.success(
-        f"🌍 **Annual Climate Impact:** Preventing **{saved_kg_yr:.0f} kg/year** of post-harvest food waste "
-        f"avoids approximately **{co2e_saved_yr:.0f} kg CO₂e/year** in wasted agricultural production and landfill methane."
-    )
-
-    # 12-Month Cumulative Cashflow Chart
-    months = list(range(0, 13))
-    cum_net = [-crate_cost + m * total_extra_income_mo for m in months]
-    fig_roi = go.Figure()
-    fig_roi.add_trace(
-        go.Scatter(
-            x=months,
-            y=cum_net,
-            mode="lines+markers",
-            name="Cumulative Net Profit (RM)",
-            line=dict(color="#10b981", width=3),
-            fill="tozeroy",
-            fillcolor="rgba(16,185,129,0.12)",
+    with right_col:
+        r_top1, r_top2 = st.columns(2)
+        r_top1.markdown(
+            render_kpi_card("Monthly Extra Income", f"RM {total_extra_income_mo:,.0f}", f"RM {annual_extra_income:,.0f} / year", "badge-green", "💵", "#ECFDF5"),
+            unsafe_allow_html=True,
         )
-    )
-    fig_roi.add_hline(y=0, line_dash="dash", line_color="#94a3b8", annotation_text="Break-Even (RM 0)")
-    fig_roi.update_layout(
-        title="12-Month Farmer Cashflow & Break-Even Projection",
-        xaxis_title="Month",
-        yaxis_title="Cumulative Net Profit (RM)",
-        height=340,
-        margin=dict(l=10, r=10, t=40, b=10),
-    )
-    st.plotly_chart(fig_roi, width="stretch")
+        payback_str = f"{payback_months:.1f} mos" if np.isfinite(payback_months) else "N/A"
+        r_top2.markdown(
+            render_kpi_card("Payback Period", payback_str, f"1-Yr Net: RM {net_profit_yr1:,.0f} ({roi_yr1_pct:.0f}% ROI)", "badge-purple", "⏳", "#FAF5FF"),
+            unsafe_allow_html=True,
+        )
+
+        st.markdown(
+            f"""
+            <div class="climate-banner">
+                <div>
+                    <div style="font-size:0.75rem; text-transform:uppercase; letter-spacing:0.06em; opacity:0.85;">Annual Climate & Food Security Impact</div>
+                    <div style="font-size:1.05rem; margin-top:3px;">
+                        Prevents <strong>{saved_kg_yr:.0f} kg/year</strong> of produce spoilage &amp; avoids ~<strong>{co2e_saved_yr:.0f} kg CO₂e/year</strong>
+                    </div>
+                </div>
+                <div style="font-size:1.7rem;">🌍</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+        months = list(range(0, 13))
+        cum_net = [-crate_cost + m * total_extra_income_mo for m in months]
+        fig_roi = go.Figure()
+        fig_roi.add_trace(
+            go.Scatter(
+                x=months,
+                y=cum_net,
+                mode="lines+markers",
+                name="Cumulative Net Profit (RM)",
+                line=dict(color="#059669", width=3),
+                marker=dict(size=6, color="#059669"),
+                fill="tozeroy",
+                fillcolor="rgba(5, 150, 105, 0.10)",
+            )
+        )
+        fig_roi.add_hline(y=0, line_dash="dash", line_color="#94A3B8", annotation_text="Break-Even (RM 0)")
+        style_plotly_light(fig_roi, "12-Month Farmer Cashflow & Break-Even", "Month", "Cumulative Net Profit (RM)", height=310)
+        st.plotly_chart(fig_roi, width="stretch", config={"displayModeBar": False})
 
     with st.expander("📚 Data Sources & Methodology (Malaysian Crop Presets & Climate Impact)"):
         st.markdown(
             """
-            * **Malaysian Crop Farm-Gate Price Presets:** Derived from typical farm-gate (*Peringkat Ladang*) price ranges published by **FAMA (Federal Agricultural Marketing Authority Malaysia / Lembaga Pemasaran Pertanian Persekutuan)** via the *Agri Market Information (AMI) / Harga Pasaran Terkini* portal ([fama.gov.my](https://www.fama.gov.my)). Prices fluctuate by season, grade, and state; farmers can directly override the preset with their own selling price.
-            * **Post-Harvest Loss Benchmarks (20–40%):** Based on **FAO (Food and Agriculture Organization of the United Nations)** SDG Indicator 12.3 and tropical fruit & vegetable post-harvest loss assessments in developing regions lacking cold-chain infrastructure ([fao.org](https://www.fao.org)).
-            * **Carbon Footprint Factor (`1.0 kg CO₂e / kg` produce saved):** Conservative estimate combining field-grown fruit/vegetable production footprints and avoided anaerobic landfill methane (CH₄) emissions from FAO *Food Wastage Footprint* studies.
+            * **Malaysian Crop Farm-Gate Price Presets:** Derived from typical farm-gate (*Peringkat Ladang*) price ranges published by **FAMA (Federal Agricultural Marketing Authority Malaysia / Lembaga Pemasaran Pertanian Persekutuan)** via the *Agri Market Information (AMI) / Harga Pasaran Terkini* portal ([fama.gov.my](https://www.fama.gov.my)). Farmers can override any preset with their own local selling price.
+            * **Post-Harvest Loss Benchmarks (20–40%):** Based on **FAO (Food and Agriculture Organization of the United Nations)** SDG Indicator 12.3 and tropical fruit & vegetable post-harvest loss assessments ([fao.org](https://www.fao.org)).
+            * **Carbon Footprint Factor (`1.0 kg CO₂e / kg` saved):** Conservative estimate combining field-grown fruit/vegetable production footprints and avoided anaerobic landfill methane (CH₄) emissions from FAO *Food Wastage Footprint* studies.
             """
         )
