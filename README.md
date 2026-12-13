@@ -1,4 +1,4 @@
-# ❄️ AgroCool Bio-vault — 3D Thermal & Edge-AI Digital Twin
+# ❄️ AgroCool Bio-vault — 40L Smart Produce Cooler & Offline Edge-AI Digital Twin
 
 **Team Name:** NOT A FRIDGE (`GSC26-055`)  
 **Challenge Area:** Global Sustainability Challenge (GSC) 2026–2027 — Climate Change Adaptation & Resilience (Food)  
@@ -7,82 +7,130 @@
 
 ---
 
-## 🎯 Project Goal
+## 🎯 System Architecture Overview
 
-Smallholder fruit and vegetable farmers in tropical Malaysia face **>32°C** afternoon heat, high humidity, and an **86% cold-storage deficit**, leading to **20–50% post-harvest produce spoilage** and **30–50% revenue losses** from same-day distress sales.
+Smallholder fruit and vegetable farmers in tropical Malaysia face **>32 °C** afternoon heat, high humidity, and an **86% cold-storage deficit**, causing **20–50% post-harvest produce spoilage** and distress-sale revenue losses.
 
-**AgroCool Bio-vault** is an off-grid, solar-assisted insulated cooling crate (`685 × 485 × 410 mm`) engineered to:
-* **Pull internal storage temperatures into the 22–26°C target band** at **85–90% RH** without grid electricity or chemical refrigerants.
-* **Extend Grade-A shelf life by over 72 hours** and cut farm-gate spoilage by up to **40%** using an **8-plate counterflow Maisotsenko-cycle (M-Cycle) cooling core**, **bacterial cellulose cooling pads**, a **palm-biochar KMnO₄ ethylene scrubber**, and **Chitosan–ZnO antifungal wall linings**.
-* **Provide real-time on-crate freshness guidance (`Grade A–D`)** via an ESP32 sensor node running a lightweight, physics-informed Edge-AI Digital Twin.
+**AgroCool Bio-vault** combines a solar-powered insulated evaporative cooling crate with an **offline ESP32 Edge-AI digital twin** that predicts remaining Grade-A shelf life (`Remaining_Hours`) locally without cloud dependency:
+
+1. **Mechanical & Thermal Cooling Core (40L Prototype):**
+   * **520 × 380 × 310 mm** insulated crate (**20 mm XPS** insulation) with a **12W solar panel** on the lid.
+   * **8-plate perforated M-Cycle sub-wet-bulb evaporative cooler** (3 dry channels, 4 wet channels, `54 × 6.0 mm` bottom split holes) designed for tropical baselines (Johor: `33.0 °C`, `75% RH`, `10 kg` banana/tomato payload).
+2. **Ethylene Control:**
+   * Internal **50 g KMnO₄–PKS biochar scrubber cartridge** with a 5V recirculation loop to keep headspace ethylene (C₂H₄) below the **0.1 ppm** ripening trigger threshold.
+3. **Offline Edge-AI Freshness Loop (ESP32):**
+   * Reads chamber temperature, relative humidity, and volatile spoilage gas every **15 minutes**, accumulates `Thermal_Hours` in internal flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, and displays live `Grade A–D` status on an **SSD1306 OLED** and **3 status LEDs**.
 
 ---
 
-## 👥 Interdisciplinary Team & Task Distribution
+## 📁 Repository Layout
 
-Our 5-member multidisciplinary team spans three faculties at UTM:
+```text
+AgroCool-main/
+├── .agents/skills/        # Local agent skill references
+├── data/                  # Bench-trial .csv or .json produce datasets
+│   ├── sample_trial.csv   # Sample CSV dataset (replace with real trial logs)
+│   └── sample_trial.json  # Sample JSON dataset (replace with real trial logs)
+├── firmware/
+│   ├── platformio.ini     # PlatformIO ESP32 Dev Module config & libraries
+│   └── src/               # Reserved for ESP32 firmware (main.cpp)
+├── ml/
+│   └── train_model.py     # Leakage-free Ridge Regression trainer (.csv & .json)
+├── agrocool_sim.py        # Interactive Streamlit + Plotly 3D thermal simulator
+├── dashboard.py           # Farmer Monitoring & ROI Web Dashboard (Streamlit)
+├── requirements.txt       # Python dependencies for local & Streamlit Cloud deploy
+├── .gitignore
+└── README.md
+```
+
+---
+
+## 🔌 ESP32 Hardware Pinout & Wiring
+
+Target board: **Espressif ESP32 Dev Module** (PlatformIO, Arduino framework, `115200` baud).
+
+| Component | Interface | ESP32 Pin(s) | Power / Notes |
+| :--- | :--- | :--- | :--- |
+| **AHT20** (Temp & RH) | I²C | `GPIO 21` (SDA), `GPIO 22` (SCL) | `3.3V` — shared I²C bus |
+| **SSD1306 OLED** (128×64) | I²C (`0x3C`) | `GPIO 21` (SDA), `GPIO 22` (SCL) | `3.3V` — shared I²C bus |
+| **MQ-135** (Spoilage Gas) | Analog (ADC) | `GPIO 34` | Powered at `5V`; route analog output through a **1 kΩ + 2 kΩ voltage divider** to stay within ESP32's `3.3V` ADC limit |
+| **Green LED** (Grade A) | Digital Out | `GPIO 25` | `220 Ω` series resistor (`≥ 48 h` left) |
+| **Yellow LED** (Grade B/C) | Digital Out | `GPIO 26` | `220 Ω` series resistor (`8–47 h` left) |
+| **Red LED** (Grade C/D) | Digital Out | `GPIO 27` | `220 Ω` series resistor (`< 24 h` left) |
+| **Flash Storage** | Internal NVS | `Preferences.h` | Persists cumulative `thermalHours` across solar/power resets (send `R` over Serial to reset between batches) |
+
+---
+
+## 🧠 Offline ML Pipeline (`ml/train_model.py`)
+
+`ml/train_model.py` trains a leakage-free **Ridge Regression** model split by `BatchID` (`GroupShuffleSplit`), scales features strictly on training batches (`StandardScaler`), and unscales the learned parameters back to raw sensor units for direct copy-paste into [`firmware/src/main.cpp`](firmware/src/main.cpp).
+
+### Required Dataset Columns
+Every `.csv` or `.json` dataset must contain these 6 columns:
+`BatchID`, `Temp`, `RH`, `Gas`, `Thermal_Hours`, `Remaining_Hours`
+
+*(Legacy column names `GasPPM` and `ThermalHours` are also mapped automatically if present.)*
+
+### Running the Training Script
+
+```powershell
+# 1. Run with built-in synthetic demo data
+python ml/train_model.py
+
+# 2. Train on the sample (or real) CSV bench-trial log
+python ml/train_model.py --data data/sample_trial.csv
+
+# 3. Train on a JSON file (flat record array OR nested ThingSpeak/Firebase export)
+python ml/train_model.py --data data/sample_trial.json
+```
+
+Copy the 5 printed C++ constants (`BIAS`, `W_TEMP`, `W_RH`, `W_GAS`, `W_THERMAL`) directly into section 3 of `firmware/src/main.cpp` and flash via PlatformIO:
+
+```powershell
+cd firmware
+pio run --target upload
+pio device monitor
+```
+
+---
+
+## 🚀 Running the Web Apps Locally & Deploying Free on Streamlit Cloud
+
+### Prerequisites
+* **Python 3.10+**
+
+### Setup (Windows PowerShell)
+```powershell
+python -m venv .venv
+.venv\Scripts\activate
+pip install -r requirements.txt
+```
+
+*(On macOS/Linux, activate with `source .venv/bin/activate`.)*
+
+### Launch Locally
+```powershell
+# 1. Farmer Monitoring & ROI Dashboard (phone-friendly web app)
+streamlit run dashboard.py
+
+# 2. 3D Thermal & Airflow Engineering Simulator
+streamlit run agrocool_sim.py
+```
+
+### Deploy `dashboard.py` for Free (Public Phone Link via Streamlit Community Cloud)
+1. Push this repository (including `dashboard.py`, `requirements.txt`, `ml/train_model.py`, and `data/`) to GitHub.
+2. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with your GitHub account.
+3. Click **Create app** → choose your GitHub repository and branch → set **Main file path** to `dashboard.py` → click **Deploy!**.
+4. Share the generated `https://<your-app>.streamlit.app` URL (or turn it into a QR code) so anyone can open it on their phone without installing or running any code.
+
+---
+
+## 👥 Interdisciplinary Team (UTM)
 
 | Member | Faculty | Core Role & Responsibilities |
 | :--- | :--- | :--- |
 | **Tong Guan Xin** | FKT *(Chemical & Energy Eng.)* | M-Cycle heat exchanger sizing, thermodynamic equations, bacterial cellulose hydrogel cultivation, KMnO₄ biochar scrubber & Chitosan–ZnO synthesis. |
-| **Danesh Vijayendiran** | FKT *(Chemical & Energy Eng.)* | Crate insulation assembly (`685 × 485 × 410 mm`), water reservoir drip rate calibration, bench-scale thermal & produce weight-loss trials. |
-| **Tan Yu Jin** | FKE *(Electrical & Electronic Eng.)* | ESP32 hardware circuit design, DHT22/SGP30 sensor integration, 12W solar + battery power management, OLED & Grade A–D LED display firmware (`Wokwi` & physical prototype). |
-| **Tey Xin Yi** | FC *(Computing)* | Interactive 3D Thermal & Airflow Digital Twin (`Streamlit` + `Plotly`), thermodynamic simulation engine, GitHub repository & technical documentation. |
-| **Tan Hui Shan** | FC *(Computing)* | Machine Learning shelf-life prediction pipeline (`Ridge` regression + Arrhenius decay kinetics), feature scaling, and exporting unscaled weights (`BIAS`, `W_TEMP`, `W_RH`, `W_GAS`, `W_THERMAL`) for ESP32 edge inference. |
-
-### 💻 Faculty of Computing (FC) Scope — Current & Future Roadmap
-
-1. **Current Phase (3D Thermal & Airflow Simulation):**
-   * Built a parametric 3D Digital Twin of the `685 × 485 × 410 mm` crate with real-time control levers for ambient temperature (**25–42°C**), ambient humidity (**40–95% RH**), M-Cycle air split ratio (**λ = 1:1, 1:2, or 1:3**), rear M-Cycle intake fans, inline scrubber-mounted circulation fan, water drip rate, and fruit load (`Low: 6 kg` vs. `Full: 32 kg`).
-   * Visualizes internal 3D temperature stratification (translucent blue-to-red thermal cloud) and 5 virtual temperature probes to validate cooling feasibility before physical fabrication.
-2. **Future Phase (Real-Trial ML Retraining & Edge Deployment):**
-   * Replace synthetic training batches with real 15-minute interval bench-trial CSV logs (`Temp`, `RH`, `GasPPM`, `ThermalHours`, `Remaining_Hours`) collected from the ESP32 node.
-   * Retrain and benchmark `Ridge` / `Random Forest` regressors coupled with empirical Arrhenius decay kinetics (`k = A · exp(-Ea / RT)`) across specific Malaysian crops.
-   * Deploy updated inference weights onto the physical ESP32 microcontroller for offline on-crate Grade A–D shelf-life alerts.
-
----
-
-## 🚀 How to Download and Run the 3D Simulation
-
-### Prerequisites
-* **Python 3.10+** installed on Windows, macOS, or Linux
-* **Git** (or download the repository as a `.zip` file directly from GitHub)
-
-### Step 1: Clone or Download the Repository
-```bash
-git clone [https://github.com/](https://github.com/)<your-username>/<your-repo-name>.git
-cd <your-repo-name>
-```
-*(Alternatively, click the green **`<> Code`** button on GitHub → **`Download ZIP`**, extract the folder, and open a terminal inside it.)*
-
-### Step 2: Create a Virtual Environment & Install Dependencies
-**Windows (PowerShell):**
-```powershell
-python -m venv .venv
-.venv\Scripts\activate
-pip install streamlit plotly numpy pandas scikit-learn
-```
-
-**macOS / Linux:**
-```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install streamlit plotly numpy pandas scikit-learn
-```
-
-### Step 3: Launch the Interactive 3D Simulator
-```bash
-streamlit run agrocool_685_sim.py
-```
-A local web dashboard will open automatically in your browser (typically at `http://localhost:8501`).
-
----
-
-## 🎮 How to Use the Simulation Controls
-
-1. **Set Tropical Field Conditions (Sidebar Top):** Adjust **External Ambient Temp (°C)** and **External Ambient Humidity (%RH)** to simulate Malaysian morning, afternoon, or open-lorry conditions.
-2. **Test M-Cycle Air Split (λ) & Fan Speeds:**
-   * Switch between **`1:1` (Balanced)**, **`1:2` (Sub-WB Boost)**, and **`1:3` (Max Dew-Point Push)** to observe the trade-off between sub-wet-bulb temperature drop and 2.5L water tank consumption.
-   * Adjust the **Rear M-Cycle Intake Fans** and **Inline Scrubber-Mounted Fan** sliders to see how internal air mixing eliminates hot spots near the far wall.
-3. **Compare Produce Load Modes:** Toggle between **Low Load (`6 kg`)** and **Full Crate (`32 kg`)** to inspect how crop respiration heat affects internal temperature and Grade-A shelf life.
-4. **Inspect the 3D Crate:** Click and drag on the 3D model to rotate it, scroll to zoom into the internal sensors (`P1–P5`), or toggle **Raise Lid** to inspect the M-Cycle core and inline KMnO₄ scrubber.
+| **Danesh Vijayendiran** | FKT *(Chemical & Energy Eng.)* | Crate insulation assembly, water reservoir drip rate calibration, bench-scale thermal & produce weight-loss trials. |
+| **Tan Yu Jin** | FKE *(Electrical & Electronic Eng.)* | ESP32 hardware circuit design, sensor integration, 12W solar + battery power management, OLED & Grade A–D LED display firmware. |
+| **Tey Xin Yi** | FC *(Computing)* | Interactive 3D Thermal & Airflow Digital Twin (`Streamlit` + `Plotly`), thermodynamic simulation engine, repository & documentation. |
+| **Tan Hui Shan** | FC *(Computing)* | Machine Learning shelf-life prediction pipeline (`Ridge` regression), feature scaling, and exporting unscaled C++ weights for ESP32 edge inference. |
