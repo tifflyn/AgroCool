@@ -60,19 +60,19 @@ cd <your-repo-name>
 ```powershell
 python -m venv .venv
 .venv\Scripts\activate
-pip install streamlit plotly numpy pandas scikit-learn
+pip install -r requirements.txt
 ```
 
 **macOS / Linux:**
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
-pip install streamlit plotly numpy pandas scikit-learn
+pip install -r requirements.txt
 ```
 
 ### Step 3: Launch the Interactive 3D Simulator
 ```bash
-streamlit run agrocool_685_sim.py
+streamlit run agrocool_sim.py
 ```
 A local web dashboard will open automatically in your browser (typically at `http://localhost:8501`).
 
