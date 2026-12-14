@@ -24,6 +24,17 @@ from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import StandardScaler
 
 from ml.train_model import FEATURE_COLUMNS, load_dataset
+from physics.mcycle_solver import (
+    FAN_PRESETS,
+    INSULATION_PRESETS,
+    BoxSimulationConfig,
+    BoxSimulationResult,
+    make_commercial_config,
+    make_prototype_config,
+    solve_mcycle_simulation,
+    sweep_air_split,
+    sweep_commercial_grid,
+)
 from ui.interactions import (
     AQUA,
     DEFAULT_AMBIENT,
@@ -66,15 +77,50 @@ DEFAULT_STATE = {
     "heatwave": False,
     "data_source": SRC_JSON,
     "ambient_ref": DEFAULT_AMBIENT,
+    "ambient_rh": 65.0,
     "vtot_ls": 6.0,
     "work_split_pct": 40,
     "scrubber_on": True,
+    # Prototype simulation defaults (470x330x300 mm, 33 mm composite insulation)
+    "proto_load": "High load (10 kg)",
+    "proto_work_split": 40,
+    "proto_fan_speed": 100,
+    "proto_gap_mm": 6.0,
+    "proto_pad_w": 220,
+    "proto_pad_l": 225,
+    "proto_pad_t": 0.4,
+    "proto_underplate_h": 25,
+    "proto_scrubber": True,
+    "proto_override_flow": False,
+    "proto_manual_vtot": 4.0,
+    # Commercial 480 L bin simulation defaults (1,200x800x680 mm)
+    "comm_load": "High load (140 kg)",
+    "comm_n_fans": 3,
+    "comm_fan_model": "12025 12V Axial (120×120×25 mm)",
+    "comm_fan_speed": 100,
+    "comm_insul_type": "Polyurethane (PU) Foam",
+    "comm_wall_insul_mm": 35,
+    "comm_lid_insul_mm": 35,
+    "comm_work_split": 40,
+    "comm_n_wet": 10,
+    "comm_pad_w": 520,
+    "comm_pad_l": 460,
+    "comm_gap_mm": 6.0,
+    "comm_underplate_h": 45,
+    "comm_scrubber": True,
 }
 for _k, _v in DEFAULT_STATE.items():
     st.session_state.setdefault(_k, _v)
 
 # Keep widget state alive while those widgets are not rendered (e.g. when switching modes)
-for _k in ("data_source", "sel_batch", "sel_step", "ambient_ref", "vtot_ls", "work_split_pct", "scrubber_on"):
+for _k in (
+    "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
+    "proto_load", "proto_work_split", "proto_fan_speed", "proto_gap_mm", "proto_pad_w", "proto_pad_l",
+    "proto_pad_t", "proto_underplate_h", "proto_scrubber", "proto_override_flow", "proto_manual_vtot",
+    "comm_load", "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
+    "comm_lid_insul_mm", "comm_work_split", "comm_n_wet", "comm_pad_w", "comm_pad_l", "comm_gap_mm",
+    "comm_underplate_h", "comm_scrubber",
+):
     if _k in st.session_state:
         st.session_state[_k] = st.session_state[_k]
 
@@ -374,37 +420,474 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         render_impact_strip(weights, ctx)
 
 
+@st.cache_data
+def run_cached_solver(cfg_dict: dict) -> BoxSimulationResult:
+    return solve_mcycle_simulation(BoxSimulationConfig(**cfg_dict))
+
+
+@st.cache_data
+def run_cached_split_sweep(cfg_dict: dict) -> list[dict[str, float]]:
+    return sweep_air_split(BoxSimulationConfig(**cfg_dict))
+
+
+@st.cache_data
+def run_cached_comm_grid(cfg_dict: dict) -> tuple[list[int], list[int], list[list[float]]]:
+    return sweep_commercial_grid(BoxSimulationConfig(**cfg_dict))
+
+
+def _ratio_caption(r_pct: int) -> str:
+    """Explain working air split r (%) in both Working:Product and Product:Working ratios."""
+    prod = 100 - r_pct
+    wp = f"1:{prod / r_pct:.2f}" if r_pct > 0 else "0"
+    pw = f"1:{r_pct / prod:.2f}" if prod > 0 else "∞"
+    return f"Working **{r_pct}%** / Product **{prod}%** · `W:P ≈ {wp}` · `P:W ≈ {pw}`"
+
+
+def _render_physics_kpis(sim: BoxSimulationResult, weights: dict, ctx: dict) -> tuple[float, str]:
+    """Render the 4 live physics-coupled KPI cards on the right of the 3D viewport."""
+    elapsed_h = ctx["thermal"] / max(ctx["temp"], 1.0)
+    sim_thermal = sim.t_chamber_c * elapsed_h
+    sim_rem = predict_hours(weights, sim.t_chamber_c, sim.rh_chamber_pct, ctx["gas"], sim_thermal)
+    sim_grade = classify_grade(sim_rem)
+    t_cls = "badge-green" if sim.t_chamber_c <= 26.5 else ("badge-amber" if sim.t_chamber_c <= 29.0 else "badge-red")
+    rh_ok = 80.0 <= sim.rh_chamber_pct <= 92.0
+    cards = [
+        render_kpi_card(
+            label="Simulated chamber temp",
+            value_html=f"{sim.t_chamber_c:.1f} °C",
+            badge_text=f"{sim.delta_t_vs_amb_c:+.1f} °C vs {sim.t_amb_c:.0f} °C outside",
+            badge_cls=t_cls,
+            icon="🌡️",
+            icon_bg="#E0F2FE",
+            animate_now=False,
+            stagger_idx=0,
+        ),
+        render_kpi_card(
+            label="M-Cycle supply air",
+            value_html=f"{sim.t_supply_c:.1f} °C",
+            badge_text=f"ε_wb {sim.eps_wb * 100:.0f}% · WB {sim.t_wb_c:.1f}° / DP {sim.t_dp_c:.1f}°",
+            badge_cls="badge-aqua",
+            icon="🌀",
+            icon_bg="#E0F2FE",
+            animate_now=False,
+            stagger_idx=1,
+        ),
+        render_kpi_card(
+            label="Chamber RH & Edge-AI",
+            value_html=f"{sim.rh_chamber_pct:.1f}%",
+            badge_text=f"Grade {sim_grade} · {sim_rem:.1f} h shelf life",
+            badge_cls="badge-green" if (rh_ok and sim_grade == "A") else "badge-amber",
+            icon="🌿",
+            icon_bg="#E8F5EC",
+            animate_now=False,
+            stagger_idx=2,
+        ),
+        render_kpi_card(
+            label="Cooling power & water",
+            value_html=f"{sim.q_cooling_w:.1f} W",
+            badge_text=f"Evap {sim.evap_ml_hr:.1f} mL/h · Tank {min(sim.tank_runtime_hr, 999):.0f} h",
+            badge_cls="badge-purple",
+            icon="💧",
+            icon_bg="#FAE8FF",
+            animate_now=False,
+            stagger_idx=3,
+        ),
+    ]
+    st.markdown("".join(cards), unsafe_allow_html=True)
+    return sim_rem, sim_grade
+
+
+def _render_heat_balance_table(cfg: BoxSimulationConfig, sim: BoxSimulationResult) -> None:
+    """Display transparent wall-by-wall U-values, heat gains, and hydraulic diagnostics."""
+    rows = [
+        {
+            "Component": "4 Side walls (insulated)",
+            "Spec": (
+                f"{cfg.xpe_foil_mm:.0f} mm XPE + {cfg.coir_mm:.0f} mm coir + {cfg.coroplast_mm:.0f} mm coroplast = {cfg.wall_insul_mm:.0f} mm"
+                if cfg.insulation_mode == "prototype_composite"
+                else f"{cfg.wall_insul_mm:.0f} mm wall insulation (k={cfg.wall_insul_k:.3f} W/m·K)"
+            ),
+            "U-value (W/m²·K)": round(sim.u_side_wm2k, 3),
+            "UA (W/K)": round(sim.ua_sides_wk, 3),
+            "Heat load (W)": round(sim.q_sides_w, 2),
+        },
+        {
+            "Component": "Bottom floor (insulated)",
+            "Spec": (
+                f"{cfg.wall_insul_mm:.0f} mm composite + {cfg.xpe_foil_mm:.0f} mm XPE foil"
+                if cfg.insulation_mode == "prototype_composite"
+                else f"{cfg.wall_insul_mm:.0f} mm floor insulation"
+            ),
+            "U-value (W/m²·K)": round(sim.u_bottom_wm2k, 3),
+            "UA (W/K)": round(sim.ua_bottom_wk, 3),
+            "Heat load (W)": round(sim.q_bottom_w, 2),
+        },
+        {
+            "Component": "Top lid",
+            "Spec": f"{cfg.lid_hdpe_mm:.0f} mm HDPE + {cfg.lid_insul_mm:.0f} mm lid insulation",
+            "U-value (W/m²·K)": round(sim.u_lid_wm2k, 3),
+            "UA (W/K)": round(sim.ua_lid_wk, 3),
+            "Heat load (W)": round(sim.q_lid_w, 2),
+        },
+        {
+            "Component": f"Produce respiration ({cfg.produce_kg:.0f} kg)",
+            "Spec": f"Q10 = {cfg.q10_resp:.1f} Arrhenius scaling at {sim.t_chamber_c:.1f} °C",
+            "U-value (W/m²·K)": None,
+            "UA (W/K)": None,
+            "Heat load (W)": round(sim.q_resp_w, 2),
+        },
+        {
+            "Component": "Fans & ESP32 electronics",
+            "Spec": f"{cfg.n_fans} × {cfg.fan_model} ({sim.total_fan_watts:.1f} W elec) + scrubber/ESP32",
+            "U-value (W/m²·K)": None,
+            "UA (W/K)": None,
+            "Heat load (W)": round(sim.q_elec_w, 2),
+        },
+        {
+            "Component": "TOTAL COOLING LOAD = M-CYCLE COOLING",
+            "Spec": f"V̇_tot={sim.v_total_ls:.2f} L/s (Prod {sim.v_product_ls:.2f} / Work {sim.v_working_ls:.2f}) · ΔP={sim.dp_system_pa:.1f} Pa · Re_d={sim.re_dry:.0f}",
+            "U-value (W/m²·K)": None,
+            "UA (W/K)": round(sim.ua_total_wk, 3),
+            "Heat load (W)": round(sim.q_total_load_w, 2),
+        },
+    ]
+    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+
+def _render_split_sweep_chart(sweep_rows: list[dict[str, float]], sim: BoxSimulationResult, title: str, key_suffix: str) -> None:
+    df_sw = pd.DataFrame(sweep_rows)
+    best_row = df_sw.loc[df_sw["t_chamber_c"].idxmin()]
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=df_sw["r_pct"], y=df_sw["t_chamber_c"], mode="lines+markers", name="Chamber temp (°C)", line=dict(color=LEAF, width=3), marker=dict(size=6)))
+    fig.add_trace(go.Scatter(x=df_sw["r_pct"], y=df_sw["t_supply_c"], mode="lines+markers", name="M-Cycle supply (°C)", line=dict(color=AQUA, width=2.5), marker=dict(size=5)))
+    fig.add_hline(y=sim.t_wb_c, line_dash="dot", line_color="#94A3B8", annotation_text=f"Wet-bulb {sim.t_wb_c:.1f} °C", annotation_position="top right", annotation_font=dict(size=10, color="#64748B"))
+    fig.add_hline(y=sim.t_dp_c, line_dash="dash", line_color="#0284C7", annotation_text=f"Dew-point {sim.t_dp_c:.1f} °C", annotation_position="bottom right", annotation_font=dict(size=10, color="#0284C7"))
+    for r_mark, lbl in ((25, "W:P 1:3"), (33, "W:P 1:2"), (50, "1:1"), (67, "P:W 1:2")):
+        fig.add_vline(x=r_mark, line_dash="dot", line_color="#E5DDD0", line_width=1, annotation_text=lbl, annotation_position="top", annotation_font=dict(size=9, color="#8A7D68"))
+    fig.add_trace(go.Scatter(x=[best_row["r_pct"]], y=[best_row["t_chamber_c"]], mode="markers", name=f"Optimal r={int(best_row['r_pct'])}%", marker=dict(size=12, color=MANGO, symbol="star", line=dict(color="#1C2B22", width=1))))
+    style_plotly(fig, title, "Working air split r (%)", "Temperature (°C)", height=320)
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key=f"split_sweep_{key_suffix}")
+
+
+def _render_axial_profile_chart(sim: BoxSimulationResult, key_suffix: str) -> None:
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=sim.x_mm, y=sim.t_dry_profile, mode="lines", name="Dry product channel (top→bottom)", line=dict(color=AQUA, width=3)))
+    fig.add_trace(go.Scatter(x=sim.x_mm, y=sim.t_wet_profile, mode="lines", name="Wet working channel (bottom→top)", line=dict(color="#E11D48", width=2.5)))
+    fig.add_trace(go.Scatter(x=sim.x_mm, y=sim.t_surf_profile, mode="lines", name="Wet cellulose pad surface", line=dict(color=LEAF, width=2, dash="dot")))
+    fig.add_hline(y=sim.t_wb_c, line_dash="dot", line_color="#94A3B8", annotation_text=f"WB {sim.t_wb_c:.1f} °C", annotation_position="top right", annotation_font=dict(size=10, color="#64748B"))
+    style_plotly(fig, "1-D counterflow axial temperature profile", "Distance down plate (mm · 0=top fan, max=bottom plenum)", "Temperature (°C)", height=320)
+    st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key=f"axial_prof_{key_suffix}")
+
+
+def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
+    amb_t = float(st.session_state.ambient_ref)
+    amb_rh = float(st.session_state.ambient_rh)
+
+    with st.container(border=True):
+        c1, c2, c3 = st.columns([1.15, 1.35, 1.15], gap="medium")
+        load_choice = c1.segmented_control(
+            "Produce load",
+            ["Low load (5 kg)", "High load (10 kg)"],
+            key="proto_load",
+        ) or "High load (10 kg)"
+        is_high = "High" in load_choice
+        prod_kg = 10.0 if is_high else 5.0
+
+        r_pct = c2.slider("Working air split r (%)", 20, 75, step=1, key="proto_work_split")
+        c2.caption(_ratio_caption(int(r_pct)))
+
+        fan_spd = c3.slider("8025 5V top fan speed (%)", 20, 100, step=5, key="proto_fan_speed")
+        c3.caption("1 × 80×80×25 mm 5V axial fan · top-to-bottom flow")
+
+        with st.expander("⚙️ Prototype core & geometry parameters (470×330×300 mm · 404×263×271 mm interior)"):
+            g1, g2, g3, g4 = st.columns(4)
+            gap_mm = g1.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="proto_gap_mm")
+            pad_w = g2.number_input("Pad width (mm)", 120, 360, step=5, key="proto_pad_w")
+            pad_l = g3.number_input("Pad flow length (mm)", 140, 320, step=5, key="proto_pad_l")
+            pad_t = g4.number_input("Cellulose dry thickness (mm)", 0.2, 1.0, step=0.05, key="proto_pad_t")
+            h1, h2, h3, h4 = st.columns(4, vertical_alignment="bottom")
+            under_h = h1.number_input("Porous under-plate height (mm)", 15, 50, step=5, key="proto_underplate_h")
+            scrub_on = h2.toggle("Side-wall KMnO₄ scrubber fan", key="proto_scrubber")
+            use_ov = h3.toggle("Manual flow override", key="proto_override_flow")
+            manual_v = h4.slider("Manual V̇_tot (L/s)", 0.8, 12.0, step=0.2, key="proto_manual_vtot", disabled=not use_ov)
+
+    cfg = make_prototype_config(
+        ambient_temp_c=amb_t,
+        ambient_rh_pct=amb_rh,
+        produce_kg=prod_kg,
+        work_split_pct=float(r_pct),
+        fan_speed_pct=float(fan_spd),
+        channel_gap_mm=float(gap_mm),
+        pad_width_mm=float(pad_w),
+        pad_length_mm=float(pad_l),
+        pad_dry_thick_mm=float(pad_t),
+        underplate_height_mm=float(under_h),
+        scrubber_on=bool(scrub_on),
+        override_flow_ls=float(manual_v) if use_ov else None,
+    )
+    sim = run_cached_solver(cfg.__dict__)
+    sweep_rows = run_cached_split_sweep(cfg.__dict__)
+    fan_spec = FAN_PRESETS[cfg.fan_model]
+
+    col3d, colk = st.columns([2.25, 1], gap="medium")
+    with colk:
+        sim_rem, sim_grade = _render_physics_kpis(sim, weights, ctx)
+    with col3d:
+        render_vault_3d(
+            temp_now=sim.t_chamber_c,
+            rh_now=sim.rh_chamber_pct,
+            gas_now=ctx["gas"],
+            pred_rem=sim_rem,
+            grade=sim_grade,
+            water_pct=ctx["water_pct"],
+            scrubber_pct=ctx["scrubber_pct"],
+            selected_batch="Low load" if not is_high else "High load",
+            ambient_temp=amb_t,
+            ambient_rh=amb_rh,
+            supply_temp=sim.t_supply_c,
+            vtot_ls=sim.v_total_ls,
+            v_prod_ls=sim.v_product_ls,
+            work_split_pct=int(r_pct),
+            scrubber_on=bool(scrub_on),
+            camera_preset=st.session_state.cam_preset,
+            exploded_default=bool(st.session_state.exploded_3d),
+            height=525,
+            box_mode="prototype",
+            box_label="PROTOTYPE 470×330×300",
+            outer_l_mm=cfg.outer_l_mm,
+            outer_w_mm=cfg.outer_w_mm,
+            outer_h_mm=cfg.outer_h_mm,
+            inner_l_mm=cfg.inner_l_mm,
+            inner_w_mm=cfg.inner_w_mm,
+            inner_h_mm=cfg.inner_h_mm,
+            insulation_mode="prototype_composite",
+            wall_insul_mm=cfg.wall_insul_mm,
+            wall_insul_k=0.0462,
+            lid_hdpe_mm=cfg.lid_hdpe_mm,
+            lid_insul_mm=cfg.lid_insul_mm,
+            shell_hdpe_mm=cfg.shell_hdpe_mm,
+            n_wet_channels=cfg.n_wet_channels,
+            n_dry_channels=cfg.n_dry_channels,
+            pad_width_mm=cfg.pad_width_mm,
+            pad_length_mm=cfg.pad_length_mm,
+            channel_gap_mm=cfg.channel_gap_mm,
+            plate_thick_mm=cfg.plate_thick_mm,
+            pad_dry_thick_mm=cfg.pad_dry_thick_mm,
+            underplate_height_mm=cfg.underplate_height_mm,
+            n_fans=cfg.n_fans,
+            fan_model=cfg.fan_model,
+            fan_width_mm=float(fan_spec["width_mm"]),
+            fan_height_mm=float(fan_spec["height_mm"]),
+            fan_watts=sim.total_fan_watts,
+            dp_pa=sim.dp_system_pa,
+            eps_wb_pct=sim.eps_wb * 100.0,
+            evap_ml_hr=sim.evap_ml_hr,
+            tank_runtime_hr=sim.tank_runtime_hr,
+            reservoir_l=cfg.reservoir_liters,
+            u_side=sim.u_side_wm2k,
+            u_lid=sim.u_lid_wm2k,
+            q_cond=sim.q_cond_total_w,
+            q_resp=sim.q_resp_w,
+            produce_kg=cfg.produce_kg,
+            produce_load_mode="high" if is_high else "low",
+        )
+
+    best_pt = min(sweep_rows, key=lambda x: x["t_chamber_c"])
+    if sim.vel_dry_ms > 1.2:
+        st.info(
+            f"Air velocity in the 3 dry channels is **{sim.vel_dry_ms:.2f} m/s** (`V̇ = {sim.v_total_ls:.1f} L/s`), so residence time across the {cfg.pad_length_mm:.0f} mm plates is short (`ε_wb = {sim.eps_wb*100:.0f}%`). "
+            f"Try lowering PWM fan speed to **30–50%** or reducing plate gap to **3.5–4.5 mm** to push supply air below wet-bulb (**{sim.t_wb_c:.1f} °C**). "
+            f"Lowest chamber temp at current flow occurs around **r = {int(best_pt['r_pct'])}%** (**{best_pt['t_chamber_c']:.1f} °C**).",
+            title="Prototype M-Cycle insight",
+        )
+    else:
+        st.success(
+            f"Optimal air split at current fan speed is **r = {int(best_pt['r_pct'])}%** working air (chamber **{best_pt['t_chamber_c']:.1f} °C**, supply **{best_pt['t_supply_c']:.1f} °C**, `ε_wb = {best_pt['eps_wb_pct']:.0f}%`).",
+            title="Prototype operating point",
+        )
+
+    ch1, ch2 = st.columns(2, gap="medium")
+    with ch1:
+        _render_split_sweep_chart(sweep_rows, sim, "Working air split r (%) sweep — Prototype", "proto")
+    with ch2:
+        _render_axial_profile_chart(sim, "proto")
+
+    st.markdown('<div class="sec-title">Composite insulation & thermal energy balance (Prototype)</div>', unsafe_allow_html=True)
+    _render_heat_balance_table(cfg, sim)
+
+
+def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
+    amb_t = float(st.session_state.ambient_ref)
+    amb_rh = float(st.session_state.ambient_rh)
+
+    with st.container(border=True):
+        r1c1, r1c2, r1c3, r1c4 = st.columns([1.15, 1.0, 1.35, 1.15], gap="medium")
+        load_choice = r1c1.segmented_control(
+            "Commercial produce load",
+            ["Low load (60 kg)", "High load (140 kg)"],
+            key="comm_load",
+        ) or "High load (140 kg)"
+        is_high = "High" in load_choice
+        prod_kg = 140.0 if is_high else 60.0
+
+        n_fans = r1c2.slider("Number of top fans", 1, 8, step=1, key="comm_n_fans")
+        fan_model = r1c3.selectbox("Fan model", list(FAN_PRESETS.keys()), key="comm_fan_model")
+        r_pct = r1c4.slider("Working air split r (%)", 20, 75, step=1, key="comm_work_split")
+        r1c4.caption(_ratio_caption(int(r_pct)))
+
+        r2c1, r2c2, r2c3, r2c4 = st.columns([1.35, 1.1, 1.1, 1.0], gap="medium")
+        insul_type = r2c1.selectbox("Insulation material", list(INSULATION_PRESETS.keys()), key="comm_insul_type")
+        wall_mm = r2c2.slider("Wall & floor insulation (mm)", 15, 80, step=5, key="comm_wall_insul_mm")
+        lid_mm = r2c3.slider("Lid insulation (mm)", 5, 60, step=5, key="comm_lid_insul_mm")
+        fan_spd = r2c4.slider("Fan speed (%)", 20, 100, step=5, key="comm_fan_speed")
+
+        with st.expander("⚙️ Commercial M-Cycle core sizing (480 L bin · 1,200×800×680 mm Euro-pallet)"):
+            m1, m2, m3, m4, m5 = st.columns(5, vertical_alignment="bottom")
+            n_wet = m1.slider("Wet channels (W)", 4, 18, step=1, key="comm_n_wet")
+            pad_w = m2.number_input("Core width (mm)", 250, 950, step=20, key="comm_pad_w")
+            pad_l = m3.number_input("Plate length (mm)", 220, 520, step=20, key="comm_pad_l")
+            gap_mm = m4.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="comm_gap_mm")
+            under_h = m5.number_input("Porous floor height (mm)", 25, 80, step=5, key="comm_underplate_h")
+            scrub_on = st.toggle("Side-wall KMnO₄ scrubber fan (commercial cartridge)", key="comm_scrubber")
+
+    insul_k = float(INSULATION_PRESETS[insul_type]["k_eff"])
+    cfg = make_commercial_config(
+        ambient_temp_c=amb_t,
+        ambient_rh_pct=amb_rh,
+        produce_kg=prod_kg,
+        n_fans=int(n_fans),
+        fan_model=fan_model,
+        fan_speed_pct=float(fan_spd),
+        wall_insul_mm=float(wall_mm),
+        wall_insul_k=insul_k,
+        lid_insul_mm=float(lid_mm),
+        lid_insul_k=insul_k,
+        work_split_pct=float(r_pct),
+        n_wet_channels=int(n_wet),
+        n_dry_channels=max(3, int(n_wet) - 1),
+        pad_width_mm=float(pad_w),
+        pad_length_mm=float(pad_l),
+        channel_gap_mm=float(gap_mm),
+        underplate_height_mm=float(under_h),
+        scrubber_on=bool(scrub_on),
+        scrubber_watts=1.5,
+    )
+    sim = run_cached_solver(cfg.__dict__)
+    sweep_rows = run_cached_split_sweep(cfg.__dict__)
+    fan_counts, insul_list, z_mat = run_cached_comm_grid(cfg.__dict__)
+    fan_spec = FAN_PRESETS[cfg.fan_model]
+
+    col3d, colk = st.columns([2.25, 1], gap="medium")
+    with colk:
+        sim_rem, sim_grade = _render_physics_kpis(sim, weights, ctx)
+    with col3d:
+        render_vault_3d(
+            temp_now=sim.t_chamber_c,
+            rh_now=sim.rh_chamber_pct,
+            gas_now=ctx["gas"],
+            pred_rem=sim_rem,
+            grade=sim_grade,
+            water_pct=ctx["water_pct"],
+            scrubber_pct=ctx["scrubber_pct"],
+            selected_batch="Low load" if not is_high else "High load",
+            ambient_temp=amb_t,
+            ambient_rh=amb_rh,
+            supply_temp=sim.t_supply_c,
+            vtot_ls=sim.v_total_ls,
+            v_prod_ls=sim.v_product_ls,
+            work_split_pct=int(r_pct),
+            scrubber_on=bool(scrub_on),
+            camera_preset=st.session_state.cam_preset,
+            exploded_default=bool(st.session_state.exploded_3d),
+            height=525,
+            box_mode="commercial",
+            box_label="COMMERCIAL 480L BIN",
+            outer_l_mm=cfg.outer_l_mm,
+            outer_w_mm=cfg.outer_w_mm,
+            outer_h_mm=cfg.outer_h_mm,
+            inner_l_mm=cfg.inner_l_mm,
+            inner_w_mm=cfg.inner_w_mm,
+            inner_h_mm=cfg.inner_h_mm,
+            insulation_mode="custom_single",
+            wall_insul_mm=cfg.wall_insul_mm,
+            wall_insul_k=cfg.wall_insul_k,
+            lid_hdpe_mm=cfg.lid_hdpe_mm,
+            lid_insul_mm=cfg.lid_insul_mm,
+            shell_hdpe_mm=cfg.shell_hdpe_mm,
+            insul_title=f"{cfg.wall_insul_mm:.0f} mm {insul_type}",
+            insul_desc=f"{INSULATION_PRESETS[insul_type]['label']} on walls/floor ({cfg.wall_insul_mm:.0f} mm) and lid ({cfg.lid_insul_mm:.0f} mm).",
+            n_wet_channels=cfg.n_wet_channels,
+            n_dry_channels=cfg.n_dry_channels,
+            pad_width_mm=cfg.pad_width_mm,
+            pad_length_mm=cfg.pad_length_mm,
+            channel_gap_mm=cfg.channel_gap_mm,
+            plate_thick_mm=cfg.plate_thick_mm,
+            pad_dry_thick_mm=cfg.pad_dry_thick_mm,
+            underplate_height_mm=cfg.underplate_height_mm,
+            n_fans=cfg.n_fans,
+            fan_model=cfg.fan_model,
+            fan_width_mm=float(fan_spec["width_mm"]),
+            fan_height_mm=float(fan_spec["height_mm"]),
+            fan_watts=sim.total_fan_watts,
+            dp_pa=sim.dp_system_pa,
+            eps_wb_pct=sim.eps_wb * 100.0,
+            evap_ml_hr=sim.evap_ml_hr,
+            tank_runtime_hr=sim.tank_runtime_hr,
+            reservoir_l=cfg.reservoir_liters,
+            u_side=sim.u_side_wm2k,
+            u_lid=sim.u_lid_wm2k,
+            q_cond=sim.q_cond_total_w,
+            q_resp=sim.q_resp_w,
+            produce_kg=cfg.produce_kg,
+            produce_load_mode="high" if is_high else "low",
+        )
+
+    # Identify best (fans, insulation) cell in the 2D sweep
+    best_t, best_f, best_ins = 999.0, n_fans, wall_mm
+    for r_idx, t_ins in enumerate(insul_list):
+        for c_idx, nf in enumerate(fan_counts):
+            if z_mat[r_idx][c_idx] < best_t:
+                best_t, best_f, best_ins = z_mat[r_idx][c_idx], nf, t_ins
+    st.info(
+        f"Across the sweep for **{prod_kg:.0f} kg** ({fan_model}, {insul_type}), lowest chamber temperature is **{best_t:.1f} °C** at **{best_f} fans** and **{best_ins} mm** insulation. "
+        f"Current selection ({n_fans} fans, {wall_mm} mm walls): **{sim.t_chamber_c:.1f} °C**, **{sim.total_fan_watts:.1f} W** fan power, **{sim.evap_ml_hr:.0f} mL/hr** evaporation.",
+        title="Commercial 480 L bin optimization",
+    )
+
+    ch1, ch2 = st.columns(2, gap="medium")
+    with ch1:
+        fig_hm = go.Figure(
+            data=go.Heatmap(
+                z=z_mat,
+                x=[f"{nf} fan{'s' if nf > 1 else ''}" for nf in fan_counts],
+                y=[f"{t_i} mm" for t_i in insul_list],
+                colorscale=[[0.0, "#1F7A4D"], [0.5, "#F59E0B"], [1.0, "#E8452C"]],
+                text=[[f"{v:.1f}°C" for v in row] for row in z_mat],
+                texttemplate="%{text}",
+                textfont=dict(size=11, color="#FFFFFF"),
+                colorbar=dict(title="T_ch (°C)", thickness=12),
+            )
+        )
+        style_plotly(fig_hm, "Optimization map: Fans × Insulation thickness (°C)", "Number of top axial fans", "Wall & lid insulation", height=320, legend=False)
+        st.plotly_chart(fig_hm, width="stretch", config={"displayModeBar": False}, key="comm_heatmap")
+    with ch2:
+        _render_split_sweep_chart(sweep_rows, sim, "Working air split r (%) sweep — Commercial 480 L", "comm")
+
+    st.markdown('<div class="sec-title">Commercial bin insulation & thermal energy balance (480 L)</div>', unsafe_allow_html=True)
+    _render_heat_balance_table(cfg, sim)
+
+
 def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int) -> None:
     ctx = build_context(df, weights, batch, step_idx, max_idx)
-    col3d, colk = st.columns([2.3, 1], gap="medium")
-    with col3d:
-        render_3d(ctx, 500)
-    with colk:
-        grade = ctx["grade"]
-        delta_t = ctx["temp"] - ctx["ambient"]
-        t_cls = "badge-green" if ctx["temp"] <= 26.5 else ("badge-amber" if ctx["temp"] <= 29.0 else "badge-red")
-        rh_ok = 82.0 <= ctx["rh"] <= 92.0
-        gas_cls = "badge-green" if ctx["gas"] < 250 else ("badge-amber" if ctx["gas"] < 500 else "badge-red")
-        gas_txt = "Low risk" if ctx["gas"] < 250 else ("Moderate" if ctx["gas"] < 500 else "High gas")
-        cards = [
-            render_kpi_card(label="Shelf life left", value_html=animated_number_span(ctx["pred_rem"], decimals=1, suffix=" h", animate_now=animate_now),
-                            badge_text=f"Grade {grade} · MAE {weights['mae']:.1f} h", badge_cls="badge-green" if grade == "A" else ("badge-amber" if grade in ("B", "C") else "badge-red"),
-                            icon="🌿", icon_bg="#E8F5EC", animate_now=animate_now, stagger_idx=0),
-            render_kpi_card(label="Chamber temp", value_html=animated_number_span(ctx["temp"], decimals=1, suffix=" °C", animate_now=animate_now),
-                            badge_text=f"{delta_t:+.1f} °C vs outside", badge_cls=t_cls, icon="🌡️", icon_bg="#E0F2FE", animate_now=animate_now, stagger_idx=1),
-            render_kpi_card(label="Relative humidity", value_html=animated_number_span(ctx["rh"], decimals=1, suffix=" %", animate_now=animate_now),
-                            badge_text="Optimal 85–90%" if rh_ok else ("Low moisture" if ctx["rh"] < 82.0 else "High moisture"), badge_cls="badge-aqua" if rh_ok else "badge-amber",
-                            icon="💧", icon_bg="#E0F2FE", animate_now=animate_now, stagger_idx=2),
-            render_kpi_card(label="Volatile gas", value_html=animated_number_span(ctx["gas"], decimals=0, suffix=" ppm", animate_now=animate_now),
-                            badge_text=f"{gas_txt} · {ctx['thermal']:.0f} °C·h", badge_cls=gas_cls, icon="🫧", icon_bg="#FAE8FF", animate_now=animate_now, stagger_idx=3),
-        ]
-        st.markdown("".join(cards), unsafe_allow_html=True)
 
-    with st.expander("⚙️ M-Cycle operating parameters (advanced)"):
-        p1, p2, p3 = st.columns(3)
-        p1.slider("Total intake flow V̇ (L/s)", 2.0, 10.0, step=0.2, key="vtot_ls")
-        p2.slider("Working air split r (%)", 20, 60, step=2, key="work_split_pct")
-        p3.toggle("KMnO₄–biochar scrubber fan", key="scrubber_on")
+    tab_proto, tab_comm = st.tabs([
+        "📦 Current Prototype (470 × 330 × 300 mm)",
+        "🚛 Commercial Wholesale Bin (480 L · 1,200 × 800 × 680 mm)",
+    ])
+    with tab_proto:
+        _render_prototype_sim_tab(ctx, weights)
+    with tab_comm:
+        _render_commercial_sim_tab(ctx, weights)
 
     render_impact_strip(weights, ctx)
 
@@ -556,12 +1039,13 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
 # ============================================================================
 def render_input_strip() -> tuple[pd.DataFrame, str, object, int, int]:
     with st.container(key="inputstrip"):
-        c1, c2, c3, c4 = st.columns([1.25, 1.25, 1.6, 1.0], gap="medium")
+        c1, c2, c3, c4, c5 = st.columns([1.15, 1.1, 1.35, 0.9, 0.9], gap="medium")
         src = c1.selectbox("Dataset", DATA_SOURCES, key="data_source")
         uploaded = c1.file_uploader("Trial log (.csv / .json)", type=["csv", "json"], key="trial_upload") if src == SRC_UPLOAD else None
         df, label = get_active_dataset(uploaded)
         batch, step_idx, max_idx = batch_step_controls(df, c2, c3)
         c4.number_input("Outside temp (°C)", 25.0, 42.0, step=0.5, key="ambient_ref")
+        c5.number_input("Outside RH (%)", 40.0, 95.0, step=1.0, key="ambient_rh")
     return df, label, batch, step_idx, max_idx
 
 
