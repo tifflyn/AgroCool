@@ -139,7 +139,7 @@ def load_dataset(file_path: Path) -> pd.DataFrame:
     if missing:
         raise ValueError(
             f"Dataset '{file_path.name}' is missing required column(s): "
-            f"{', '.join(missing)}.\n"
+            f"{', '.join(missiAng)}.\n"
             f"Expected columns: {', '.join(REQUIRED_COLUMNS)}\n"
             f"Found columns:    {', '.join(map(str, df.columns))}"
         )
