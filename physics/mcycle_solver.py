@@ -199,8 +199,8 @@ class BoxSimulationConfig:
     core_orientation: str = "short_wall"          # "short_wall" (right short wall per FKT sketch) | "long_wall"
     n_wet_channels: int = 10
     n_dry_channels: int = 9
-    pad_width_mm: float = 250.0
-    pad_length_mm: float = 225.0                  # Axial airflow length (top to bottom)
+    pad_width_mm: float = 240.0
+    pad_length_mm: float = 200.0                  # Axial airflow length (top to bottom)
     channel_gap_mm: float = 3.0                   # Nominal aluminum-to-aluminum spacing
     plate_thick_mm: float = 1.0                   # Aluminum plate thickness
     pad_dry_thick_mm: float = 0.4                 # Hydrophilic cellulose thickness (each wet side)
@@ -733,10 +733,10 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
     """Upgraded short-side field prototype: 470×330×300 mm outer (404×263×271 mm interior).
 
     Matches FKT sketch layout:
-    - Cooling core on the RIGHT short-side wall (263 mm interior width -> 250 mm usable plate width)
+    - Cooling core on the RIGHT short-side wall (263 mm interior width -> 240 mm plate width with side seals)
     - Vertical partition with slim water reservoir trough mounted along top of partition on cooling-space side
-    - 10W / 9D (20 × 1.0 mm Al plates, 3.0 mm gap -> 77.0 mm stack depth, leaving ~320 mm cooling space)
-    - 250 × 225 mm pads (1.125 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
+    - 10W / 9D (20 × 1.0 mm Al plates, 3.0 mm gap -> 77.0 mm stack depth, leaving ~319 mm cooling space)
+    - 240 × 200 mm pads (0.96 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
     - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 20 mm XPE foil lid
     - External ESP32/regulator outside lid (~0.05 W internal sensors) + passive KMnO4 scrubber (0 W fan heat)
     """
@@ -760,8 +760,8 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         core_orientation="short_wall",
         n_wet_channels=10,
         n_dry_channels=9,
-        pad_width_mm=250.0,
-        pad_length_mm=225.0,
+        pad_width_mm=240.0,
+        pad_length_mm=200.0,
         channel_gap_mm=3.0,
         plate_thick_mm=1.0,
         pad_dry_thick_mm=0.4,

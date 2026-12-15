@@ -88,8 +88,8 @@ DEFAULT_STATE = {
     "proto_n_wet": 10,
     "proto_plate_t": 1.0,
     "proto_gap_mm": 3.0,
-    "proto_pad_w": 250,
-    "proto_pad_l": 225,
+    "proto_pad_w": 240,
+    "proto_pad_l": 200,
     "proto_pad_t": 0.4,
     "proto_lid_insul_mm": 20,
     "proto_underplate_h": 25,
@@ -637,8 +637,8 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             lid_insul = g4.slider("Lid insulation (mm XPE)", 5, 40, step=5, key="proto_lid_insul_mm")
 
             m1, m2, m3, m4 = st.columns(4)
-            pad_w = m1.number_input("Pad width on short wall (mm)", 140, 255, step=5, key="proto_pad_w", help="Max ~255 mm inside 263 mm short interior wall (water reservoir sits on partition top, not beside plates).")
-            pad_l = m2.number_input("Pad flow length (mm)", 140, 240, step=5, key="proto_pad_l", help="180 mm max strictly inside flat 271 mm lid; up to 225 mm if top fan sits in lid cut-out.")
+            pad_w = m1.number_input("Pad width on short wall (mm)", 140, 255, step=5, key="proto_pad_w", help="Default 240 mm inside 263 mm short interior wall (leaves ~11.5 mm per side for framing & wet exhaust seals).")
+            pad_l = m2.number_input("Pad flow length (mm)", 140, 240, step=5, key="proto_pad_l", help="Default 200 mm inside 271 mm interior height (leaves 71 mm for bottom plenum + top 8025 fan & manifold).")
             pad_t = m3.number_input("Cellulose dry thickness (mm)", 0.2, 1.0, step=0.05, key="proto_pad_t")
             under_h = m4.number_input("Porous under-plate height (mm)", 15, 50, step=5, key="proto_underplate_h")
 
