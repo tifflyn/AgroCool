@@ -118,6 +118,7 @@ DEFAULT_STATE = {
     "proto_work_split": 30,
     "proto_fan_speed": 65,
     "proto_n_wet": 10,
+    "proto_n_dry": 10,
     "proto_plate_t": 1.0,
     "proto_gap_mm": 3.0,
     "proto_pad_w": 240,
@@ -150,7 +151,7 @@ for _k, _v in DEFAULT_STATE.items():
 # Keep widget state alive while those widgets are not rendered (e.g. when switching modes)
 for _k in (
     "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
-    "proto_load", "proto_work_split", "proto_fan_speed", "proto_n_wet", "proto_plate_t", "proto_gap_mm",
+    "proto_load", "proto_work_split", "proto_fan_speed", "proto_n_wet", "proto_n_dry", "proto_plate_t", "proto_gap_mm",
     "proto_pad_w", "proto_pad_l", "proto_pad_t", "proto_lid_insul_mm", "proto_underplate_h", "proto_scrubber",
     "proto_override_flow", "proto_manual_vtot",
     "comm_load", "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
@@ -662,11 +663,12 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
         c3.caption("1 × 80×80×25 mm 5V axial fan · top-to-bottom flow")
 
         with st.expander("⚙️ Prototype M-Cycle core (short wall 263 mm), plate thickness & lid insulation"):
-            g1, g2, g3, g4 = st.columns(4)
-            n_wet = g1.slider("Wet / dry channels (W)", 4, 14, step=1, key="proto_n_wet", help="Alternating |W|D|...|W| stack on the right short wall: Dry channels = W - 1, Al plates = 2W.")
-            plate_t = g2.number_input("Aluminum plate thickness (mm)", 0.3, 2.0, step=0.1, key="proto_plate_t", help="Fixed at 1.0 mm for purchased aluminum sheets; editable to compare thinner plates.")
-            gap_mm = g3.slider("Plate gap (mm)", 2.5, 8.0, step=0.5, key="proto_gap_mm")
-            lid_insul = g4.slider("Lid insulation (mm XPE)", 5, 40, step=5, key="proto_lid_insul_mm")
+            g1, g2, g3, g4, g5 = st.columns(5)
+            n_wet = g1.slider("Wet channels (W)", 4, 14, step=1, key="proto_n_wet", help="Number of wet (cellulose-lined) channels on the right short wall (default 10W for finalized FKT AutoCAD build).")
+            n_dry = g2.slider("Dry channels (D)", 3, 14, step=1, key="proto_n_dry", help="Number of dry (product-air) channels (default 10D for finalized 10W/10D FKT AutoCAD build; 21 × 1.0 mm Al plates).")
+            plate_t = g3.number_input("Al plate thickness (mm)", 0.3, 2.0, step=0.1, key="proto_plate_t", help="Fixed at 1.0 mm for purchased aluminum sheets; editable to compare thinner plates.")
+            gap_mm = g4.slider("Plate gap (mm)", 2.5, 8.0, step=0.5, key="proto_gap_mm")
+            lid_insul = g5.slider("Lid insulation (mm XPE)", 5, 40, step=5, key="proto_lid_insul_mm")
 
             m1, m2, m3, m4 = st.columns(4)
             pad_w = m1.number_input("Pad width on short wall (mm)", 140, 255, step=5, key="proto_pad_w", help="Default 240 mm inside 263 mm short interior wall (leaves ~11.5 mm per side for framing & wet exhaust seals).")
@@ -674,11 +676,10 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             pad_t = m3.number_input("Cellulose dry thickness (mm)", 0.2, 1.0, step=0.05, key="proto_pad_t")
             under_h = m4.number_input("Porous under-plate height (mm)", 15, 50, step=5, key="proto_underplate_h")
 
-            n_dry = max(3, int(n_wet) - 1)
-            stack_mm = (int(n_wet) + n_dry + 1) * float(plate_t) + (int(n_wet) + n_dry) * float(gap_mm)
+            stack_mm = (int(n_wet) + int(n_dry) + 1) * float(plate_t) + (int(n_wet) + int(n_dry)) * float(gap_mm)
             rem_len_mm = max(0.0, 404.0 - stack_mm - 8.0)
             st.caption(
-                f"Short-wall stack: **{int(n_wet)}W / {n_dry}D** ({int(n_wet) + n_dry + 1} × {float(plate_t):.1f} mm Al plates) · "
+                f"Short-wall stack: **{int(n_wet)}W / {int(n_dry)}D** ({int(n_wet) + int(n_dry) + 1} × {float(plate_t):.1f} mm Al plates) · "
                 f"Stack depth = **{stack_mm:.1f} mm** (leaves **~{rem_len_mm:.0f} × 263 mm** produce space) · "
                 f"Pad face = **{int(pad_w)} × {int(pad_l)} mm** · Top partition water reservoir + external lid ESP32."
             )
@@ -696,7 +697,7 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
         work_split_pct=float(r_pct),
         fan_speed_pct=float(fan_spd),
         n_wet_channels=int(n_wet),
-        n_dry_channels=max(3, int(n_wet) - 1),
+        n_dry_channels=int(n_dry),
         plate_thick_mm=float(plate_t),
         channel_gap_mm=float(gap_mm),
         lid_insul_mm=float(lid_insul),

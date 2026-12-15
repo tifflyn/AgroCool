@@ -1194,7 +1194,7 @@ def render_vault_3d(
     insul_desc: str = "5 mm XPE aluminum-foil foam + 25 mm coconut coir + 3 mm plastic coroplast board on all sides & bottom; 3 mm HDPE + 20 mm XPE foil on lid.",
     core_orientation: str = "short_wall",
     n_wet_channels: int = 10,
-    n_dry_channels: int = 9,
+    n_dry_channels: int = 10,
     pad_width_mm: float = 240.0,
     pad_length_mm: float = 200.0,
     channel_gap_mm: float = 3.0,

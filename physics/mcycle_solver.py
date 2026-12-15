@@ -198,7 +198,7 @@ class BoxSimulationConfig:
     # M-Cycle geometry (| W | D | W | D | ... -> N_wet wet, N_dry dry, N_wet+N_dry+1 Al plates)
     core_orientation: str = "short_wall"          # "short_wall" (right short wall per FKT sketch) | "long_wall"
     n_wet_channels: int = 10
-    n_dry_channels: int = 9
+    n_dry_channels: int = 10
     pad_width_mm: float = 240.0
     pad_length_mm: float = 200.0                  # Axial airflow length (top to bottom)
     channel_gap_mm: float = 3.0                   # Nominal aluminum-to-aluminum spacing
@@ -493,11 +493,15 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
         + ((cfg.pad_dry_thick_mm / 1000.0) / K_CELLULOSE_WET)
     )
 
-    # Effective heat-transfer area between dry and wet channels:
-    # In | W | D | W | D | W | D | W |, every dry channel is bounded on both sides
-    # by wet channels -> 2 * N_dry active heat-exchange walls; total wetted cellulose
-    # area across both sides of every wet channel is 2 * N_wet * W * L.
-    area_exchange = 2.0 * cfg.n_dry_channels * w_m * l_m
+    # Effective heat-transfer area between alternating dry and wet channels:
+    # - Symmetric | W | D | ... | W | (N_wet = N_dry + 1): 2 * N_dry shared walls
+    # - Equal | W | D | ... | W | D | (N_wet = N_dry): 2 * N_dry - 1 shared walls (outer dry channel is 1-sided)
+    # Total wetted cellulose area across both sides of every wet channel is 2 * N_wet * W * L.
+    n_shared_walls = max(
+        1,
+        min(2 * cfg.n_dry_channels, 2 * cfg.n_wet_channels, cfg.n_wet_channels + cfg.n_dry_channels - 1),
+    )
+    area_exchange = float(n_shared_walls) * w_m * l_m
     total_wetted_area = 2.0 * cfg.n_wet_channels * w_m * l_m
     da = area_exchange / n_nodes
 
@@ -759,7 +763,7 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         shell_hdpe_mm=2.5,
         core_orientation="short_wall",
         n_wet_channels=10,
-        n_dry_channels=9,
+        n_dry_channels=10,
         pad_width_mm=240.0,
         pad_length_mm=200.0,
         channel_gap_mm=3.0,

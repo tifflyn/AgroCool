@@ -59,6 +59,7 @@ All parameters below were held constant across both parametric studies unless ex
 - **Diminishing Thermal Returns Beyond `W = 10`:** Increasing from `6W/5D` to `10W/9D` lowers `T_chamber` by **`-1.04 °C`** (`27.36 → 26.32 °C`) as parallel flow area rises and system static pressure drops from `8.0` to `6.5 Pa`. Adding 4 more wet channels (`10W → 14W`, `+8` aluminum plates and `+32 mm` depth) yields only **`-0.51 °C`** more (`~0.10–0.13 °C` per extra wet channel).
 - **Exact Mechanical Fit with the `8025` Fan:** At `W = 10`, the core stack thickness is **`77.0 mm`**, matching the **`80 mm`** `8025` axial fan housing cleanly with minimal plenum transition loss. Above `W = 10`, the stack exceeds the fan depth (`85–109 mm`) and eats into the produce chamber (shrinking cooling space length from `319 mm` down to `287 mm`).
 - **Target Humidity Threshold Achieved:** `W = 10` is the **first configuration to enter the `85–90% RH` target produce preservation band** (`85.2% RH`), while achieving sub-wet-bulb supply air (`24.26 °C`, `ε_wb = 124.6%`) and `41.4 h` runtime per `1.5 L` fill.
+- **Final AutoCAD Build Implementation (`10W / 10D`):** While the symmetric parametric sweeps in Studies 1–4 use the `|W|D|...|W|` (`10W / 9D`, `20`-plate, `18` shared walls) baseline, the finalized FKT AutoCAD core uses **`10W / 10D`** (`|W|D|...|W|D|`, **`21 × 1.0 mm` Al plates**, **`20` cellulose sheets**, **`19` shared heat-exchange walls**, **`81.0 mm` stack depth**, `315 mm` cooling space). Adding the 10th dry channel requires only `+1` aluminum plate (zero extra cellulose), matches the `80 mm` fan housing within `1 mm`, lowers pressure drop (`6.2 → 6.0 Pa`), and improves cooling by **`-0.09 °C`** (`26.19 °C`, `85.9% RH` at `65%` fan, `r = 30%`). For best thermal boundary performance, the outermost dry channel is positioned on the inner partition (produce-chamber) side and the outermost wet channel against the insulated outer wall.
 
 ---
 
@@ -201,13 +202,13 @@ Narrowing the gap to `2.5 mm` **can** produce slightly lower chamber temperature
 
 ---
 
-## 7. Final Locked Prototype Design Summary
+## 7. Final Locked Prototype Design Summary (`10W / 10D` AutoCAD Build)
 
 | Optimized Design Variable | Final Selected Value (`×`) | Key Performance Result (`33 °C, 58% RH, 7.5 kg Full Load`) |
 | :--- | :---: | :--- |
-| **M-Cycle Channels (`W/D`)** | **`10W / 9D`** (`20 × 1.0 mm` Al plates, `20` cellulose sheets) | `77.0 mm` stack depth (matches `80 mm` fan), `319 mm` cooling space |
-| **Nominal Plate Gap** | **`3.0 mm`** (`2.2 mm` open wet channel gap) | Sharp thermal minimum at `65%` fan; safe against cellulose swelling |
-| **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.1` |
-| **Working Air Split Ratio (`r`)** | **`30%` working / `70%` product** *(sweet spot `30–35%`)* | Global thermal minimum; avoids starving produce chamber (`3.03 L/s` product) |
-| **Steady-State Chamber Conditions** | **`26.28 °C`** / **`85.5% RH`** (`T_supply = 24.52 °C`) | `-6.72 °C` below ambient, `ε_wb = 120.8%` |
-| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`42.5 h` water** | Synchronized ~42.5-hour off-grid field cycle |
+| **M-Cycle Channels (`W/D`)** | **`10W / 10D`** (`21 × 1.0 mm` Al plates, `20` cellulose sheets) | `81.0 mm` stack depth (matches `80 mm` fan within `1 mm`), `315 mm` cooling space; outer `D` faces partition, outer `W` faces insulated outer wall |
+| **Nominal Plate Gap** | **`3.0 mm`** (`2.2 mm` open wet channel gap) | Sharp thermal minimum at `65%` fan (`ΔP = 6.0 Pa`); safe against cellulose swelling |
+| **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.4` |
+| **Working Air Split Ratio (`r`)** | **`30%` working / `70%` product** *(sweet spot `30–35%`)* | Global thermal minimum; delivers `3.13 L/s` product air (`V_tot = 4.47 L/s`) |
+| **Steady-State Chamber Conditions** | **`26.19 °C`** / **`85.9% RH`** (`T_supply = 24.48 °C`) | `-6.81 °C` below ambient, `ε_wb = 121.4%` *(Worst-case `65% RH`: `27.61 °C`, `88.5% RH`)* |
+| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`41.3 h` water** | Synchronized ~42-hour off-grid field cycle (`36.4 mL/h` evap) |
