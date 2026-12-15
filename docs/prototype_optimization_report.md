@@ -2,7 +2,7 @@
 
 **Team:** NOT A FRIDGE (`GSC26-055`)  
 **Model:** 1-D Finite-Difference Counterflow M-Cycle Heat & Mass Transfer + Multi-Layer Insulation Solver ([`physics/mcycle_solver.py`](../physics/mcycle_solver.py))  
-**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels and (2) the optimal PWM fan speed for the short-side field prototype under typical sunny Malaysian afternoon conditions (`33.0 °C`, `58% RH`).
+**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels, (2) the optimal PWM fan speed incorporating electrical watt/voltage usage, and (3) the optimal aluminum plate gap (`2.5–6.0 mm`), followed by a coupled trade-off comparison between **`3.0 mm @ 65%`** and **`2.5 mm @ 100%`** for the short-side field prototype under typical sunny Malaysian afternoon conditions (`33.0 °C`, `58% RH`).
 
 ---
 
@@ -112,14 +112,67 @@ Including the watt-usage factor confirms **`65%` fan speed** as the **global mul
 
 ---
 
-## 4. Final Recommended Prototype Operating Point
+## 4. Study 3 — Optimal M-Cycle Plate Gap (`2.5 mm` to `6.0 mm`)
 
-| Parameter | Recommended Optimal Setting (`×`) | Comparison vs. `70%` (Thermal-Only Min) | Comparison vs. `100%` (Full `5 V`) |
-| :--- | :---: | :---: | :---: |
-| **M-Cycle Core (`W/D`)** | **`10W / 9D`** (`20 × 1.0 mm` Al plates, `20` cellulose sheets) | Same (`77.0 mm` stack, `319 mm` cooling space) | Same |
-| **Fan Speed / Effective Voltage** | **`65%` PWM (`3.25 V` eff.)** | `-0.25 V` lower | `-1.75 V` lower |
-| **Steady-State Chamber Temp** | **`26.32 °C`** (`-6.68 °C` vs. `33 °C`) | `+0.01 °C` (virtually identical) | **`-0.42 °C` cooler** |
-| **Chamber Relative Humidity** | **`85.2% RH`** (inside `85–90%` Grade-A band) | `-0.1% RH` | `+2.0% RH` better |
-| **Fan Power Usage (`P_fan`)** | **`0.39 W`** (`COP = 16.1`) | **`-15.2%` less power** | **`-61.0%` less power** |
-| **`10,000 mAh` Battery Runtime** | **`81.1 h` fan-only / `42.6 h` with ESP32** | **`+12.2 h` fan / `+3.6 h` system** | **`+49.7 h` fan / `+19.3 h` system** |
-| **`1.5 L` Water Tank Runtime** | **`41.4 h`** (`36.2 mL/h`) | **`+4.7 h` longer** | **`+19.0 h` longer** |
+**Controlled Variables:** M-Cycle core fixed at **`10W / 9D`** (`20 × 1.0 mm` Al plates, `0.4 mm` cellulose on both sides of each wet channel = `0.8 mm` total liner thickness per wet channel) and fan speed fixed at **`65%` PWM** (`3.25 V` eff., `0.39 W`, max fan static pressure `ΔP_max = 9.3 Pa`).  
+**Manipulated Variable:** Nominal aluminum-to-aluminum plate gap from **`2.5 mm`** to **`6.0 mm`** in `0.5 mm` steps.
+
+### 4.1 Simulation Results Table (Plate Gap Sweep @ `10W / 9D`, `65%` Fan)
+
+| Nominal Plate Gap (mm) | Open Wet Air Gap `H_eff` (mm) | Core Stack Depth (mm) | Remaining Cooling Space (mm) | Total Flow `V_tot` (L/s) | Pressure Drop `ΔP` (Pa) | Dry Conv. `h_dry` (W/m²·K) | M-Cycle Supply `T_supply` (°C) | Wet-Bulb Eff. `ε_wb` (%) | **Chamber Temp `T_chamber` (°C)** | Chamber RH (%) | Evap Rate (mL/h) | `1.5 L` Tank Runtime (h) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 2.5 *(Choked)* | 1.7 | 67.5 | 328.5 | 2.77 | 8.0 | 39.9 | 23.74 | 132.0 | 26.70 | 83.4 | 20.4 | 73.5 |
+| **3.0 (`×`)** | **2.2** | **77.0** | **319.0** | **4.12** | **6.5** | **33.6** | **24.26** | **124.6** | **26.32** | **85.2** | **36.2** | **41.4** |
+| 3.5 | 2.7 | 86.5 | 309.5 | 5.10 | 5.0 | 29.0 | 25.02 | 113.8 | 26.63 | 83.7 | 46.2 | 32.5 |
+| 4.0 | 3.2 | 96.0 | 300.0 | 5.77 | 3.8 | 25.6 | 25.69 | 104.2 | 27.06 | 81.6 | 52.1 | 28.8 |
+| 4.5 | 3.7 | 105.5 | 290.5 | 6.21 | 2.9 | 22.9 | 26.23 | 96.4 | 27.45 | 79.8 | 55.5 | 27.0 |
+| 5.0 | 4.2 | 115.0 | 281.0 | 6.52 | 2.2 | 20.7 | 26.68 | 90.1 | 27.80 | 78.2 | 57.4 | 26.1 |
+| 5.5 | 4.7 | 124.5 | 271.5 | 6.70 | 1.8 | 18.9 | 27.04 | 84.9 | 28.10 | 76.8 | 58.2 | 25.8 |
+| 6.0 | 5.2 | 134.0 | 262.0 | 6.80 | 1.6 | 17.4 | 27.34 | 80.7 | 28.35 | 75.7 | 58.3 | 25.7 |
+
+### 4.2 Optimization Graph — Temperature vs. Plate Gap
+
+![Study 3: Temperature vs. M-Cycle Plate Gap](figures/plate_gap_optimization.png)
+
+### 4.3 Engineering Selection (`× Global Optimum = 3.0 mm` Plate Gap)
+
+- **Below `3.0 mm` (`2.5 mm` — Flow-Choked Regime):** Subtracting `0.8 mm` of wet cellulose leaves only a `1.7 mm` open wet passage. Because laminar channel resistance scales as $\Delta P \propto 1 / H_{\text{eff}}^3$, narrowing from `3.0 mm` (`2.2 mm` open) to `2.5 mm` (`1.7 mm` open) increases resistance by **`2.17×`** (`ΔP = 8.0 Pa` against the `65%` fan's `9.3 Pa` stall limit), choking total airflow by **`-33%`** (`4.12 → 2.77 L/s`) and driving `T_chamber` up to **`26.70 °C`** (`+0.38 °C` warmer).
+- **At `3.0 mm` (Marked `×` — Sharp Global Minimum):** Balances strong laminar heat transfer (`h_dry = 33.6 W/(m²·K)`) with healthy airflow (`4.12 L/s`, `ΔP = 6.5 Pa`), reaching the exact minimum **`T_chamber = 26.32 °C`** and **`85.2% RH`**, while keeping total core stack depth at **`77.0 mm`** (matching the `80 mm` fan frame).
+- **Above `3.0 mm` (`3.5–6.0 mm` — Convection-Limited Regime):** Wider channels drop the convective heat-transfer coefficient (`h_dry` falls from `33.6` down to `17.4 W/(m²·K)` since $h \propto 1/D_h$), warming `T_supply` above the wet-bulb line (`24.26 → 27.34 °C`, `ε_wb` drops from `124.6% → 80.7%`), pushing `T_chamber` steadily up to **`28.35 °C`**, and expanding the core stack to `134 mm` (losing `57 mm` of produce storage length).
+
+---
+
+## 5. Coupled Trade-Off Comparison: `3.0 mm @ 65%` Fan vs. `2.5 mm @ 100%` Fan
+
+Narrowing the gap to `2.5 mm` **can** produce slightly lower chamber temperatures (`~0.20–0.23 °C` cooler) **only if** the `8025 5V` fan is pushed to **`100%` speed (`5.00 V`)** to overcome the `16.9 Pa` channel pressure drop. The table below compares both coupled operating points side by side on the `10W / 9D` (`20`-plate) prototype:
+
+| Performance / Design Metric | **`3.0 mm` Gap @ `65%` Fan (`×` Optimized)** | `2.5 mm` Gap @ `100%` Fan (Max-Cooling Mode) | Advantage of `3.0 mm @ 65%` |
+| :--- | :---: | :---: | :--- |
+| **Fan PWM Speed / Effective Voltage** | **`65%` (`3.25 V` eff.)** | `100%` (`5.00 V` full) | **`-1.75 V` (`-35%` lower voltage)** |
+| **Fan Electrical Power (`P_fan`)** | **`0.39 W`** | `1.00 W` | **`-61.0%` less watt usage** (`2.56×` lower draw) |
+| **Total Airflow / Pressure Drop** | `4.12 L/s` / `6.5 Pa` | `5.54 L/s` / `16.9 Pa` | `-62%` lower static resistance; quieter operation |
+| **Chamber Temp — Sunny (`33 °C, 58% RH`)** | **`26.32 °C`** (`T_supply = 24.26 °C`) | `26.09 °C` (`T_supply = 24.44 °C`) | Only `+0.23 °C` difference (`ε_wb = 124.6%` vs `122.1%`) |
+| **Chamber Temp — Worst-Case (`33 °C, 65% RH`)** | **`27.75 °C`** (`RH = 87.8%`) | `27.55 °C` (`RH = 88.9%`) | Only `+0.20 °C` difference |
+| **Chamber RH — Sunny (`33 °C, 58% RH`)** | **`85.2% RH`** (inside `85–90%` band) | `86.4% RH` | Both comfortably in Grade-A humidity band |
+| **Cooling COP (`Q_cooling / P_fan`)** | **`16.1`** | `6.8` | **`2.37×` higher electrical cooling efficiency** |
+| **`10,000 mAh` Battery Life (Fan Only)** | **`81.1 h`** (`3.4 days`) | `31.4 h` (`1.3 days`) | **`+49.7 h` (`2.58×` longer fan runtime)** |
+| **`10,000 mAh` Battery Life (Fan + ESP32)** | **`42.6 h`** (`1.8 days`) | `23.3 h` (`1.0 day`) | **`+19.3 h` (`+83%` longer system runtime)** |
+| **`1.5 L` Water Tank Runtime (`58% RH`)** | **`41.4 h`** (`36.2 mL/h`) | `30.9 h` (`48.6 mL/h`) | **`+10.5 h` (`-25.5%` lower water evaporation)** |
+| **Open Wet Channel Gap (`H_eff`)** | **`2.2 mm`** | `1.7 mm` | Much lower risk of swollen wet cellulose bridging/clogging |
+| **Core Stack Depth** | `77.0 mm` (exact fit to `80 mm` fan) | `67.5 mm` | Clean `80 mm` fan-to-core alignment |
+
+### Conclusion of Coupled Trade-Off
+
+**`3.0 mm` plate gap @ `65%` fan speed (`3.25 V`, `0.39 W`) is the overall optimized prototype configuration.** Pushing to `2.5 mm @ 100%` (`5.00 V`, `1.00 W`) buys only **`0.20–0.23 °C`** of extra cooling at a steep practical penalty: **`2.56×` higher fan power (`+156%` more energy)**, **`-19.3 h` shorter full-system battery life**, **`-10.5 h` shorter water runtime**, and a tight **`1.7 mm`** open wet gap that is prone to wet-cellulose swelling and airflow blockage in hand-built assembly. By contrast, **`3.0 mm @ 65%`** delivers sub-wet-bulb cooling (`T_supply = 24.26 °C`, `T_chamber = 26.32 °C`, `85.2% RH`), operates reliably at low voltage (`3.25 V`), maximizes energy efficiency (`COP = 16.1`), and aligns battery (`42.6 h`) and water (`41.4 h`) servicing on the same ~42-hour field cycle.
+
+---
+
+## 6. Final Locked Prototype Design Summary
+
+| Optimized Design Variable | Final Selected Value (`×`) | Key Performance Result (`33 °C, 58% RH, 7.5 kg Full Load`) |
+| :--- | :---: | :--- |
+| **M-Cycle Channels (`W/D`)** | **`10W / 9D`** (`20 × 1.0 mm` Al plates, `20` cellulose sheets) | `77.0 mm` stack depth (matches `80 mm` fan), `319 mm` cooling space |
+| **Nominal Plate Gap** | **`3.0 mm`** (`2.2 mm` open wet channel gap) | Sharp thermal minimum at `65%` fan; safe against cellulose swelling |
+| **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.1` |
+| **Steady-State Chamber Conditions** | **`26.32 °C`** / **`85.2% RH`** (`T_supply = 24.26 °C`) | `-6.68 °C` below ambient, `ε_wb = 124.6%` |
+| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`41.4 h` water** | Synchronized ~42-hour off-grid field cycle |
