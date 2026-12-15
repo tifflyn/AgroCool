@@ -2,7 +2,7 @@
 
 **Team:** NOT A FRIDGE (`GSC26-055`)  
 **Model:** 1-D Finite-Difference Counterflow M-Cycle Heat & Mass Transfer + Multi-Layer Insulation Solver ([`physics/mcycle_solver.py`](../physics/mcycle_solver.py))  
-**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels, (2) the optimal PWM fan speed incorporating electrical watt/voltage usage, (3) the optimal aluminum plate gap (`2.5–6.0 mm`) with a coupled **`3.0 mm @ 65%` vs. `2.5 mm @ 100%`** trade-off comparison, and (4) the optimal working air split ratio `r (%)` (`20–75%`) for the short-side field prototype under typical sunny Malaysian afternoon conditions (`33.0 °C`, `58% RH`).
+**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels, (2) the optimal PWM fan speed incorporating electrical watt/voltage usage, (3) the optimal aluminum plate gap (`2.5–6.0 mm`) with a coupled **`3.0 mm @ 65%` vs. `2.5 mm @ 100%`** trade-off comparison, (4) the optimal working air split ratio `r (%)` (`20–75%`), and (5) the optimal water dripping rate & reservoir volume across Malaysian humidity, temperature, and fan-speed conditions for the short-side field prototype.
 
 ---
 
@@ -202,13 +202,61 @@ Narrowing the gap to `2.5 mm` **can** produce slightly lower chamber temperature
 
 ---
 
-## 7. Final Locked Prototype Design Summary (`10W / 10D` AutoCAD Build)
+## 7. Study 5 — Optimal Water Dripping Rate Across Humidity, Temperature & Fan Speed
+
+**Controlled Hardware:** Finalized **`10W / 10D`** AutoCAD core (`21 × 1.0 mm` Al plates, `20` cellulose sheets of `240 × 200 × 0.4 mm` = **`0.96 m²` wetted area**), **`3.0 mm`** plate gap (`2.2 mm` open wet gap), **`r = 30%`** working split, **`20 × 2.0 mm`** boiled 100% unbleached cotton threads (`2` per wet channel at `60 mm` & `180 mm`), fed by a **`5 V` mini peristaltic dosing pump** (`~0.80 mL/s`, zero siphon when OFF).
+
+**Governing Dosing Rule (`1.20×` Wetting Safety Factor):**
+- Water evaporates in the `10` wet channels at $\dot{m}_{\text{evap}} = \dot{m}_{\text{working}} (w_{\text{exhaust}} - w_{\text{in}})$.
+- **Below `1.0×` evaporation:** Lower cellulose edges dry out and wet-bulb cooling collapses.
+- **Above `1.5×` evaporation:** Excess water floods the `2.2 mm` wet gap and leaks out the bottom.
+- **Optimal target:** **`1.20×` evaporation rate** (`+20%` wetting margin), keeping `100%` of the `0.96 m²` cellulose saturated with minimal runoff (`1 drop ≈ 0.05 mL`, i.e., `20 drops/mL`).
+
+### 7.1 Optimal Dripping Rate vs. Ambient Humidity & Temperature (`65%` Optimal Fan, `V_work = 1.34 L/s`)
+
+| Ambient RH (%) | `25 °C` Night — Drip `1.20×` (mL/h) | `30 °C` Morning/Eve — Drip `1.20×` (mL/h) | `33 °C` Sunny — Drip `1.20×` (mL/h) | **`35 °C` Hot-Dry — Drip `1.20×` (mL/h)** | Total Drops/min @ `33 °C` (`20` Threads) | Per-Thread Drops/min @ `33 °C` | `5 V` Pump Pulse @ `33 °C` (`s / 5 min`) | 24 h Volume @ `33 °C` (L) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 40% | 53.7 | 61.6 | 66.0 | 68.8 | 22.0 | 1.10 | 6.9 s | 1.58 L |
+| **50% (`×` Peak)** | 43.9 | 49.9 | 53.3 | **55.4** | 17.8 | 0.89 | 5.5 s | 1.28 L |
+| **58% (`×` Sunny)** | — | — | **43.7** | — | **14.6** | **0.73** | **4.6 s** | **1.05 L** |
+| 60% | 34.4 | 38.9 | 41.3 | 42.9 | 13.8 | 0.69 | 4.3 s | 0.99 L |
+| 70% | 25.3 | 28.4 | 30.1 | 31.2 | 10.0 | 0.50 | 3.1 s | 0.72 L |
+| 80% | 16.5 | 18.4 | 19.4 | 20.1 | 6.5 | 0.32 | 2.0 s | 0.47 L |
+| **88% (`×` Night)** | **9.7** *(at `25 °C`)* | — | — | — | *3.2 (`25 °C`)* | *0.16 (`25 °C`)* | *1.0 s (`25 °C`)* | *0.23 L (`25 °C`)* |
+| 90% | 8.0 | 8.9 | 9.4 | 9.7 | 3.1 | 0.16 | 1.0 s | 0.23 L |
+
+### 7.2 Effect of Fan Speed on Required Dripping Rate & 24-Hour Water Tank Sizing
+
+| Weather Scenario (`10W / 10D`, `r = 30%`) | `55%` Fan (`0.27 W`) — `1.20×` Drip | **`65%` Fan (`0.39 W`) — `1.20×` Drip** | `100%` Fan (`1.00 W`) — `1.20×` Drip | 24 h Tank Needed (`65%` Fan, Fixed Valve) |
+| :--- | :---: | :---: | :---: | :---: |
+| Cool Night (`25 °C, 88% RH`) | `7.3 mL/h` | **`9.7 mL/h`** (`3.2 drops/min`) | `17.3 mL/h` | `0.23 L` |
+| Warm Humid (`33 °C, 65% RH`) | `26.8 mL/h` | **`35.6 mL/h`** (`11.9 drops/min`) | `65.2 mL/h` | `0.86 L` |
+| Normal Sunny (`33 °C, 58% RH`) | `32.9 mL/h` | **`43.7 mL/h`** (`14.6 drops/min`) | `79.4 mL/h` | `1.05 L` |
+| Hot-Dry Peak (`35 °C, 50% RH`) | `41.6 mL/h` | **`55.4 mL/h`** (`18.5 drops/min`) | `100.9 mL/h` | **`1.33 L`** (`+0.15 L` heel → **`1.5 L` min**) |
+
+### 7.3 Optimization Graph — Water Dripping Rate vs. Humidity & Temperature
+
+![Study 5: Optimal Water Dripping Rate vs. Ambient Humidity & Temperature](figures/water_drip_optimization.png)
+
+### 7.4 Engineering Takeaways (Humidity, Temperature, Fan Speed & Reservoir Sizing)
+
+1. **Humidity (`RH`) Is the #1 Driver of Water Demand:** Dropping ambient humidity from `90%` to `40%` increases required dripping by **~`7×`** (`9.4 → 66.0 mL/h` at `33 °C`). **Hot + humid** (`33 °C, 65% RH`) is the worst case for *temperature*, whereas **hot + dry** (`35 °C, 50% RH`) is the worst case for *water consumption* (`55.4 mL/h`).
+2. **Temperature Effect Is Moderate (`+23%` from `25 °C → 35 °C` at `50% RH`):** Warmer air holds more water vapor at saturation, raising peak drip demand from `43.9 mL/h` (`25 °C`) to `55.4 mL/h` (`35 °C`).
+3. **Fan Speed Scales Drip Demand Almost Linearly (`1.82×` from `65% → 100%`):** Keeping the fan at its optimal **`65%` PWM** cuts water demand by **`-45%`** compared to `100%` fan speed.
+4. **Why ML Auto-Drip (`5 V` Peristaltic Pump) Beats a Fixed Manual Valve:** Across a realistic 24-hour Malaysian day (`25 °C/88% RH` night → `34.5 °C/52% RH` afternoon), a fixed manual valve set to peak `55.3 mL/h` wastes **`1.33 L/day`** and leaks heavily all night. Automated ML peristaltic dosing uses only **`~0.69 L/day`** (**`-48%` water saved**, zero night-time siphon) — making a **`1.5 L`** top trough last **~2 full days** (and comfortably covering `24 h` even under worst-case constant hot-dry weather + `~0.29 L` Day-1 dry-pad priming).
+
+---
+
+## 8. Final Locked Prototype Design Summary (`10W / 10D` AutoCAD Build)
 
 | Optimized Design Variable | Final Selected Value (`×`) | Key Performance Result (`33 °C, 58% RH, 7.5 kg Full Load`) |
 | :--- | :---: | :--- |
 | **M-Cycle Channels (`W/D`)** | **`10W / 10D`** (`21 × 1.0 mm` Al plates, `20` cellulose sheets) | `81.0 mm` stack depth (matches `80 mm` fan within `1 mm`), `315 mm` cooling space; outer `D` faces partition, outer `W` faces insulated outer wall |
 | **Nominal Plate Gap** | **`3.0 mm`** (`2.2 mm` open wet channel gap) | Sharp thermal minimum at `65%` fan (`ΔP = 6.0 Pa`); safe against cellulose swelling |
-| **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.4` |
+| **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** *(ML Eco-Trim `55–65%`)* | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.4` |
 | **Working Air Split Ratio (`r`)** | **`30%` working / `70%` product** *(sweet spot `30–35%`)* | Global thermal minimum; delivers `3.13 L/s` product air (`V_tot = 4.47 L/s`) |
+| **Water Delivery & Threads** | **`5 V` Peristaltic Pump + `20 × 2.0 mm` boiled cotton threads** | `43.7 mL/h` sunny (`14.6 drops/min`, `4.6 s / 5 min`), `9.7 mL/h` night; `0 mL/h` siphon OFF; `1.5 L` trough (`~0.69 L/day` ML diurnal use) |
 | **Steady-State Chamber Conditions** | **`26.19 °C`** / **`85.9% RH`** (`T_supply = 24.48 °C`) | `-6.81 °C` below ambient, `ε_wb = 121.4%` *(Worst-case `65% RH`: `27.61 °C`, `88.5% RH`)* |
-| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`41.3 h` water** | Synchronized ~42-hour off-grid field cycle (`36.4 mL/h` evap) |
+| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`~48 h` ML water** | Synchronized ~2-day off-grid field cycle |
+
+> **Next Document:** See [ml_digital_twin.md](ml_digital_twin.md) for the easy-to-understand creation process, architecture diagrams, and ESP32 deployment guide for the **ML Digital Twin Auto-Drip & Eco-Fan Controller**.
