@@ -1,9 +1,9 @@
 """
 Theme, navigation and micro-interactions for the AgroCool Bio-vault dashboard (English only).
 
-Design: "Tropical Fresh Produce" — cream canvas, leaf-green primary, mango / tomato / dragonfruit
-accents, tactile buttons, single-row sliding-pill navigation and ONE click-to-open
-"Quick Actions" dropdown whose items each do something different.
+Design: Enterprise AgriTech SaaS — cool alabaster canvas (#F6F8F7), hairline borders (#E2E8E4),
+AgriTech Emerald primary (#15803D), semantic tropical accents (Mango, Coral, Aqua),
+tactile elevation, and role-aware top navigation.
 
 Navigation never reloads the page. Navbar links / Quick Actions / the Ctrl+K palette click hidden
 Streamlit buttons (the "action bridge"), so the websocket session, uploaded data and animation
@@ -22,17 +22,17 @@ from ui.embed import embed_html
 # ============================================================================
 # 1. PALETTE (single source of truth, also mirrored in the CSS below)
 # ============================================================================
-LEAF = "#1F7A4D"
-LEAF_DARK = "#14573A"
-CREAM = "#FFFAF2"
-LINE = "#F0E6D6"
-INK = "#1C2B22"
-MUTED = "#6B7A70"
-AQUA = "#0EA5E9"
-BERRY = "#C026D3"
+LEAF = "#15803D"
+LEAF_DARK = "#166534"
+CREAM = "#F6F8F7"
+LINE = "#E2E8E4"
+INK = "#0F172A"
+MUTED = "#475569"
+AQUA = "#0284C7"
+BERRY = "#A21CAF"
 MANGO = "#F59E0B"
-TOMATO = "#E8452C"
-LIME = "#84CC16"
+TOMATO = "#DC2626"
+LIME = "#22C55E"
 
 NAV_ITEMS = [
     ("overview", "Overview & 3D Vault"),
@@ -41,34 +41,30 @@ NAV_ITEMS = [
     ("hardware", "Edge-AI & Hardware"),
 ]
 
-# Each Quick Action does something *different* (no duplicate page routes).
+# Live pitch demo triggers only (no duplicate page routes or 3D camera toggles).
 QUICK_ACTIONS = [
     ("sync_supabase", "🟢", "Sync Live Supabase", "Pull the latest crate telemetry from Supabase right now"),
-    ("heatwave_toggle", "🔥", "Johor Heatwave Scenario", "Set outside temp to 36 °C and compare against an open crate"),
-    ("explode_toggle", "❖", "3D Exploded View", "Separate the lid, cooling plates, produce and scrubber"),
-    ("cam_mcycle", "🌀", "M-Cycle Core Close-up", "Zoom the camera onto the 8-plate cooler"),
-    ("goto_weights", "🧠", "Export ESP32 C++ Weights", "Copy the 5 Ridge constants into main.cpp"),
-    ("goto_upload", "📂", "Upload Trial Dataset", "Load your own .csv or .json bench-trial log"),
+    ("heatwave_toggle", "🔥", "Toggle 36°C Heatwave", "Set outside temp to 36 °C and compare against an open crate"),
+    ("reset_demo", "↺", "Reset Demo State", "Restore default batch, 33 °C ambient, and Overview"),
 ]
 
 PALETTE_ITEMS = [
     {"icon": "🟢", "title": "Sync Live Supabase", "desc": "Switch to Live Supabase and fetch the newest readings", "action": "sync_supabase"},
     {"icon": "🌾", "title": "Switch to Farmer Mode", "desc": "Calm, sun-readable view built for the field", "action": "mode_farmer"},
     {"icon": "📊", "title": "Switch to Management Mode", "desc": "Digital twin, KPIs and analytics for judges", "action": "mode_management"},
-    {"icon": "🔥", "title": "Johor Heatwave Scenario", "desc": "Toggle 36 °C outside and compare vs an open crate", "action": "heatwave_toggle"},
-    {"icon": "🧊", "title": "3D Isometric View", "desc": "Reset the 3D camera to the full crate", "action": "cam_iso"},
-    {"icon": "🌀", "title": "Jump to 3D M-Cycle Core", "desc": "Focus on the 8-plate perforated cooler", "action": "cam_mcycle"},
-    {"icon": "❖", "title": "Toggle 3D Exploded View", "desc": "Expand lid, plates and scrubber assembly", "action": "explode_toggle"},
+    {"icon": "🔥", "title": "Toggle 36°C Heatwave", "desc": "Toggle 36 °C outside and compare vs an open crate", "action": "heatwave_toggle"},
+    {"icon": "↺", "title": "Reset Demo State", "desc": "Restore default batch and 33 °C ambient baseline", "action": "reset_demo"},
+    {"icon": "🧊", "title": "Overview & 3D Vault", "desc": "Return to the 3D digital twin and live KPIs", "action": "nav_overview"},
     {"icon": "📈", "title": "Open Batch Trends", "desc": "Cooled AgroCool batches vs ambient control", "action": "nav_trends"},
     {"icon": "💰", "title": "Open Malaysian FAMA ROI Calculator", "desc": "Payback, 1-year ROI and CO₂e avoided", "action": "nav_roi"},
-    {"icon": "🧠", "title": "View ESP32 C++ Ridge Weights", "desc": "MAE / R² and the 5 constants for main.cpp", "action": "goto_weights"},
-    {"icon": "📂", "title": "Upload CSV / JSON Dataset", "desc": "Open the dataset controls in Management Mode", "action": "goto_upload"},
+    {"icon": "🧠", "title": "Open Edge-AI & Hardware", "desc": "Ridge weights for main.cpp, MAE / R² and ESP32 pinout", "action": "nav_hardware"},
 ]
 
 ACTION_NAMES = (
     [f"nav_{k}" for k, _ in NAV_ITEMS]
-    + ["mode_farmer", "mode_management", "cam_iso", "cam_mcycle", "explode_toggle",
-       "heatwave_toggle", "goto_weights", "goto_upload", "sync_supabase"]
+    + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo",
+       "farmer_crate_0", "farmer_crate_1", "farmer_crate_2",
+       "farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
 )
 
 HEATWAVE_TEMP = 36.0
@@ -82,38 +78,36 @@ def handle_action(name: str) -> None:
     ss = st.session_state
     if name.startswith("nav_"):
         ss.active_nav = name[4:]
+        if ss.active_nav != "overview":
+            ss.view_mode = "management"
     elif name == "mode_farmer":
         ss.view_mode = "farmer"
         ss.active_nav = "overview"
     elif name == "mode_management":
         ss.view_mode = "management"
-    elif name == "cam_iso":
-        ss.cam_preset = "iso"
-        ss.exploded_3d = False
-        ss.active_nav = "overview"
-    elif name == "cam_mcycle":
-        ss.cam_preset = "mcycle"
-        ss.exploded_3d = False
-        ss.active_nav = "overview"
-    elif name == "explode_toggle":
-        ss.exploded_3d = not ss.exploded_3d
-        ss.active_nav = "overview"
     elif name == "heatwave_toggle":
         ss.heatwave = not ss.heatwave
         ss.ambient_ref = HEATWAVE_TEMP if ss.heatwave else DEFAULT_AMBIENT
         ss.active_nav = "overview"
-    elif name == "goto_weights":
-        ss.view_mode = "management"
-        ss.active_nav = "hardware"
-    elif name == "goto_upload":
-        ss.view_mode = "management"
-        ss.active_nav = "overview"
-        ss.data_source = "Upload file"
     elif name == "sync_supabase":
         st.cache_data.clear()
         ss.data_source = "Live (Supabase)"
         ss.pop("sel_batch", None)
         ss.pop("sel_step", None)
+    elif name == "reset_demo":
+        st.cache_data.clear()
+        ss.active_nav = "overview"
+        ss.heatwave = False
+        ss.ambient_ref = DEFAULT_AMBIENT
+        ss.ambient_rh = 65.0
+        ss.data_source = "Live (Supabase)"
+        ss.farmer_crate_idx = 0
+        ss.pop("sel_batch", None)
+        ss.pop("sel_step", None)
+    elif name.startswith("farmer_crate_"):
+        ss.farmer_crate_idx = int(name.rsplit("_", 1)[-1])
+    elif name.startswith("farmer_filter_"):
+        ss.farmer_grade_filter = name.split("_")[-1]
 
 
 def render_action_bridge() -> None:
@@ -127,12 +121,12 @@ def render_action_bridge() -> None:
 # ============================================================================
 THEME_CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=JetBrains+Mono:wght@500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap');
 
 :root {
-  --cream:#FFFAF2; --card:#FFFFFF; --line:#F0E6D6; --leaf:#1F7A4D; --leaf-d:#14573A;
-  --ink:#1C2B22; --muted:#6B7A70; --aqua:#0EA5E9; --berry:#C026D3;
-  --mango:#F59E0B; --tomato:#E8452C; --lime:#84CC16;
+  --cream:#F6F8F7; --card:#FFFFFF; --line:#E2E8E4; --leaf:#15803D; --leaf-d:#166534;
+  --ink:#0F172A; --muted:#475569; --aqua:#0284C7; --berry:#A21CAF;
+  --mango:#F59E0B; --tomato:#DC2626; --lime:#22C55E;
 }
 html, body, [class*="css"] { font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif; color:var(--ink); }
 .stApp { background:var(--cream); }
@@ -143,7 +137,7 @@ html, body, [class*="css"] { font-family:'Plus Jakarta Sans',-apple-system,Blink
 header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 [data-testid="stSidebar"], [data-testid="collapsedControl"] { display:none; }
 
-.block-container { padding-top:0.9rem; padding-bottom:2.5rem; max-width:1320px; }
+.block-container { max-width:1320px; }
 [data-testid="stVerticalBlock"], [data-testid="stMarkdownContainer"], .element-container { overflow:visible !important; }
 .st-key-agctrl { position:absolute !important; left:-9999px; top:0; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; }
 
@@ -152,21 +146,31 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 
 /* ---------- Tactile buttons ---------- */
 .stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button {
-  background:var(--leaf); color:#FFFFFF; border:none; border-radius:12px; font-weight:700; min-height:44px;
-  box-shadow:0 2px 0 var(--leaf-d), 0 6px 14px rgba(31,122,77,0.16);
+  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:42px;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 0 #14532D, 0 4px 12px rgba(21,128,61,0.18);
   transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
 }
 .stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p { color:#FFFFFF; font-weight:700; }
 .stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover {
-  transform:translateY(-1px); filter:brightness(1.06); color:#FFFFFF; border:none;
-  box-shadow:0 3px 0 var(--leaf-d), 0 10px 20px rgba(31,122,77,0.22);
+  transform:translateY(-1px); filter:brightness(1.06); color:#FFFFFF; border:1px solid var(--leaf-d);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.25), 0 3px 0 #14532D, 0 8px 18px rgba(21,128,61,0.22);
 }
-.stButton button:active, .stDownloadButton button:active { transform:translateY(1px); box-shadow:0 0 0 var(--leaf-d), 0 2px 6px rgba(31,122,77,0.2); }
+.stButton button:active, .stDownloadButton button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
 .stButton button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
+
+/* Keep segmented control borders & left/right edges unclipped */
+[data-testid="stSegmentedControl"],
+[data-testid="stSegmentedControl"] > div,
+[data-baseweb="button-group"] {
+  overflow: visible !important;
+}
+[data-testid="stSegmentedControl"] button, [data-baseweb="button-group"] button {
+  padding-left: 14px !important; padding-right: 14px !important; font-weight: 600;
+}
 
 /* Inputs */
 [data-baseweb="select"] > div, [data-baseweb="input"] > div, .stNumberInput input {
-  border-radius:12px !important; border-color:var(--line) !important; background:#FFFFFF !important;
+  border-radius:11px !important; border-color:var(--line) !important; background:#FFFFFF !important;
 }
 [data-testid="stExpander"] { border:1px solid var(--line); border-radius:14px; background:#FFFFFF; }
 [data-testid="stExpander"] summary { font-weight:700; }
@@ -175,141 +179,220 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 /* ---------- Navbar ---------- */
 .ag-nav-wrap { position:relative; z-index:999; margin-bottom:1rem; }
 .ag-navbar {
-  background:#FFFFFF; border:1px solid var(--line); border-radius:18px; padding:10px 16px;
+  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:10px 16px;
   display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
-  box-shadow:0 4px 18px rgba(28,43,34,0.05); position:relative;
+  box-shadow:0 4px 16px rgba(15,23,42,0.05); position:relative;
 }
 .ag-navbar::before {
   content:""; position:absolute; left:18px; right:18px; top:0; height:3px; border-radius:0 0 4px 4px;
-  background:linear-gradient(90deg,var(--mango),var(--lime),var(--leaf));
+  background:linear-gradient(90deg,var(--leaf),var(--aqua),var(--mango));
 }
 .ag-brand, .ag-brand * { text-decoration:none !important; }
 .ag-brand { display:flex; align-items:center; gap:10px; }
 .ag-logo {
-  width:40px; height:40px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:1.3rem;
-  background:linear-gradient(135deg,#FFB347,#F59E0B 45%,#E8452C); color:#FFFFFF; box-shadow:0 4px 12px rgba(232,69,44,0.25);
+  width:40px; height:40px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:1.3rem;
+  background:linear-gradient(135deg,#15803D 0%,#0284C7 100%); color:#FFFFFF; box-shadow:0 4px 12px rgba(21,128,61,0.22);
 }
-.ag-brand-name { font-family:'Fraunces',serif; font-size:1.15rem; font-weight:700; color:var(--leaf-d); line-height:1.1; }
+.ag-brand-name { font-family:'Plus Jakarta Sans',sans-serif; font-size:1.12rem; font-weight:800; color:var(--ink); letter-spacing:-0.02em; line-height:1.15; }
 .ag-brand-tag { font-size:0.72rem; color:var(--muted); font-weight:500; }
 
 .spring-track {
-  position:relative; display:inline-flex; align-items:center; gap:2px; background:#FBF4E8; border:1px solid var(--line);
-  border-radius:13px; padding:4px;
+  position:relative; display:inline-flex; align-items:center; gap:2px; background:#F1F5F3; border:1px solid var(--line);
+  border-radius:12px; padding:4px; flex-shrink:0; width:max-content; max-width:100%;
 }
 .spring-pill {
-  position:absolute; top:4px; left:4px; height:calc(100% - 8px); border-radius:10px; background:var(--leaf);
-  box-shadow:0 2px 0 var(--leaf-d), 0 6px 12px rgba(31,122,77,0.22);
+  position:absolute; top:4px; left:4px; height:calc(100% - 8px); border-radius:9px; background:var(--leaf);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,0.2), 0 2px 0 #14532D, 0 4px 10px rgba(21,128,61,0.18);
   transition:transform .38s cubic-bezier(0.34,1.56,0.64,1), width .38s cubic-bezier(0.34,1.56,0.64,1);
   pointer-events:none; z-index:0;
 }
 .nav-item, .mode-item {
   position:relative; z-index:1; appearance:none; -webkit-appearance:none; border:none; background:transparent;
-  font-family:inherit; text-decoration:none !important; color:#3B4A41 !important; font-size:0.84rem; font-weight:700;
-  padding:7px 14px; border-radius:10px; cursor:pointer; transition:color .18s ease; white-space:nowrap; outline:none;
+  font-family:inherit; text-decoration:none !important; color:#334155 !important; font-size:0.84rem; font-weight:700;
+  padding:7px 14px; border-radius:9px; cursor:pointer; transition:color .18s ease; white-space:nowrap; outline:none;
+  flex-shrink:0;
 }
 .nav-item:hover, .mode-item:hover { color:var(--leaf) !important; }
 .nav-item.active, .mode-item.active { color:#FFFFFF !important; }
 
-.ag-nav-right { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.ag-nav-right { display:flex; align-items:center; gap:10px; flex-wrap:nowrap; flex-shrink:0; }
+.ag-subnav-row {
+  margin-top:8px; display:flex; align-items:center; justify-content:flex-start;
+}
 
 /* Quick Actions dropdown (click to open) */
 .qa-wrap { position:relative; }
 .qa-btn, .cmd-trigger {
-  display:inline-flex; align-items:center; gap:7px; background:#FFFFFF; border:1px solid var(--line); border-radius:12px;
-  padding:8px 13px; font-family:inherit; font-size:0.82rem; font-weight:700; color:#3B4A41; cursor:pointer;
+  display:inline-flex; align-items:center; gap:7px; background:#FFFFFF; border:1px solid var(--line); border-radius:11px;
+  padding:8px 13px; font-family:inherit; font-size:0.82rem; font-weight:700; color:#334155; cursor:pointer;
   box-shadow:0 2px 0 var(--line); transition:transform .12s ease, box-shadow .12s ease, border-color .15s ease;
+  flex-shrink:0; white-space:nowrap;
 }
-.qa-btn:hover, .cmd-trigger:hover { transform:translateY(-1px); border-color:var(--mango); box-shadow:0 3px 0 #F3DDB4; color:var(--leaf-d); }
+.qa-btn:hover, .cmd-trigger:hover { transform:translateY(-1px); border-color:var(--leaf); box-shadow:0 3px 0 #CBD5E1; color:var(--leaf-d); }
 .qa-btn:active, .cmd-trigger:active { transform:translateY(1px); box-shadow:0 0 0 var(--line); }
-.qa-btn { background:linear-gradient(180deg,#FFF6E0,#FFEFC9); border-color:#F3DDB4; }
+.qa-btn { background:#ECFDF5; border-color:#BBF7D0; color:var(--leaf-d); }
 .qa-live { background:var(--tomato); color:#FFFFFF; font-size:0.62rem; padding:1px 6px; border-radius:999px; letter-spacing:.05em; }
-.cmd-kbd { font-family:'JetBrains Mono',monospace; font-size:0.68rem; background:#FBF4E8; border:1px solid var(--line); border-radius:5px; padding:1px 6px; color:#3B4A41; }
+.cmd-kbd { font-family:'JetBrains Mono',monospace; font-size:0.68rem; background:#F1F5F3; border:1px solid var(--line); border-radius:5px; padding:1px 6px; color:#334155; }
 .qa-panel {
-  position:absolute; right:0; top:calc(100% + 10px); width:380px; background:#FFFFFF; border:1px solid var(--line); border-radius:16px;
-  padding:8px; box-shadow:0 18px 42px rgba(28,43,34,0.16); opacity:0; visibility:hidden; transform:translateY(-6px);
+  position:absolute; right:0; top:calc(100% + 10px); width:360px; background:#FFFFFF; border:1px solid var(--line); border-radius:16px;
+  padding:8px; box-shadow:0 18px 42px rgba(15,23,42,0.14); opacity:0; visibility:hidden; transform:translateY(-6px);
   transition:opacity .18s ease, transform .2s cubic-bezier(0.22,1,0.36,1), visibility .18s; z-index:1000;
 }
 .qa-panel.open { opacity:1; visibility:visible; transform:translateY(0); }
 .qa-head { font-size:0.68rem; font-weight:800; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); padding:6px 10px 4px; }
 .qa-item { display:flex; align-items:flex-start; gap:11px; padding:10px; border-radius:12px; text-decoration:none !important; cursor:pointer; transition:background .14s ease; }
-.qa-item:hover { background:#FFF6E0; }
-.qa-ico { width:34px; height:34px; border-radius:10px; background:#FBF4E8; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:1.05rem; flex-shrink:0; }
+.qa-item:hover { background:#ECFDF5; }
+.qa-ico { width:34px; height:34px; border-radius:10px; background:#F1F5F3; border:1px solid var(--line); display:flex; align-items:center; justify-content:center; font-size:1.05rem; flex-shrink:0; }
 .qa-title { font-size:0.86rem; font-weight:800; color:var(--ink); line-height:1.25; }
 .qa-desc { font-size:0.76rem; color:var(--muted); margin-top:2px; line-height:1.35; }
 
 /* ---------- Cards ---------- */
 .accent-top { position:relative; overflow:hidden; }
-.accent-top::before { content:""; position:absolute; top:0; left:0; right:0; height:4px; background:linear-gradient(90deg,var(--mango),var(--lime),var(--leaf)); }
+.accent-top::before { content:""; position:absolute; top:0; left:0; right:0; height:3px; background:linear-gradient(90deg,var(--leaf),var(--aqua),var(--mango)); }
 
 @keyframes fadeSlideUp { from{opacity:0; transform:translateY(10px);} to{opacity:1; transform:translateY(0);} }
 .awake-card { animation:fadeSlideUp .45s cubic-bezier(0.22,1,0.36,1) both; }
 @keyframes lrReveal { from{clip-path:inset(0 100% 0 0); opacity:.5;} to{clip-path:inset(0 0 0 0); opacity:1;} }
 [class*="st-key-reveal_"] { animation:lrReveal .9s cubic-bezier(0.22,1,0.36,1) both; }
 
-.farmer-card { background:#FFFFFF; border:1px solid var(--line); border-radius:20px; padding:1.35rem 1.45rem; box-shadow:0 6px 20px rgba(28,43,34,0.05); height:100%; }
+.farmer-card { background:#FFFFFF; border:1px solid var(--line); border-radius:18px; padding:1.3rem 1.4rem; box-shadow:0 4px 16px rgba(15,23,42,0.04); height:100%; }
 .farmer-eyebrow { font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); margin-bottom:6px; }
-.farmer-big-num { font-family:'Fraunces',serif; font-size:clamp(2.0rem,5vw,2.7rem); font-weight:800; color:var(--leaf); letter-spacing:-0.02em; line-height:1.05; }
-.farmer-sub { font-size:0.9rem; color:#4B5A51; margin-top:8px; line-height:1.45; }
-.grade-badge-lg { width:74px; height:74px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#FFFFFF; font-weight:800; box-shadow:0 8px 18px rgba(28,43,34,0.16); flex-shrink:0; }
-.led-pill { display:inline-flex; align-items:center; gap:7px; background:#FBF4E8; border:1px solid var(--line); padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:600; color:#3B4A41; margin-top:8px; }
+.farmer-big-num { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(2.0rem,5vw,2.6rem); font-weight:700; color:var(--leaf); letter-spacing:-0.03em; line-height:1.05; }
+.farmer-sub { font-size:0.9rem; color:#334155; margin-top:8px; line-height:1.45; }
+.grade-badge-lg { width:74px; height:74px; border-radius:50%; display:flex; flex-direction:column; align-items:center; justify-content:center; color:#FFFFFF; font-weight:800; box-shadow:0 8px 18px rgba(15,23,42,0.16); flex-shrink:0; }
+.led-pill { display:inline-flex; align-items:center; gap:7px; background:#F1F5F3; border:1px solid var(--line); padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:0.72rem; font-weight:600; color:#334155; margin-top:8px; }
 .led-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
 
-.kpi-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.95rem 1.1rem; box-shadow:0 3px 12px rgba(28,43,34,0.04); margin-bottom:10px; }
+.kpi-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.95rem 1.1rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); margin-bottom:10px; }
 .kpi-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem; }
 .kpi-label { font-size:0.72rem; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
 .kpi-icon { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:0.95rem; }
-.kpi-value { font-family:'JetBrains Mono',monospace; font-size:clamp(1.3rem,3.4vw,1.6rem); font-weight:700; color:var(--ink); line-height:1.15; }
+.kpi-value { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.3rem,3.4vw,1.6rem); font-weight:700; color:var(--ink); line-height:1.15; }
 .kpi-badge { display:inline-block; margin-top:0.4rem; padding:3px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; }
-.badge-green { background:#E8F5EC; color:var(--leaf-d); } .badge-aqua { background:#E0F2FE; color:#0369A1; }
-.badge-amber { background:#FFF4DB; color:#9A5B00; } .badge-red { background:#FDE8E4; color:#B4321C; }
-.badge-slate { background:#F1F1EA; color:#4B5A51; } .badge-purple { background:#FAE8FF; color:#86198F; }
+.badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#E0F2FE; color:#0369A1; }
+.badge-amber { background:#FEF3C7; color:#92400E; } .badge-red { background:#FEE2E2; color:#B91C1C; }
+.badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#FAE8FF; color:#86198F; }
 
 /* Farmer status chips */
-.chip-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.1rem; box-shadow:0 3px 12px rgba(28,43,34,0.04); height:100%; display:flex; gap:12px; align-items:flex-start; }
-.chip-ico { width:42px; height:42px; border-radius:13px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0; }
+.chip-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.1rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; gap:12px; align-items:flex-start; }
+.chip-ico { width:42px; height:42px; border-radius:12px; display:flex; align-items:center; justify-content:center; font-size:1.3rem; flex-shrink:0; }
 .chip-title { font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); }
 .chip-status { font-size:1.05rem; font-weight:800; margin-top:2px; }
-.chip-tip { font-size:0.84rem; color:#4B5A51; margin-top:3px; line-height:1.4; }
+.chip-tip { font-size:0.84rem; color:#334155; margin-top:3px; line-height:1.4; }
 
 .care-row { margin-top:10px; }
-.care-head { display:flex; justify-content:space-between; font-size:0.8rem; font-weight:700; color:#3B4A41; margin-bottom:4px; }
-.care-track { width:100%; height:9px; background:#F3EDE0; border-radius:999px; overflow:hidden; }
+.care-head { display:flex; justify-content:space-between; font-size:0.8rem; font-weight:700; color:#334155; margin-bottom:4px; }
+.care-track { width:100%; height:9px; background:#E2E8E4; border-radius:999px; overflow:hidden; }
 .care-fill { height:100%; border-radius:999px; }
-.countdown-pill { display:inline-flex; align-items:center; gap:6px; background:#FFF4DB; border:1px solid #F3DDB4; color:#7A4B00; font-weight:700; font-size:0.82rem; padding:6px 12px; border-radius:999px; margin-top:10px; }
-.countdown-pill.urgent { background:#FDE8E4; border-color:#F5B9AE; color:#9A2A14; }
-.next-action { margin-top:12px; font-size:0.88rem; font-weight:800; color:#14573A; background:#E8F5EC; border-radius:10px; padding:8px 10px; }
+.countdown-pill { display:inline-flex; align-items:center; gap:6px; background:#FEF3C7; border:1px solid #FDE68A; color:#92400E; font-weight:700; font-size:0.82rem; padding:6px 12px; border-radius:999px; margin-top:10px; }
+.countdown-pill.urgent { background:#FEE2E2; border-color:#FECACA; color:#991B1B; }
+.next-action { margin-top:12px; font-size:0.88rem; font-weight:800; color:#166534; background:#DCFCE7; border-radius:10px; padding:8px 10px; }
 .est-note { font-size:0.72rem; color:var(--muted); margin-top:8px; line-height:1.35; }
+
+/* ---------- Farmer Mode Bento Grid ---------- */
+.crate-filter-bar {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;
+}
+.crate-filter-pills { display:inline-flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.cf-pill {
+  appearance:none; border:1px solid var(--line); background:#FFFFFF; color:#334155;
+  font-family:inherit; font-size:0.76rem; font-weight:700; padding:5px 12px; border-radius:999px;
+  cursor:pointer; user-select:none; transition:all .14s ease;
+}
+.cf-pill:hover { border-color:var(--leaf); color:var(--leaf-d); }
+.cf-pill.active { background:var(--leaf); border-color:var(--leaf-d); color:#FFFFFF; box-shadow:0 2px 6px rgba(21,128,61,0.18); }
+.cf-pill.urgent-pill.active { background:var(--tomato); border-color:#B91C1C; box-shadow:0 2px 6px rgba(220,38,38,0.2); }
+
+.crate-strip {
+  display:flex; gap:14px; overflow-x:auto; scroll-snap-type:x mandatory; padding:3px 2px 8px;
+  scrollbar-width:thin; scrollbar-color:#CBD5E1 transparent;
+}
+.crate-card {
+  flex:1 1 0; min-width:265px; scroll-snap-align:start; user-select:none;
+  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.95rem 1.15rem;
+  cursor:pointer; box-shadow:0 2px 8px rgba(15,23,42,0.04);
+  transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease, background-color .14s ease;
+  display:flex; justify-content:space-between; align-items:center; gap:10px;
+}
+.crate-card:hover { transform:translateY(-2px); border-color:#86EFAC; box-shadow:0 6px 16px rgba(21,128,61,0.10); }
+.crate-card.active {
+  border:2px solid var(--leaf); background:#F0FDF4;
+  box-shadow:0 4px 14px rgba(21,128,61,0.14);
+}
+.crate-card.urgent {
+  border:1.5px solid #DC2626; border-left:5px solid #DC2626; background:#FEF2F2;
+}
+.crate-card.urgent:hover { border-color:#B91C1C; box-shadow:0 6px 16px rgba(220,38,38,0.14); }
+.crate-card.urgent.active {
+  border:2px solid #DC2626; border-left:5px solid #B91C1C; background:#FEE2E2;
+  box-shadow:0 4px 14px rgba(220,38,38,0.18);
+}
+.crate-id { font-size:0.7rem; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--muted); }
+.crate-crop { font-size:0.96rem; font-weight:800; color:var(--ink); margin-top:2px; }
+.crate-meta { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:0.78rem; color:var(--muted); margin-top:2px; }
+.crate-pill { font-size:0.74rem; font-weight:800; padding:4px 10px; border-radius:999px; white-space:nowrap; }
+
+.hero-decision-card {
+  background:#FFFFFF; border:1px solid var(--line); border-radius:18px; padding:1.35rem 1.45rem;
+  box-shadow:0 4px 16px rgba(15,23,42,0.05); min-height:525px;
+  display:flex; flex-direction:column; justify-content:space-between; gap:14px;
+}
+.micro-roi-box {
+  background:#F8FAFC; border:1px solid var(--line); border-radius:14px; padding:0.95rem 1.05rem;
+}
+.micro-roi-val {
+  font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums;
+  font-size:1.25rem; font-weight:700; color:var(--ink); margin-top:3px;
+}
+.micro-roi-gain {
+  display:inline-block; margin-top:5px; padding:3px 9px; border-radius:999px;
+  background:#DCFCE7; color:#166534; font-size:0.76rem; font-weight:700;
+}
+
+.bento-card {
+  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1.05rem 1.15rem;
+  box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:8px;
+}
+.bento-val { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.45rem; font-weight:700; color:var(--ink); line-height:1.15; }
+.rh-zone-wrap { margin:6px 0 4px; }
+.rh-zone-bar {
+  position:relative; height:10px; border-radius:999px; display:flex; overflow:visible;
+  background:linear-gradient(90deg, #FDE68A 0%, #FDE68A 59%, #22C55E 60%, #22C55E 84%, #FCA5A5 85%, #FCA5A5 100%);
+}
+.rh-marker {
+  position:absolute; top:50%; width:14px; height:14px; border-radius:50%; background:#0F172A;
+  border:2.5px solid #FFFFFF; box-shadow:0 1px 4px rgba(15,23,42,0.35); transform:translate(-50%, -50%);
+}
+.rh-zone-labels { display:flex; justify-content:space-between; font-size:0.66rem; font-weight:700; color:var(--muted); margin-top:5px; }
 
 /* Impact strip + deep-dive cards */
 .impact-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:0.4rem 0 0.5rem; }
-.impact-title { font-family:'Fraunces',serif; font-size:1.15rem; font-weight:700; color:var(--ink); }
+.impact-title { font-family:'Plus Jakarta Sans',sans-serif; font-size:1.12rem; font-weight:800; letter-spacing:-0.01em; color:var(--ink); }
 .impact-badge { background:var(--tomato); color:#FFFFFF; font-size:0.72rem; font-weight:800; padding:3px 10px; border-radius:999px; }
 .impact-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; }
-.impact-tile { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.15rem; box-shadow:0 3px 12px rgba(28,43,34,0.04); }
-.impact-num { font-family:'Fraunces',serif; font-size:clamp(1.6rem,4vw,2.1rem); font-weight:800; color:var(--leaf); line-height:1.1; }
+.impact-tile { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.15rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); }
+.impact-num { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.55rem,3.8vw,2.0rem); font-weight:700; color:var(--leaf); line-height:1.1; }
 .impact-lab { font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:4px; }
-.impact-sub { font-size:0.8rem; color:#4B5A51; margin-top:4px; }
+.impact-sub { font-size:0.8rem; color:#334155; margin-top:4px; }
 .deep-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:6px; }
 .deep-card { display:block; background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.15rem; text-decoration:none !important; cursor:pointer; box-shadow:0 2px 0 var(--line); transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
-.deep-card:hover { transform:translateY(-2px); border-color:var(--mango); box-shadow:0 5px 0 #F3DDB4; }
+.deep-card:hover { transform:translateY(-2px); border-color:var(--leaf); box-shadow:0 5px 0 #CBD5E1; }
 .deep-title { font-size:0.95rem; font-weight:800; color:var(--ink); }
 .deep-desc { font-size:0.8rem; color:var(--muted); margin-top:3px; line-height:1.4; }
 
-.climate-banner { background:linear-gradient(135deg,var(--leaf-d) 0%,var(--leaf) 100%); color:#FFFFFF; border-radius:16px; padding:1.1rem 1.35rem; margin:0.9rem 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 8px 20px rgba(31,122,77,0.2); }
+.climate-banner { background:linear-gradient(135deg,var(--leaf-d) 0%,var(--leaf) 100%); color:#FFFFFF; border-radius:16px; padding:1.1rem 1.35rem; margin:0.9rem 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 8px 20px rgba(21,128,61,0.18); }
 .climate-banner strong { color:#FDE68A; }
-.sec-title { font-family:'Fraunces',serif; font-size:1.12rem; font-weight:700; color:var(--ink); margin:0.9rem 0 0.5rem; }
+.sec-title { font-family:'Plus Jakarta Sans',sans-serif; font-size:1.1rem; font-weight:800; letter-spacing:-0.01em; color:var(--ink); margin:0.9rem 0 0.5rem; }
 
 /* Management input strip */
-.st-key-inputstrip { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.8rem 1rem 0.4rem; box-shadow:0 3px 12px rgba(28,43,34,0.04); margin-bottom:0.9rem; }
+.st-key-inputstrip { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.8rem 1rem 0.4rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); margin-bottom:0.9rem; }
 .st-key-inputstrip label p, .st-key-farmer_inputs label p { font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); }
 
 /* ---------- Responsive ---------- */
 @media (max-width:1024px) {
-  .block-container { padding-left:1rem !important; padding-right:1rem !important; }
   .ag-navbar { gap:8px; padding:10px 12px; }
 }
 @media (max-width:760px) {
-  .block-container { padding:0.55rem 0.65rem 1.8rem !important; }
   .ag-navbar { flex-direction:column; align-items:stretch; padding:12px 10px 10px; border-radius:15px; gap:8px; }
   #agNavTrack { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; display:flex; }
   #agNavTrack::-webkit-scrollbar { display:none; }
@@ -433,19 +516,19 @@ CONTROLLER_JS = r"""
       var st = doc.createElement('style');
       st.id = 'agCmdStyles';
       st.textContent = [
-        '#agCmdBackdrop{position:fixed;inset:0;z-index:99999;background:rgba(28,43,34,0.34);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-start;justify-content:center;padding-top:11vh;}',
+        '#agCmdBackdrop{position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,0.34);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);display:none;align-items:flex-start;justify-content:center;padding-top:11vh;}',
         '#agCmdBackdrop.open{display:flex;}',
-        '#agCmdModal{width:min(580px,92vw);background:#FFFFFF;border:1px solid #F0E6D6;border-radius:18px;box-shadow:0 24px 60px rgba(28,43,34,0.25);overflow:hidden;font-family:"Plus Jakarta Sans",-apple-system,sans-serif;}',
-        '#agCmdInputWrap{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #F3EDE0;}',
-        '#agCmdInput{flex:1;border:none;outline:none;font-size:16px;font-family:inherit;color:#1C2B22;background:transparent;}',
+        '#agCmdModal{width:min(580px,92vw);background:#FFFFFF;border:1px solid #E2E8E4;border-radius:16px;box-shadow:0 24px 60px rgba(15,23,42,0.22);overflow:hidden;font-family:"Plus Jakarta Sans",-apple-system,sans-serif;}',
+        '#agCmdInputWrap{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #E2E8E4;}',
+        '#agCmdInput{flex:1;border:none;outline:none;font-size:16px;font-family:inherit;color:#0F172A;background:transparent;}',
         '#agCmdList{max-height:360px;overflow-y:auto;padding:8px;}',
-        '.cmd-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;color:#1C2B22;}',
-        '.cmd-row.sel,.cmd-row:hover{background:#FFF6E0;}',
-        '.cmd-row-ico{width:34px;height:34px;border-radius:9px;background:#FBF4E8;border:1px solid #F0E6D6;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;}',
+        '.cmd-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;cursor:pointer;color:#0F172A;}',
+        '.cmd-row.sel,.cmd-row:hover{background:#ECFDF5;}',
+        '.cmd-row-ico{width:34px;height:34px;border-radius:9px;background:#F1F5F3;border:1px solid #E2E8E4;display:flex;align-items:center;justify-content:center;font-size:1rem;flex-shrink:0;}',
         '.cmd-row-title{font-size:0.88rem;font-weight:800;}',
-        '.cmd-row-desc{font-size:0.76rem;color:#6B7A70;}',
-        '.cmd-row mark{background:#FDE68A;color:#14573A;border-radius:3px;padding:0 2px;}',
-        '#agCmdFooter{padding:8px 16px;background:#FFFAF2;border-top:1px solid #F3EDE0;font-size:0.72rem;color:#6B7A70;display:flex;justify-content:space-between;}'
+        '.cmd-row-desc{font-size:0.76rem;color:#475569;}',
+        '.cmd-row mark{background:#DCFCE7;color:#166534;border-radius:3px;padding:0 2px;}',
+        '#agCmdFooter{padding:8px 16px;background:#F6F8F7;border-top:1px solid #E2E8E4;font-size:0.72rem;color:#475569;display:flex;justify-content:space-between;}'
       ].join('');
       doc.head.appendChild(st);
     }
@@ -565,11 +648,17 @@ CONTROLLER_JS = r"""
     var obs = new MutationObserver(function () {
       var np = doc.getElementById('agNavPill');
       var mp = doc.getElementById('agModePill');
-      if ((np && !np.dataset.agReady) || (mp && !mp.dataset.agReady)) {
+      var nt = doc.getElementById('agNavTrack');
+      var mt = doc.getElementById('agModeTrack');
+      var navDirty = nt && nt.dataset.agSynced !== nt.dataset.active;
+      var modeDirty = mt && mt.dataset.agSynced !== mt.dataset.active;
+      if ((np && !np.dataset.agReady) || (mp && !mp.dataset.agReady) || navDirty || modeDirty) {
+        if (nt) nt.dataset.agSynced = nt.dataset.active || '';
+        if (mt) mt.dataset.agSynced = mt.dataset.active || '';
         win._agSync();
       }
     });
-    obs.observe(doc.body, { childList: true, subtree: true });
+    obs.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'data-active'] });
 
     win._agRunCountups = function () {
       var nodes = doc.querySelectorAll('[data-countup="true"]');
@@ -607,7 +696,7 @@ CONTROLLER_JS = r"""
     if (doc.fonts && doc.fonts.ready) { doc.fonts.ready.then(function () { win._agSync(); }); }
   }
 
-  var RUNTIME_VER = 'v4';
+  var RUNTIME_VER = 'v5';
   if (win._agRuntimeVer !== RUNTIME_VER) {
     if (typeof win._agCleanup === 'function') {
       try { win._agCleanup(); } catch (_) {}
@@ -635,21 +724,32 @@ CONTROLLER_JS = r"""
 
 
 def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: bool) -> None:
-    nav_links = "".join(
-        f'<button type="button" class="nav-item {"active" if key == active_nav else ""}" data-ag-action="nav_{key}">{label}</button>'
-        for key, label in NAV_ITEMS
-    )
-    farmer_cls = "active" if view_mode == "farmer" else ""
-    mgmt_cls = "active" if view_mode == "management" else ""
+    is_mgmt = view_mode == "management"
+    nav_track_html = ""
+    qa_html = ""
+    if is_mgmt:
+        nav_links = "".join(
+            f'<button type="button" class="nav-item {"active" if key == active_nav else ""}" data-ag-action="nav_{key}">{label}</button>'
+            for key, label in NAV_ITEMS
+        )
+        nav_track_html = f'<div class="spring-track" id="agNavTrack" data-active="{active_nav}"><div class="spring-pill" id="agNavPill"></div>{nav_links}</div>'
+        qa_items = "".join(
+            f'<div class="qa-item" data-ag-action="{act}" role="button" tabindex="0">'
+            f'<div class="qa-ico">{icon}</div>'
+            f'<div><div class="qa-title">{title}{" · ON" if act == "heatwave_toggle" and heatwave else ""}</div>'
+            f'<div class="qa-desc">{desc}</div></div></div>'
+            for act, icon, title, desc in QUICK_ACTIONS
+        )
+        live_badge = '<span class="qa-live">36 °C</span>' if heatwave else ""
+        qa_html = (
+            f'<div class="qa-wrap" id="agQaWrap">'
+            f'<button type="button" class="qa-btn" data-ag-qa-toggle="1">⚡ <span class="qa-label">Quick Actions</span>{live_badge} ▾</button>'
+            f'<div class="qa-panel" id="agQaPanel"><div class="qa-head">Live pitch triggers</div>{qa_items}</div>'
+            f'</div>'
+        )
 
-    qa_items = "".join(
-        f'<div class="qa-item" data-ag-action="{act}" role="button" tabindex="0">'
-        f'<div class="qa-ico">{icon}</div>'
-        f'<div><div class="qa-title">{title}{" · ON" if act == "heatwave_toggle" and heatwave else ""}</div>'
-        f'<div class="qa-desc">{desc}</div></div></div>'
-        for act, icon, title, desc in QUICK_ACTIONS
-    )
-    live_badge = '<span class="qa-live">36 °C</span>' if heatwave else ""
+    farmer_cls = "active" if view_mode == "farmer" else ""
+    mgmt_cls = "active" if is_mgmt else ""
 
     navbar_html = (
         f'<div class="ag-nav-wrap" id="agNavWrap">'
@@ -659,18 +759,16 @@ def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: 
         f'<div><div class="ag-brand-name">AgroCool Bio-vault</div>'
         f'<div class="ag-brand-tag">40L solar cooling crate &amp; offline Edge-AI</div></div>'
         f'</div>'
-        f'<div class="spring-track" id="agNavTrack"><div class="spring-pill" id="agNavPill"></div>{nav_links}</div>'
         f'<div class="ag-nav-right">'
-        f'<div class="spring-track" id="agModeTrack"><div class="spring-pill" id="agModePill"></div>'
+        f'{qa_html}'
+        f'<div class="spring-track" id="agModeTrack" data-active="{view_mode}"><div class="spring-pill" id="agModePill"></div>'
         f'<button type="button" class="mode-item {farmer_cls}" data-ag-action="mode_farmer">🌾 Farmer</button>'
         f'<button type="button" class="mode-item {mgmt_cls}" data-ag-action="mode_management">📊 Management</button></div>'
-        f'<div class="qa-wrap" id="agQaWrap">'
-        f'<button type="button" class="qa-btn" data-ag-qa-toggle="1">⚡ <span class="qa-label">Quick Actions</span>{live_badge} ▾</button>'
-        f'<div class="qa-panel" id="agQaPanel"><div class="qa-head">Quick actions</div>{qa_items}</div>'
-        f'</div>'
         f'<button type="button" class="cmd-trigger" data-ag-cmd-open="1" title="Quick search (Ctrl+K)">'
         f'<span>🔍</span><span class="cmd-label">Search</span><span class="cmd-kbd">Ctrl K</span></button>'
-        f'</div></div></div>'
+        f'</div></div>'
+        f'{f"<div class=ag-subnav-row>{nav_track_html}</div>" if nav_track_html else ""}'
+        f'</div>'
     )
     st.markdown(navbar_html, unsafe_allow_html=True)
 
@@ -746,31 +844,31 @@ def style_plotly(
     *,
     height: int = 400,
     legend: bool = True,
-    right_margin: int = 16,
+    right_margin: int = 96,
 ) -> go.Figure:
-    """Reusable chart style: title on top, legend UNDER the plot, automargin everywhere."""
+    """Reusable chart style: title on top, horizontal legend ABOVE plot, generous margins."""
     fig.update_layout(
         template="plotly_white",
         title=dict(
             text=f"<b>{title}</b>",
-            x=0, xanchor="left", y=0.965, yanchor="top",
-            pad=dict(t=6, b=14),
+            x=0, xanchor="left", y=0.98, yanchor="top",
+            pad=dict(t=4, b=8),
             font=dict(family="Plus Jakarta Sans", size=14, color=INK),
         ),
-        font=dict(family="Plus Jakarta Sans", color="#3B4A41", size=11.5),
+        font=dict(family="Plus Jakarta Sans", color="#334155", size=11.5),
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         height=height,
-        margin=dict(l=10, r=right_margin, t=70, b=14 if not legend else 96),
+        margin=dict(l=48, r=right_margin, t=82, b=48),
         showlegend=legend,
         legend=dict(
-            orientation="h", yanchor="top", y=-0.28, xanchor="left", x=0,
+            orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
             font=dict(size=10.5), tracegroupgap=4,
         ),
         hoverlabel=dict(font=dict(family="Plus Jakarta Sans")),
     )
-    fig.update_xaxes(title=dict(text=x_title, standoff=10), automargin=True, gridcolor="#F3EDE0", zeroline=False)
-    fig.update_yaxes(title=dict(text=y_title, standoff=10), automargin=True, gridcolor="#F3EDE0", zeroline=False)
+    fig.update_xaxes(title=dict(text=x_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
+    fig.update_yaxes(title=dict(text=y_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
     return fig
 
 

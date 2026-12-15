@@ -35,65 +35,70 @@ _TEMPLATE = r"""<!DOCTYPE html>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { font-family: 'Plus Jakarta Sans', -apple-system, sans-serif; background: transparent; overflow: hidden; user-select: none; }
   .vault-shell {
-    width: 100%; height: __SHELL_H__px; border-radius: 18px; border: 1px solid #F0E6D6; overflow: hidden;
-    display: flex; flex-direction: column; background: #FFFFFF; box-shadow: 0 8px 26px rgba(28, 43, 34, 0.07);
+    width: 100%; height: __SHELL_H__px; border-radius: 18px; border: 1px solid #E2E8E4; overflow: hidden;
+    display: flex; flex-direction: column; background: #FFFFFF; box-shadow: 0 8px 26px rgba(15, 23, 42, 0.06);
   }
   .toolbar {
-    background: #FFFFFF; border-bottom: 1px solid #F3EDE0; padding: 8px 12px; display: flex; align-items: center;
+    background: #FFFFFF; border-bottom: 1px solid #E2E8E4; padding: 8px 12px; display: flex; align-items: center;
     justify-content: space-between; flex-wrap: wrap; gap: 8px; z-index: 5;
   }
-  .cam-track { position: relative; display: inline-flex; align-items: center; gap: 2px; background: #FBF4E8; border: 1px solid #F0E6D6; border-radius: 11px; padding: 3px; }
+  .cam-track { position: relative; display: inline-flex; align-items: center; gap: 2px; background: #F1F5F3; border: 1px solid #E2E8E4; border-radius: 11px; padding: 3px; }
   .cam-pill {
-    position: absolute; top: 3px; left: 3px; height: calc(100% - 6px); border-radius: 8px; background: #1F7A4D;
-    box-shadow: 0 2px 0 #14573A; transition: transform .36s cubic-bezier(0.34,1.56,0.64,1), width .36s cubic-bezier(0.34,1.56,0.64,1);
+    position: absolute; top: 3px; left: 3px; height: calc(100% - 6px); border-radius: 8px; background: #15803D;
+    box-shadow: 0 2px 0 #166534; transition: transform .36s cubic-bezier(0.34,1.56,0.64,1), width .36s cubic-bezier(0.34,1.56,0.64,1);
     pointer-events: none; z-index: 0;
   }
-  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #3B4A41; font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
+  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #334155; font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
   .cam-btn.active { color: #FFFFFF; }
   .layer-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
   .tog-btn {
-    border: 1px solid #F0E6D6; background: #FFFFFF; color: #3B4A41; font-family: inherit; font-size: 11px; font-weight: 700;
-    padding: 5px 9px; border-radius: 9px; cursor: pointer; box-shadow: 0 2px 0 #F0E6D6; transition: transform .12s, box-shadow .12s, border-color .15s;
+    border: 1px solid #E2E8E4; background: #FFFFFF; color: #334155; font-family: inherit; font-size: 11px; font-weight: 700;
+    padding: 5px 9px; border-radius: 9px; cursor: pointer; box-shadow: 0 2px 0 #E2E8E4; transition: transform .12s, box-shadow .12s, border-color .15s;
   }
-  .tog-btn:hover { transform: translateY(-1px); border-color: #F59E0B; }
-  .tog-btn:active { transform: translateY(1px); box-shadow: 0 0 0 #F0E6D6; }
-  .tog-btn.on { background: #E8F5EC; border-color: #A7D7B8; color: #14573A; }
+  .tog-btn:hover { transform: translateY(-1px); border-color: #15803D; }
+  .tog-btn:active { transform: translateY(1px); box-shadow: 0 0 0 #E2E8E4; }
+  .tog-btn.on { background: #DCFCE7; border-color: #86EFAC; color: #166534; }
   .tog-btn.insul-on { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
-  .tog-btn.explode-on { background: #FFF4DB; border-color: #F59E0B; color: #9A5B00; }
+  .tog-btn.explode-on { background: #FEF3C7; border-color: #F59E0B; color: #92400E; }
 
-  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #FFFDF8 0%, #FBF3E4 60%, #F1E7D3 100%); cursor: grab; touch-action: none; }
+  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8F0 100%); cursor: grab; touch-action: none; }
   .viewport:active { cursor: grabbing; }
 
   .hud {
-    position: absolute; top: 12px; left: 12px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.93);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #F0E6D6; border-radius: 14px;
-    padding: 9px 13px; box-shadow: 0 6px 18px rgba(28,43,34,0.08); min-width: 224px;
+    position: absolute; top: 12px; left: 12px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #E2E8E4; border-radius: 14px;
+    padding: 9px 13px; box-shadow: 0 6px 18px rgba(15,23,42,0.08); min-width: 224px;
   }
   .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #6B7A70; }
+  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #475569; }
   .led-strip { display: inline-flex; gap: 5px; align-items: center; }
   .led { width: 9px; height: 9px; border-radius: 50%; }
   .hud-main { display: flex; align-items: baseline; gap: 9px; font-family: 'JetBrains Mono', monospace; }
   .hud-temp { font-size: 17px; font-weight: 700; color: #0284C7; }
-  .hud-rh { font-size: 11px; color: #4B5A51; font-weight: 600; }
+  .hud-rh { font-size: 11px; color: #334155; font-weight: 600; }
   .hud-grade { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #FFFFFF; }
-  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #3B4A41; margin-top: 3px; }
-  .hud-sub.dim { color: #6B7A70; font-size: 9.5px; margin-top: 2px; }
+  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #334155; margin-top: 3px; }
+  .hud-sub.dim { color: #64748B; font-size: 9.5px; margin-top: 2px; }
 
+  /* Consolidated bottom bar */
+  .bottom-bar {
+    position: absolute; bottom: 10px; left: 12px; right: 12px; z-index: 10;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none;
+  }
   .legend-btn {
-    position: absolute; bottom: 10px; left: 12px; z-index: 11; border: 1px solid #F0E6D6; background: rgba(255,255,255,0.94);
-    color: #3B4A41; font-family: inherit; font-size: 11px; font-weight: 700; padding: 6px 11px; border-radius: 10px; cursor: pointer;
-    box-shadow: 0 2px 0 #F0E6D6;
+    pointer-events: auto; border: 1px solid #E2E8E4; background: rgba(255,255,255,0.94);
+    color: #334155; font-family: inherit; font-size: 11px; font-weight: 700; padding: 6px 11px; border-radius: 10px; cursor: pointer;
+    box-shadow: 0 2px 6px rgba(15,23,42,0.06);
   }
   .legend-panel {
-    position: absolute; bottom: 46px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.96); border: 1px solid #F0E6D6;
-    border-radius: 12px; padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #3B4A41;
-    box-shadow: 0 8px 20px rgba(28,43,34,0.1);
+    position: absolute; bottom: 46px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.96); border: 1px solid #E2E8E4;
+    border-radius: 12px; padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155;
+    box-shadow: 0 8px 20px rgba(15,23,42,0.1);
   }
   .legend-panel.open { display: block; }
   .leg-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
   .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .hint { position: absolute; bottom: 12px; right: 12px; z-index: 10; pointer-events: none; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #6B7A70; background: rgba(255,255,255,0.85); padding: 4px 8px; border-radius: 8px; border: 1px solid #F0E6D6; }
+  .hint { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #475569; background: rgba(255,255,255,0.88); padding: 5px 9px; border-radius: 9px; border: 1px solid #E2E8E4; }
 
   .callout {
     position: absolute; right: 12px; bottom: 46px; z-index: 12; width: min(290px, calc(100% - 24px)); display: none;
@@ -122,7 +127,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div class="vault-shell">
+<div class="vault-shell" id="vaultShell">
   <div class="toolbar">
     <div class="cam-track" id="camTrack">
       <div class="cam-pill" id="camPill"></div>
@@ -137,6 +142,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <button id="btnInsulation" class="tog-btn insul-on">Insulation</button>
       <button id="btnProduce" class="tog-btn on">Produce</button>
       <button id="btnAirflow" class="tog-btn on">Airflow</button>
+      <button id="btnResetView" class="tog-btn" title="Reset camera to Isometric">↺ Reset View</button>
     </div>
   </div>
 
@@ -155,7 +161,6 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div class="hud-sub dim">Outside <span id="pAmb"></span> · Flow <span id="pFlow"></span> · <span id="pInsul"></span></div>
     </div>
 
-    <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
     <div class="legend-panel" id="legendPanel">
       <div class="leg-item"><span class="leg-dot" style="background:#EA580C;"></span>Warm intake → top plenum &amp; fan (100%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#0284C7;"></span>Cooled product air → bottom → up porous floor (<span id="lProd">60</span>%)</div>
@@ -169,7 +174,10 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div class="co-desc" id="coDesc"></div>
       <div class="co-live" id="coLive"></div>
     </div>
-    <div class="hint">Drag: rotate · Scroll: zoom · Tap a part for details</div>
+    <div class="bottom-bar">
+      <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
+      <div class="hint">Drag: rotate · Scroll: zoom · Tap a part for details</div>
+    </div>
   </div>
 </div>
 
@@ -177,7 +185,9 @@ _TEMPLATE = r"""<!DOCTYPE html>
 const CFG = __CFG__;
 
 // ---------------- HUD ----------------
-const gradeColors = { A: '#1F7A4D', B: '#D97706', C: '#EA580C', D: '#E8452C' };
+const gradeColors = { A: '#15803D', B: '#D97706', C: '#EA580C', D: '#DC2626' };
+document.getElementById('btnResetView').addEventListener('click', () => setCameraPreset('iso', false));
+
 document.getElementById('hudTag').textContent = CFG.box_label + ' · ' + CFG.selected_batch;
 document.getElementById('hudTemp').textContent = CFG.temp_now.toFixed(1) + '°C';
 document.getElementById('hudRh').textContent = CFG.rh_now.toFixed(0) + '% RH';
@@ -1217,6 +1227,7 @@ def render_vault_3d(
     q_resp: float = 1.5,
     produce_kg: float = 10.0,
     produce_load_mode: str = "high",
+    ui_mode: str = "management",
 ) -> None:
     """Render the live-synced, true-scale 3D Bio-vault viewport inside Streamlit."""
     sup_t = float(supply_temp) if supply_temp is not None else max(18.0, float(temp_now) - 1.2)
@@ -1282,6 +1293,7 @@ def render_vault_3d(
         "q_resp": round(float(q_resp), 1),
         "produce_kg": float(produce_kg),
         "produce_load_mode": produce_load_mode,
+        "ui_mode": "farmer" if ui_mode == "farmer" else "management",
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))
     embed_html(html, height=height)
