@@ -43,6 +43,7 @@ NAV_ITEMS = [
 
 # Each Quick Action does something *different* (no duplicate page routes).
 QUICK_ACTIONS = [
+    ("sync_supabase", "🟢", "Sync Live Supabase", "Pull the latest crate telemetry from Supabase right now"),
     ("heatwave_toggle", "🔥", "Johor Heatwave Scenario", "Set outside temp to 36 °C and compare against an open crate"),
     ("explode_toggle", "❖", "3D Exploded View", "Separate the lid, cooling plates, produce and scrubber"),
     ("cam_mcycle", "🌀", "M-Cycle Core Close-up", "Zoom the camera onto the 8-plate cooler"),
@@ -51,6 +52,7 @@ QUICK_ACTIONS = [
 ]
 
 PALETTE_ITEMS = [
+    {"icon": "🟢", "title": "Sync Live Supabase", "desc": "Switch to Live Supabase and fetch the newest readings", "action": "sync_supabase"},
     {"icon": "🌾", "title": "Switch to Farmer Mode", "desc": "Calm, sun-readable view built for the field", "action": "mode_farmer"},
     {"icon": "📊", "title": "Switch to Management Mode", "desc": "Digital twin, KPIs and analytics for judges", "action": "mode_management"},
     {"icon": "🔥", "title": "Johor Heatwave Scenario", "desc": "Toggle 36 °C outside and compare vs an open crate", "action": "heatwave_toggle"},
@@ -66,7 +68,7 @@ PALETTE_ITEMS = [
 ACTION_NAMES = (
     [f"nav_{k}" for k, _ in NAV_ITEMS]
     + ["mode_farmer", "mode_management", "cam_iso", "cam_mcycle", "explode_toggle",
-       "heatwave_toggle", "goto_weights", "goto_upload"]
+       "heatwave_toggle", "goto_weights", "goto_upload", "sync_supabase"]
 )
 
 HEATWAVE_TEMP = 36.0
@@ -107,6 +109,11 @@ def handle_action(name: str) -> None:
         ss.view_mode = "management"
         ss.active_nav = "overview"
         ss.data_source = "Upload file"
+    elif name == "sync_supabase":
+        st.cache_data.clear()
+        ss.data_source = "Live (Supabase)"
+        ss.pop("sel_batch", None)
+        ss.pop("sel_step", None)
 
 
 def render_action_bridge() -> None:
@@ -268,6 +275,10 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .care-head { display:flex; justify-content:space-between; font-size:0.8rem; font-weight:700; color:#3B4A41; margin-bottom:4px; }
 .care-track { width:100%; height:9px; background:#F3EDE0; border-radius:999px; overflow:hidden; }
 .care-fill { height:100%; border-radius:999px; }
+.countdown-pill { display:inline-flex; align-items:center; gap:6px; background:#FFF4DB; border:1px solid #F3DDB4; color:#7A4B00; font-weight:700; font-size:0.82rem; padding:6px 12px; border-radius:999px; margin-top:10px; }
+.countdown-pill.urgent { background:#FDE8E4; border-color:#F5B9AE; color:#9A2A14; }
+.next-action { margin-top:12px; font-size:0.88rem; font-weight:800; color:#14573A; background:#E8F5EC; border-radius:10px; padding:8px 10px; }
+.est-note { font-size:0.72rem; color:var(--muted); margin-top:8px; line-height:1.35; }
 
 /* Impact strip + deep-dive cards */
 .impact-head { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; margin:0.4rem 0 0.5rem; }

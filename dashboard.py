@@ -20,6 +20,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, r2_score
@@ -96,10 +97,15 @@ st.set_page_config(
 )
 inject_theme_css()
 
+SRC_LIVE = "Live (Supabase)"
 SRC_JSON = "Sample JSON"
 SRC_CSV = "Sample CSV"
 SRC_UPLOAD = "Upload file"
-DATA_SOURCES = [SRC_JSON, SRC_CSV, SRC_UPLOAD]
+DATA_SOURCES = [SRC_LIVE, SRC_JSON, SRC_CSV, SRC_UPLOAD]
+
+# Public read-only Supabase configuration (enforced read-only by Postgres RLS; override via st.secrets or env vars)
+DEFAULT_SUPABASE_URL = "https://dqsbyampdopmislvhqwf.supabase.co"
+DEFAULT_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_v1lsSlbTxowpjqAnoOT_og_n37K6nz_"
 
 DEFAULT_STATE = {
     "view_mode": "farmer",
@@ -107,7 +113,7 @@ DEFAULT_STATE = {
     "cam_preset": "iso",
     "exploded_3d": False,
     "heatwave": False,
-    "data_source": SRC_JSON,
+    "data_source": SRC_LIVE,
     "ambient_ref": DEFAULT_AMBIENT,
     "ambient_rh": 65.0,
     "vtot_ls": 6.0,
@@ -175,7 +181,7 @@ st.session_state.intro_played_key = current_view_key
 # 2. CONSTANTS, ML AND DATA HELPERS
 # ============================================================================
 ADVICE = {
-    "A": "Fresh (Grade A) — safe to hold 2–3 days for a better market price.",
+    "A": "Fresh (Grade A) — you can hold it for a better market price.",
     "B": "Good (Grade B) — plan to sell within the next 24–48 hours.",
     "C": "Ripening fast (Grade C) — sell today or prioritise for processing.",
     "D": "Urgent (Grade D) — high spoilage risk. Move produce immediately.",
@@ -194,6 +200,48 @@ OPEN_CRATE_RH = 62.0  # typical outdoor afternoon humidity used for the open-cra
 DATA_DIR = Path(__file__).parent / "data"
 
 
+def _get_supabase_config() -> tuple[str, str]:
+    url = os.environ.get("SUPABASE_URL", "")
+    key = os.environ.get("SUPABASE_PUBLISHABLE_KEY") or os.environ.get("SUPABASE_ANON_KEY", "")
+    try:
+        url = url or str(st.secrets.get("SUPABASE_URL", ""))
+        key = key or str(st.secrets.get("SUPABASE_PUBLISHABLE_KEY") or st.secrets.get("SUPABASE_ANON_KEY", ""))
+    except Exception:  # noqa: BLE001
+        pass
+    return (url or DEFAULT_SUPABASE_URL).rstrip("/"), (key or DEFAULT_SUPABASE_PUBLISHABLE_KEY).strip()
+
+
+@st.cache_data(ttl=15, show_spinner=False)
+def fetch_supabase_readings(url: str, key: str) -> pd.DataFrame:
+    resp = requests.get(
+        f"{url}/rest/v1/readings",
+        params={
+            "select": "crate_id,batch_id,temp,rh,gas,thermal_hours,remaining_hours,created_at",
+            "order": "created_at.asc",
+            "limit": "2000",
+        },
+        headers={"apikey": key},
+        timeout=6,
+    )
+    resp.raise_for_status()
+    rows = resp.json()
+    if not rows:
+        raise ValueError("No rows in public.readings yet.")
+    raw = pd.DataFrame(rows).rename(columns={
+        "batch_id": "BatchID",
+        "temp": "Temp",
+        "rh": "RH",
+        "gas": "Gas",
+        "thermal_hours": "Thermal_Hours",
+        "remaining_hours": "Remaining_Hours",
+        "created_at": "Created_At",
+        "crate_id": "Crate_ID",
+    })
+    for col in FEATURE_COLUMNS + ["Remaining_Hours"]:
+        raw[col] = pd.to_numeric(raw[col], errors="coerce")
+    return raw.dropna(subset=["BatchID"] + FEATURE_COLUMNS).reset_index(drop=True)
+
+
 @st.cache_data
 def load_repo_dataset(file_path_str: str) -> pd.DataFrame:
     return load_dataset(Path(file_path_str))
@@ -201,13 +249,18 @@ def load_repo_dataset(file_path_str: str) -> pd.DataFrame:
 
 @st.cache_data
 def fit_ridge_weights(df: pd.DataFrame) -> dict:
-    X = df[FEATURE_COLUMNS]
-    y = df["Remaining_Hours"]
-    if df["BatchID"].nunique() >= 2:
+    labeled = df.dropna(subset=FEATURE_COLUMNS + ["Remaining_Hours"]).reset_index(drop=True)
+    if len(labeled) < 4 or labeled["BatchID"].nunique() < 2:
+        fallback_path = DATA_DIR / "sample_trial.json"
+        if fallback_path.exists():
+            labeled = load_repo_dataset(str(fallback_path))
+    X = labeled[FEATURE_COLUMNS]
+    y = labeled["Remaining_Hours"]
+    if labeled["BatchID"].nunique() >= 2:
         gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-        train_idx, test_idx = next(gss.split(X, y, groups=df["BatchID"]))
+        train_idx, test_idx = next(gss.split(X, y, groups=labeled["BatchID"]))
     else:
-        train_idx = np.arange(len(df))
+        train_idx = np.arange(len(labeled))
         test_idx = train_idx
 
     scaler = StandardScaler()
@@ -242,6 +295,17 @@ def classify_grade(rem_hours: float) -> str:
 
 def get_active_dataset(uploaded_file=None) -> tuple[pd.DataFrame, str]:
     src = st.session_state.data_source
+    if src == SRC_LIVE:
+        sb_url, sb_key = _get_supabase_config()
+        try:
+            live_df = fetch_supabase_readings(sb_url, sb_key)
+            st.session_state._sb_online = True
+            return live_df, "Supabase (public.readings)"
+        except Exception:  # noqa: BLE001
+            st.session_state._sb_online = False
+            fallback = DATA_DIR / "sample_trial.json"
+            return load_repo_dataset(str(fallback)), "data/sample_trial.json (offline fallback)"
+    st.session_state._sb_online = False
     if src == SRC_UPLOAD:
         if uploaded_file is not None:
             suffix = Path(uploaded_file.name).suffix
@@ -264,15 +328,28 @@ def get_active_dataset(uploaded_file=None) -> tuple[pd.DataFrame, str]:
 
 
 def batch_step_controls(df: pd.DataFrame, col_batch, col_step) -> tuple[object, int, int]:
-    batches = list(df["BatchID"].unique())
+    raw_batches = list(df["BatchID"].unique())
+    # Put LIVE* batches at the top so Live (Supabase) opens directly on the active crate
+    batches = sorted(raw_batches, key=lambda b: (0 if str(b).upper().startswith("LIVE") else 1, str(b)))
+    prev_batch = st.session_state.get("_last_batch_seen")
     if st.session_state.get("sel_batch") not in batches:
-        st.session_state.pop("sel_batch", None)
+        st.session_state.sel_batch = batches[0]
     batch = col_batch.selectbox("Crate batch", batches, key="sel_batch")
     max_idx = max(0, int((df["BatchID"] == batch).sum()) - 1)
+    is_live_batch = str(batch).upper().startswith("LIVE")
+    if batch != prev_batch:
+        st.session_state._last_batch_seen = batch
+        st.session_state.sel_step = max_idx if is_live_batch else min(2, max_idx)
     if max_idx >= 1:
-        cur = int(st.session_state.get("sel_step", min(2, max_idx)))
+        default_step = max_idx if is_live_batch else min(2, max_idx)
+        cur = int(st.session_state.get("sel_step", default_step))
         st.session_state.sel_step = min(max(cur, 0), max_idx)
-        step_idx = col_step.slider("Storage checkpoint", 0, max_idx, key="sel_step")
+        step_idx = col_step.slider(
+            "Time in storage (reading #)", 0, max_idx, key="sel_step",
+            help="Each step is one logged sensor reading from this batch (about 6 hours apart in the sample data, "
+                 "or 15 minutes apart for LIVE_Crate01). Move it to replay the crate through time; "
+                 "for LIVE batches it defaults to the latest reading.",
+        )
     else:
         step_idx = 0
         col_step.caption("This batch has a single reading.")
@@ -285,7 +362,9 @@ def build_context(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx
     temp_now, rh_now = float(row["Temp"]), float(row["RH"])
     gas_now, thermal_now = float(row["Gas"]), float(row["Thermal_Hours"])
     pred_rem = predict_hours(weights, temp_now, rh_now, gas_now, thermal_now)
-    progress = step_idx / max(1, max_idx)
+    raw_label = row["Remaining_Hours"]
+    label_hours = float(pred_rem if pd.isna(raw_label) else raw_label)
+    progress = min(1.0, thermal_now / 2200.0) if str(batch).upper().startswith("LIVE") else (step_idx / max(1, max_idx))
     return {
         "batch": batch,
         "step": step_idx,
@@ -293,7 +372,7 @@ def build_context(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx
         "rh": rh_now,
         "gas": gas_now,
         "thermal": thermal_now,
-        "label_hours": float(row["Remaining_Hours"]),
+        "label_hours": label_hours,
         "pred_rem": pred_rem,
         "grade": classify_grade(pred_rem),
         "water_pct": max(8, int(round((1.0 - 0.72 * progress) * 100))),
@@ -313,19 +392,40 @@ def estimate_vs_open_crate(weights: dict, ctx: dict) -> tuple[float, float, floa
     return cooler, gain_h, saved_kg_yr
 
 
-def led_pill_html(grade: str) -> str:
-    g = "#10B981" if grade == "A" else "#D9D2C3"
-    y = "#F59E0B" if grade in ("B", "C") else "#D9D2C3"
-    r = "#EF4444" if grade in ("C", "D") else "#D9D2C3"
-    g_glow = "box-shadow:0 0 8px #10B981;" if grade == "A" else ""
-    y_glow = "box-shadow:0 0 8px #F59E0B;" if grade in ("B", "C") else ""
-    r_glow = "box-shadow:0 0 8px #EF4444;" if grade in ("C", "D") else ""
-    return (
-        f'<div class="led-pill"><span>ESP32 LEDs</span>'
-        f'<span class="led-dot" style="background:{g};{g_glow}"></span>'
-        f'<span class="led-dot" style="background:{y};{y_glow}"></span>'
-        f'<span class="led-dot" style="background:{r};{r_glow}"></span></div>'
-    )
+def grade_countdown(pred_rem: float, grade: str) -> tuple[str | None, float]:
+    """Hours until the predicted shelf life crosses into the next lower grade (conditions unchanged)."""
+    limits = {"A": (48.0, "B"), "B": (24.0, "C"), "C": (8.0, "D")}
+    if grade not in limits:
+        return None, 0.0
+    lim, nxt = limits[grade]
+    return nxt, max(0.0, pred_rem - lim)
+
+
+def next_action(ctx: dict) -> str:
+    if ctx["water_pct"] < 15:
+        return "💦 Refill the water tank now."
+    if ctx["scrubber_pct"] < 20:
+        return "🟣 Replace the scrubber cartridge now."
+    if ctx["water_pct"] < 30:
+        return "💦 Refill the water tank soon."
+    if ctx["scrubber_pct"] < 35:
+        return "🟣 The scrubber is wearing out. Prepare a spare cartridge."
+    if ctx["grade"] in ("C", "D"):
+        return "🚚 Sell this batch first."
+    return "✅ Nothing to do. Keep the lid closed."
+
+
+def explain_prediction(weights: dict, df: pd.DataFrame, ctx: dict) -> tuple[float, list[tuple[str, float]]]:
+    """Hours added or removed by each factor versus the average reading in the trial data."""
+    feats = [
+        ("Temperature", "w_temp", "Temp", ctx["temp"]),
+        ("Humidity", "w_rh", "RH", ctx["rh"]),
+        ("Spoilage gas", "w_gas", "Gas", ctx["gas"]),
+        ("Heat exposure", "w_thermal", "Thermal_Hours", ctx["thermal"]),
+    ]
+    base = weights["bias"] + sum(weights[k] * float(df[col].mean()) for _, k, col, _ in feats)
+    deltas = [(label, weights[k] * (val - float(df[col].mean()))) for label, k, col, val in feats]
+    return base, deltas
 
 
 # ============================================================================
@@ -408,19 +508,29 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     with st.container(key="farmer_inputs"):
         c1, c2 = st.columns([1, 1.6], gap="medium")
         batch, step_idx, max_idx = batch_step_controls(df, c1, c2)
+        if st.session_state.data_source == SRC_LIVE and st.session_state.get("_sb_online"):
+            st.caption(f"🟢 Connected to **Supabase (`AgroCool`)** · {len(df)} readings across {df['BatchID'].nunique()} batches (refreshes every 15 s)")
+        elif st.session_state.data_source == SRC_LIVE:
+            st.caption("🟠 Supabase unreachable — showing bundled offline trial data (`data/sample_trial.json`).")
     ctx = build_context(df, weights, batch, step_idx, max_idx)
     render_3d(ctx, 500)
 
     grade = ctx["grade"]
     anim = "awake-card" if animate_now else ""
-    scrubber_state = "fresh" if ctx["scrubber_pct"] > 35 else "replace soon"
+    scrubber_state = "fresh" if ctx["scrubber_pct"] > 35 else "wearing out"
+    nxt, hrs_to_next = grade_countdown(ctx["pred_rem"], grade)
+    if nxt:
+        countdown = f'<div class="countdown-pill">⏳ Drops to Grade {nxt} in about {hrs_to_next:.0f} h</div>'
+    else:
+        countdown = '<div class="countdown-pill urgent">🚨 Sell now. Quality is already low.</div>'
     f1, f2, f3 = st.columns(3, gap="medium")
     with f1:
         hours_html = animated_number_span(ctx["pred_rem"], decimals=1, suffix=" hrs", animate_now=animate_now)
         st.markdown(
             f'<div class="farmer-card accent-top {anim}"><div class="farmer-eyebrow">Remaining freshness</div>'
             f'<div class="farmer-big-num">{hours_html}</div>'
-            f'<div class="farmer-sub">About <strong>{ctx["pred_rem"] / 24.0:.1f} days</strong> of Grade-A shelf life left inside the Bio-vault.</div></div>',
+            f'<div class="farmer-sub">About <strong>{ctx["pred_rem"] / 24.0:.1f} days</strong> left if conditions stay the same.</div>'
+            f'{countdown}</div>',
             unsafe_allow_html=True,
         )
     with f2:
@@ -428,7 +538,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             f'<div class="farmer-card accent-top {anim}" style="animation-delay:60ms;">'
             f'<div style="display:flex; justify-content:space-between; align-items:center; gap:12px;"><div>'
             f'<div class="farmer-eyebrow">What to do</div>'
-            f'<div style="font-size:0.96rem; font-weight:800; line-height:1.35;">{ADVICE[grade]}</div>{led_pill_html(grade)}</div>'
+            f'<div style="font-size:0.96rem; font-weight:800; line-height:1.35;">{ADVICE[grade]}</div></div>'
             f'<div class="grade-badge-lg" style="background:{GRADE_COLOR[grade]};">'
             f'<span style="font-size:0.6rem; letter-spacing:0.08em; opacity:0.9;">GRADE</span>'
             f'<span style="font-size:1.9rem; line-height:1;">{grade}</span></div></div></div>',
@@ -437,13 +547,13 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     with f3:
         st.markdown(
             f'<div class="farmer-card accent-top {anim}" style="animation-delay:120ms;">'
-            f'<div class="farmer-eyebrow">Simple crate care</div>'
-            f'<div style="font-size:0.92rem; font-weight:800; color:#0369A1;">🌡️ {ctx["temp"]:.1f} °C inside '
-            f'<span style="color:#6B7A70; font-weight:500;">({ctx["temp"] - ctx["ambient"]:+.1f} °C vs outside)</span></div>'
-            f'<div class="care-row"><div class="care-head"><span>🚰 Water tank</span><span style="color:#0369A1;">{ctx["water_pct"]}%</span></div>'
+            f'<div class="farmer-eyebrow">Crate care (estimated)</div>'
+            f'<div class="care-row" style="margin-top:0;"><div class="care-head"><span>💦 Water tank</span><span style="color:#0369A1;">{ctx["water_pct"]}%</span></div>'
             f'<div class="care-track"><div class="care-fill" style="width:{ctx["water_pct"]}%; background:linear-gradient(90deg,#38BDF8,#0284C7);"></div></div></div>'
-            f'<div class="care-row"><div class="care-head"><span>🟣 Ethylene scrubber · {scrubber_state}</span><span style="color:#86198F;">{ctx["scrubber_pct"]}%</span></div>'
-            f'<div class="care-track"><div class="care-fill" style="width:{ctx["scrubber_pct"]}%; background:linear-gradient(90deg,#E879F9,#A21CAF);"></div></div></div></div>',
+            f'<div class="care-row"><div class="care-head"><span>🟣 Scrubber · {scrubber_state}</span><span style="color:#86198F;">{ctx["scrubber_pct"]}%</span></div>'
+            f'<div class="care-track"><div class="care-fill" style="width:{ctx["scrubber_pct"]}%; background:linear-gradient(90deg,#E879F9,#A21CAF);"></div></div></div>'
+            f'<div class="next-action">{next_action(ctx)}</div>'
+            f'<div class="est-note">Levels are estimated from time in storage. The crate has no level sensors.</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -980,6 +1090,57 @@ def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
     _render_heat_balance_table(cfg, sim, scrub_gain_h)
 
 
+def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict) -> None:
+    """Explain the prediction (waterfall) and show model-vs-actual for the selected batch."""
+    grade = ctx["grade"]
+    nxt, hrs_to_next = grade_countdown(ctx["pred_rem"], grade)
+    pill = (
+        f'<span class="countdown-pill">⏳ Drops to Grade {nxt} in about {hrs_to_next:.0f} h if conditions stay the same</span>'
+        if nxt else '<span class="countdown-pill urgent">🚨 Already Grade D</span>'
+    )
+    st.markdown(f'<div class="sec-title">Why Grade {grade}?</div>{pill}', unsafe_allow_html=True)
+
+    base, deltas = explain_prediction(weights, df, ctx)
+    final = base + sum(d for _, d in deltas)
+    labels = ["Average reading"] + [lab for lab, _ in deltas] + ["This reading"]
+    values = [base] + [d for _, d in deltas] + [final]
+    fig_w = go.Figure(go.Waterfall(
+        x=labels, y=values, measure=["absolute"] + ["relative"] * len(deltas) + ["total"],
+        text=[f"{base:.0f} h"] + [f"{d:+.1f} h" for _, d in deltas] + [f"{final:.0f} h"],
+        textposition="outside", connector=dict(line=dict(color="#D9C9A8", width=1)),
+        increasing=dict(marker=dict(color=LEAF)), decreasing=dict(marker=dict(color=TOMATO)),
+        totals=dict(marker=dict(color="#1C2B22")),
+    ))
+    style_plotly(fig_w, "Hours added or removed by each factor", "", "Predicted remaining hours (h)", height=360, legend=False)
+    fig_w.update_yaxes(rangemode="tozero")
+
+    batch_df = df[df["BatchID"] == ctx["batch"]].reset_index(drop=True)
+    preds = [predict_hours(weights, r.Temp, r.RH, r.Gas, r.Thermal_Hours) for r in batch_df.itertuples()]
+    fig_m = go.Figure()
+    if batch_df["Remaining_Hours"].notna().any():
+        fig_m.add_trace(go.Scatter(x=batch_df.index, y=batch_df["Remaining_Hours"], mode="lines+markers", name="Measured (trial label)",
+                                   line=dict(color=MANGO, width=2.2, dash="dot"), marker=dict(size=5)))
+    fig_m.add_trace(go.Scatter(x=batch_df.index, y=preds, mode="lines+markers", name="Model prediction",
+                               line=dict(color=LEAF, width=2.8), marker=dict(size=5)))
+    fig_m.add_vline(x=ctx["step"], line_dash="dot", line_color="#1C2B22", line_width=1)
+    for y, txt in ((48, "Grade A<br>≥ 48 h"), (24, "Grade B<br>≥ 24 h")):
+        fig_m.add_hline(y=y, line_dash="dot", line_color="#D9C9A8", line_width=1)
+        fig_m.add_annotation(xref="paper", x=1, yref="y", y=y, text=txt, showarrow=False, xanchor="left", xshift=6, font=dict(size=10, color="#8A6D2F"))
+    style_plotly(fig_m, f"Model vs measured · {ctx['batch']}", "Reading #", "Remaining hours (h)", height=360, right_margin=78)
+
+    c1, c2 = st.columns(2, gap="medium")
+    with c1:
+        with chart_container("why_waterfall", animate_now):
+            st.plotly_chart(fig_w, width="stretch", config={"displayModeBar": False})
+    with c2:
+        with chart_container("why_model", animate_now):
+            st.plotly_chart(fig_m, width="stretch", config={"displayModeBar": False})
+    st.caption(
+        f"Bars show how much this reading is above or below the average reading in the trial data. "
+        f"The model is typically off by about ±{weights['mae']:.1f} h on batches it has not seen."
+    )
+
+
 def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int) -> None:
     ctx = build_context(df, weights, batch, step_idx, max_idx)
 
@@ -991,6 +1152,8 @@ def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx:
         _render_prototype_sim_tab(ctx, weights)
     with tab_comm:
         _render_commercial_sim_tab(ctx, weights)
+
+    render_why_this_grade(df, weights, ctx)
 
     render_impact_strip(weights, ctx)
 
@@ -1013,8 +1176,10 @@ def render_trends_view(df: pd.DataFrame) -> None:
         fig = go.Figure()
         ci = ai = 0
         for bid, grp in df.groupby("BatchID"):
-            grp = grp.reset_index(drop=True)
-            is_cooled = "cool" in str(bid).lower()
+            grp = grp.dropna(subset=[y_col]).reset_index(drop=True)
+            if grp.empty:
+                continue
+            is_cooled = "cool" in str(bid).lower() or str(bid).upper().startswith("LIVE")
             color = cooled_palette[ci % 3] if is_cooled else ambient_palette[ai % 3]
             ci, ai = (ci + 1, ai) if is_cooled else (ci, ai + 1)
             fig.add_trace(go.Scatter(x=grp.index, y=grp[y_col], mode="lines+markers", name=str(bid),
