@@ -195,12 +195,13 @@ class BoxSimulationConfig:
     coir_mm: float = 25.0
     coroplast_mm: float = 3.0
 
-    # M-Cycle geometry (| W | D | W | D | W | D | W | -> 4 wet, 3 dry, 8 Al plates)
-    n_wet_channels: int = 4
-    n_dry_channels: int = 3
-    pad_width_mm: float = 220.0
+    # M-Cycle geometry (| W | D | W | D | ... -> N_wet wet, N_dry dry, N_wet+N_dry+1 Al plates)
+    core_orientation: str = "short_wall"          # "short_wall" (right short wall per FKT sketch) | "long_wall"
+    n_wet_channels: int = 10
+    n_dry_channels: int = 9
+    pad_width_mm: float = 250.0
     pad_length_mm: float = 225.0                  # Axial airflow length (top to bottom)
-    channel_gap_mm: float = 6.0                   # Nominal aluminum-to-aluminum spacing
+    channel_gap_mm: float = 3.0                   # Nominal aluminum-to-aluminum spacing
     plate_thick_mm: float = 1.0                   # Aluminum plate thickness
     pad_dry_thick_mm: float = 0.4                 # Hydrophilic cellulose thickness (each wet side)
     underplate_height_mm: float = 25.0            # Bottom plenum clearance under porous plate
@@ -211,10 +212,13 @@ class BoxSimulationConfig:
     fan_speed_pct: float = 100.0
     work_split_pct: float = 40.0                  # r = V_working / V_total [%]
     override_flow_ls: float | None = None         # Optional manual total flow override [L/s]
-    scrubber_on: bool = True
-    scrubber_watts: float = 0.6
-    electronics_watts: float = 0.5
+    # Scrubber: "passive" (no fan, natural/product airflow over KMnO4-biochar cartridge), "active" (with fan), or "off"
+    scrubber_mode: str = "passive"
+    scrubber_on: bool = True                      # Kept for backwards compatibility (True when scrubber_mode != "off")
+    scrubber_watts: float = 0.0                   # 0 W for passive scrubber (no fan!)
+    electronics_watts: float = 0.05               # ESP32 & regulator mounted OUTSIDE lid; only internal sensors (~0.05 W)
     reservoir_liters: float = 1.5
+    baseline_gas_ppm: float = 220.0               # Unscrubbed headspace VOC/ethylene baseline [ppm]
 
     # Ambient & produce load
     ambient_temp_c: float = 33.0
@@ -278,6 +282,12 @@ class BoxSimulationResult:
     rh_chamber_pct: float
     delta_t_vs_amb_c: float
     total_fan_watts: float
+
+    # Passive / active KMnO4 scrubber factor for freshness prediction
+    scrubber_mode: str = "passive"
+    scrubber_gas_reduction_pct: float = 0.0
+    eff_gas_ppm: float = 220.0
+    chamber_ach: float = 0.0
 
     # Axial temperature profiles along the cooling block (top 0 mm -> bottom L_p mm)
     x_mm: list[float] = field(default_factory=list)
@@ -375,8 +385,9 @@ def solve_fan_operating_point(cfg: BoxSimulationConfig, rho: float) -> tuple[flo
         dp_dry, vel_d, re_d = _channel_dp(v_m3s, cfg.n_dry_channels, w_m, gap_dry_m, l_m, rho, k_minor=2.2)
         # Wet branch carries r_frac bottom -> top + side exhaust slots
         dp_wet, vel_w, re_w = _channel_dp(v_m3s * r_frac, cfg.n_wet_channels, w_m, gap_wet_m, l_m, rho, k_minor=2.4)
-        # Product branch turns under porous under-plate
-        plenum_area = max(1e-4, (cfg.inner_l_mm / 1000.0) * (cfg.underplate_height_mm / 1000.0))
+        # Product branch turns under porous under-plate (plenum width = inner_w if short_wall else inner_l)
+        plenum_span_m = (cfg.inner_w_mm if cfg.core_orientation == "short_wall" else cfg.inner_l_mm) / 1000.0
+        plenum_area = max(1e-4, plenum_span_m * (cfg.underplate_height_mm / 1000.0))
         v_plen = (v_m3s * (1.0 - r_frac)) / plenum_area
         dp_prod = 1.8 * 0.5 * rho * v_plen * v_plen
         dp_tot = dp_dry + max(dp_wet, dp_prod)
@@ -554,8 +565,12 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
 
     fan_spec = FAN_PRESETS.get(cfg.fan_model, FAN_PRESETS["8025 5V Axial (80×80×25 mm)"])
     total_fan_watts = float(fan_spec["watts"]) * cfg.n_fans * ((cfg.fan_speed_pct / 100.0) ** 2.2)
-    # Only the product-air fraction of intake fan heat + internal scrubber/ESP32 heat enters chamber
-    q_elec = total_fan_watts * (1.0 - r_frac) + (cfg.scrubber_watts if cfg.scrubber_on else 0.0) + cfg.electronics_watts
+    # Effective scrubber mode (passive = 0 W fan heat; active = scrubber_watts; off = 0 W)
+    scrub_mode = cfg.scrubber_mode if cfg.scrubber_on else "off"
+    q_scrub_fan = cfg.scrubber_watts if scrub_mode == "active" else 0.0
+    # Only the product-air fraction of intake fan heat + internal sensor/active-scrubber heat enters chamber
+    # (ESP32 & voltage regulator are mounted outside the insulated lid -> ~0.05 W internal sensor probes only)
+    q_elec = total_fan_watts * (1.0 - r_frac) + q_scrub_fan + cfg.electronics_watts
 
     # Solve steady-state chamber balance iteratively (respiration heat depends on T_chamber):
     # m_dot_prod * cp_air * (T_ch - T_supply) = UA_total * (T_amb - T_ch) + Q_resp(T_ch) + Q_elec
@@ -575,11 +590,25 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
     q_total_load = q_cond_total + q_resp + q_elec
     q_cooling = m_dot_prod * cp_air * max(0.0, t_ch - t_supply)
 
-    # Chamber RH balance: cooled product air (w_in) + produce transpiration (~0.025 g/hr per kg per kPa VPD)
+    # Chamber RH balance: cooled product air (w_in) + produce transpiration (~0.045 g/hr per kg per kPa VPD)
     vpd_kpa = max(0.05, (sat_vapor_pressure(t_ch) * (1.0 - rh_supply / 100.0)) / 1000.0)
     m_transp_kgs = (cfg.produce_kg * 0.045 * vpd_kpa) / 3_600_000.0
     w_ch = w_in + m_transp_kgs / max(m_dot_prod, 1e-5)
     rh_ch = min(96.0, max(45.0, relative_humidity_from_w(t_ch, w_ch)))
+
+    # Passive / active KMnO4-biochar scrubber ethylene & VOC attenuation factor
+    inner_vol_m3 = max(0.005, (cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e9)
+    chamber_ach = ((v_prod_ls / 1000.0) * 3600.0) / inner_vol_m3
+    if scrub_mode == "passive":
+        # Passive mesh cartridge relies on diffusion + gentle chamber airflow rising past the side wall:
+        # typically achieves 32%–46% VOC/ethylene reduction with 0 W fan power and 0 W heat gain.
+        scrub_eff = min(0.46, max(0.30, 0.30 + 0.16 * (chamber_ach / (chamber_ach + 60.0))))
+    elif scrub_mode == "active":
+        # Forced-fan cartridge achieves ~65–72% VOC/ethylene reduction at the cost of fan heat.
+        scrub_eff = 0.68
+    else:
+        scrub_eff = 0.0
+    eff_gas_ppm = max(40.0, cfg.baseline_gas_ppm * (1.0 - scrub_eff))
 
     n_plates = cfg.n_wet_channels + cfg.n_dry_channels + 1
     stack_depth_mm = n_plates * cfg.plate_thick_mm + (cfg.n_wet_channels + cfg.n_dry_channels) * cfg.channel_gap_mm
@@ -633,6 +662,10 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
         rh_chamber_pct=rh_ch,
         delta_t_vs_amb_c=t_ch - t_in,
         total_fan_watts=total_fan_watts,
+        scrubber_mode=scrub_mode,
+        scrubber_gas_reduction_pct=scrub_eff * 100.0,
+        eff_gas_ppm=eff_gas_ppm,
+        chamber_ach=chamber_ach,
         x_mm=x_axis,
         t_dry_profile=t_dry.tolist(),
         t_wet_profile=t_wet.tolist(),
@@ -695,7 +728,16 @@ def sweep_commercial_grid(
 
 
 def make_prototype_config(**overrides) -> BoxSimulationConfig:
-    """Current field prototype: 470×330×300 mm outer, 404×263×271 mm interior, 33 mm composite."""
+    """Upgraded short-side field prototype: 470×330×300 mm outer (404×263×271 mm interior).
+
+    Matches FKT sketch layout:
+    - Cooling core on the RIGHT short-side wall (263 mm interior width -> 250 mm usable plate width)
+    - Vertical partition with slim water reservoir trough mounted along top of partition on cooling-space side
+    - 10W / 9D (20 × 1.0 mm Al plates, 3.0 mm gap -> 77.0 mm stack depth, leaving ~320 mm cooling space)
+    - 250 × 225 mm pads (1.125 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
+    - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 20 mm XPE foil lid
+    - External ESP32/regulator outside lid (~0.05 W internal sensors) + passive KMnO4 scrubber (0 W fan heat)
+    """
     base = dict(
         name="Current Prototype (470×330×300 mm)",
         outer_l_mm=470.0,
@@ -710,21 +752,26 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         coir_mm=25.0,
         coroplast_mm=3.0,
         lid_hdpe_mm=3.0,
-        lid_insul_mm=5.0,
+        lid_insul_mm=20.0,
         lid_insul_k=K_XPE_FOIL,
         shell_hdpe_mm=2.5,
-        n_wet_channels=4,
-        n_dry_channels=3,
-        pad_width_mm=220.0,
+        core_orientation="short_wall",
+        n_wet_channels=10,
+        n_dry_channels=9,
+        pad_width_mm=250.0,
         pad_length_mm=225.0,
-        channel_gap_mm=6.0,
+        channel_gap_mm=3.0,
         plate_thick_mm=1.0,
         pad_dry_thick_mm=0.4,
         underplate_height_mm=25.0,
         fan_model="8025 5V Axial (80×80×25 mm)",
         n_fans=1,
         fan_speed_pct=100.0,
-        work_split_pct=40.0,
+        work_split_pct=38.0,
+        scrubber_mode="passive",
+        scrubber_on=True,
+        scrubber_watts=0.0,
+        electronics_watts=0.05,
         reservoir_liters=1.5,
         produce_kg=10.0,
     )
@@ -752,6 +799,7 @@ def make_commercial_config(**overrides) -> BoxSimulationConfig:
         lid_insul_mm=lid_mm,
         lid_insul_k=K_PU_FOAM,
         shell_hdpe_mm=shell_mm,
+        core_orientation="long_wall",
         n_wet_channels=10,
         n_dry_channels=9,
         pad_width_mm=520.0,

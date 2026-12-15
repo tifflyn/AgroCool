@@ -161,7 +161,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div class="leg-item"><span class="leg-dot" style="background:#0284C7;"></span>Cooled product air → bottom → up porous floor (<span id="lProd">60</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#0D9488;"></span>Wet channel counterflow (<span id="lWork">40</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#E11D48;"></span>Side wet exhaust (left &amp; right)</div>
-      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span>Side-wall KMnO<sub>4</sub> scrubber loop</div>
+      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span><span id="lScrub">Passive KMnO<sub>4</sub> scrubber (no fan)</span></div>
     </div>
     <div class="callout" id="callout">
       <button class="co-x" id="calloutX">✕</button>
@@ -194,6 +194,9 @@ document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(1) + ' L/s';
 document.getElementById('pInsul').textContent = CFG.wall_insul_mm.toFixed(0) + ' mm insul';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
 document.getElementById('lProd').textContent = (100 - CFG.work_split_pct);
+document.getElementById('lScrub').innerHTML = CFG.scrubber_mode === 'passive'
+  ? 'Passive KMnO<sub>4</sub> scrubber (no fan · -' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas)'
+  : (CFG.scrubber_mode === 'active' ? 'Active KMnO<sub>4</sub> scrubber fan loop' : 'KMnO<sub>4</sub> scrubber OFF');
 
 document.getElementById('legendBtn').addEventListener('click', () => document.getElementById('legendPanel').classList.toggle('open'));
 
@@ -323,14 +326,13 @@ const IN_H = CFG.inner_h_mm * MM;
 const WALL_TOT = SHELL_T + INSUL_W;
 const FOOT_H = CFG.box_mode === 'commercial' ? 45 * MM : 0;
 
-// M-Cycle placement along the back long wall (-Z)
-const CORE_W = Math.min(IN_L * 0.72, Math.max(1.4, CFG.pad_width_mm * MM));
+// M-Cycle placement: "short_wall" (right short side per FKT sketch) vs "long_wall" (back long wall for commercial bin)
+const IS_SHORT = CFG.core_orientation === 'short_wall';
 const N_WET = CFG.n_wet_channels;
 const N_DRY = CFG.n_dry_channels;
 const N_PLATES = N_WET + N_DRY + 1;
-const GAP_S = Math.max(0.045, CFG.channel_gap_mm * MM);
-const PLATE_T = Math.max(0.012, CFG.plate_thick_mm * MM);
-const STACK_D = Math.min(IN_W * 0.34, N_PLATES * PLATE_T + (N_WET + N_DRY) * GAP_S);
+const GAP_S = Math.max(0.032, CFG.channel_gap_mm * MM);
+const PLATE_T = Math.max(0.010, CFG.plate_thick_mm * MM);
 const PLENUM_BOT = Math.max(0.22, CFG.underplate_height_mm * MM);
 const UPPER_PLENUM_H = Math.max(0.18, 20 * MM);
 const FAN_H = Math.max(0.22, CFG.fan_height_mm * MM);
@@ -338,9 +340,25 @@ const MANIFOLD_H = Math.max(0.18, 20 * MM);
 const CORE_H = Math.max(0.9, IN_H - PLENUM_BOT - UPPER_PLENUM_H - FAN_H - MANIFOLD_H - 0.06);
 const FLOOR_BASE_Y = FOOT_H + SHELL_T + INSUL_W;
 const UNDERPLATE_Y = FLOOR_BASE_Y + PLENUM_BOT;
+
+// Short-wall coordinates (cooling core on +X right short wall; cooling space on -X left side)
+const CORE_W = IS_SHORT
+  ? Math.min(IN_W - 0.08, Math.max(1.2, CFG.pad_width_mm * MM))
+  : Math.min(IN_L * 0.72, Math.max(1.4, CFG.pad_width_mm * MM));
+const STACK_D = IS_SHORT
+  ? Math.min(IN_L * 0.34, Math.max(0.50, N_PLATES * PLATE_T + (N_WET + N_DRY) * GAP_S))
+  : Math.min(IN_W * 0.34, Math.max(0.50, N_PLATES * PLATE_T + (N_WET + N_DRY) * GAP_S));
+
+// Long-wall anchors
 const CORE_Z_BACK = -BOX_W / 2 + WALL_TOT + 0.04;
 const CORE_Z_FRONT = CORE_Z_BACK + STACK_D;
 const CORE_CENTER_X = -IN_L * 0.08;
+
+// Short-wall anchors (right side +X, Partition on -X side of cooling core)
+const CORE_X_RIGHT = BOX_L / 2 - WALL_TOT - 0.04;
+const CORE_X_LEFT = CORE_X_RIGHT - STACK_D;
+const PART_X = CORE_X_LEFT - 0.05;
+const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, produceGroup, scrubberGroup;
@@ -538,7 +556,9 @@ function buildCrate() {
   lidGroup.add(lidInsulMesh);
   tag(lidInsulMesh, {
     title: 'Lid insulation (' + CFG.lid_insul_mm.toFixed(0) + ' mm)',
-    desc: CFG.box_mode === 'prototype' ? '3 mm HDPE lid with 5 mm XPE aluminum-foil layer on underside.' : 'Insulated wholesale bin lid.',
+    desc: CFG.box_mode === 'prototype'
+      ? '3 mm HDPE lid with ' + CFG.lid_insul_mm.toFixed(0) + ' mm XPE aluminum-foil insulation on underside.'
+      : 'Insulated wholesale bin lid (' + CFG.lid_insul_mm.toFixed(0) + ' mm).',
     live: 'Lid U = ' + CFG.u_lid.toFixed(2) + ' W/m²K'
   });
 
@@ -549,16 +569,16 @@ function buildCrate() {
   const sCells = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.43, 0.02, BOX_W * 0.50), new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.45, roughness: 0.18 }));
   sCells.position.set(-BOX_L * 0.18, lidT / 2 + 0.06, 0.05);
   solarGroup.add(sFrame, sCells);
-  tag(solarGroup, { title: CFG.box_mode === 'commercial' ? 'Solar + battery array' : '12 W solar panel', desc: 'Powers intake fan(s), KMnO4 scrubber fan and offline ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
+  tag(solarGroup, { title: CFG.box_mode === 'commercial' ? 'Solar + battery array' : '12 W solar panel', desc: 'Powers top axial intake fan(s) and external ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
 
-  // ESP32 + OLED + Status LEDs
+  // External ESP32 + voltage regulator + OLED mounted OUTSIDE on top of lid
   const espGroup = new THREE.Group(); lidGroup.add(espGroup);
   const elec = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.24, 0.15, BOX_W * 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
   elec.position.set(BOX_L * 0.28, lidT / 2 + 0.08, BOX_W * 0.18);
   const oled = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.11, 0.025, BOX_W * 0.11), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
   oled.position.set(BOX_L * 0.26, lidT / 2 + 0.16, BOX_W * 0.19);
   espGroup.add(elec, oled);
-  tag(espGroup, { title: 'ESP32 + SSD1306 OLED', desc: 'Runs offline Ridge shelf-life inference every 15 minutes.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
+  tag(espGroup, { title: 'External ESP32 + regulator & OLED (outside lid)', desc: 'Mounted outside on top of the insulated lid so electronics heat stays out of the produce chamber. Runs offline Ridge shelf-life inference every 15 min.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
 
   const ledGroup = new THREE.Group(); lidGroup.add(ledGroup);
   [{ dz: -0.14, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.14, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
@@ -567,172 +587,256 @@ function buildCrate() {
   });
   tag(ledGroup, { title: 'Status LEDs (GPIO 25 / 26 / 27)', desc: 'Green = Grade A, yellow = B/C, red = C/D.', live: 'Showing Grade ' + CFG.grade });
 
-  // ---------------- 4. M-CYCLE CORE AT BACK LONG WALL + TOP FAN + MANIFOLD + SIDE EXHAUST ----------------
+  // ---------------- 4. M-CYCLE CORE + PARTITION + WATER RESERVOIR + TOP FAN ----------------
   mcycleGroup = new THREE.Group(); crateGroup.add(mcycleGroup);
-
-  // Front vertical divider baffle separating M-Cycle back bay from produce chamber (stops above bottom plenum so cold air flows underneath!)
   const bafH = IN_H - PLENUM_BOT - 0.04;
-  const baffle = new THREE.Mesh(new THREE.BoxGeometry(IN_L - 0.04, bafH, 0.05), baffleMat);
-  baffle.position.set(0, UNDERPLATE_Y + bafH / 2, CORE_Z_FRONT + 0.06);
-  mcycleGroup.add(baffle);
-  tag(baffle, { title: 'Airflow barrier / divider wall', desc: 'Seals the M-Cycle bay so 100% of fan air passes downward through the plates into the bottom plenum.', live: 'Bottom plenum opening: ' + CFG.underplate_height_mm.toFixed(0) + ' mm' });
-
-  // M-Cycle alternating stack: | W | D | W | D | W | D | W | (N_PLATES aluminum plates, 0.4 mm wet pads on BOTH sides of every wet channel)
   const coreYBot = UNDERPLATE_Y + 0.03;
   const coreYMid = coreYBot + CORE_H / 2;
   const coreYTop = coreYBot + CORE_H;
-  const zStep = STACK_D / Math.max(1, N_PLATES - 1);
+  const stepS = STACK_D / Math.max(1, N_PLATES - 1);
+  const padT = Math.max(0.007, CFG.pad_dry_thick_mm * MM * 1.4);
   const coreInfo = {
-    title: N_PLATES + '-plate M-Cycle core (' + N_WET + 'W / ' + N_DRY + 'D)',
+    title: N_PLATES + '-plate M-Cycle core (' + N_WET + 'W / ' + N_DRY + 'D · ' + (IS_SHORT ? 'Short Wall' : 'Long Wall') + ')',
     desc: '| W | D | W | D | ... pattern with ' + CFG.plate_thick_mm + ' mm Al plates, ' + CFG.channel_gap_mm + ' mm gap, and ' + CFG.pad_dry_thick_mm + ' mm wicking pads lining both sides of each wet channel (' + CFG.pad_width_mm.toFixed(0) + ' × ' + CFG.pad_length_mm.toFixed(0) + ' mm).',
     live: 'Supply: ' + CFG.supply_temp.toFixed(1) + ' °C · ε_wb: ' + CFG.eps_wb_pct.toFixed(1) + '% · Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr'
   };
-  platesArray = [];
-  for (let i = 0; i < N_PLATES; i++) {
-    const pg = new THREE.Group();
-    const pz = CORE_Z_BACK + i * zStep;
-    pg.position.set(CORE_CENTER_X, coreYMid, pz);
-    pg.userData = { baseZ: pz, index: i };
-    // 1 mm aluminum plate
-    pg.add(new THREE.Mesh(new THREE.BoxGeometry(CORE_W, CORE_H, PLATE_T), alMat));
-    // Channel index k between plate k and plate k+1: even k = Wet (W), odd k = Dry (D)
-    // So plate i faces a Wet channel on +Z if i is even (and i < N_PLATES-1), and on -Z if i is odd (and i > 0)
-    const padT = Math.max(0.008, CFG.pad_dry_thick_mm * MM * 1.4);
-    if (i < N_PLATES - 1 && i % 2 === 0) {
-      const padPos = new THREE.Mesh(new THREE.BoxGeometry(CORE_W - 0.04, CORE_H - 0.04, padT), padMat);
-      padPos.position.set(0, 0, PLATE_T / 2 + padT / 2); pg.add(padPos);
-    }
-    if (i > 0 && i % 2 === 1) {
-      const padNeg = new THREE.Mesh(new THREE.BoxGeometry(CORE_W - 0.04, CORE_H - 0.04, padT), padMat);
-      padNeg.position.set(0, 0, -(PLATE_T / 2 + padT / 2)); pg.add(padNeg);
-    }
-    // Upper side exhaust vent markers on left & right ends of wet channels (matching AutoCAD red exhaust arrows!)
-    if (i < N_PLATES - 1 && i % 2 === 0) {
-      const slotMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
-      const slotL = new THREE.Mesh(new THREE.BoxGeometry(0.03, CORE_H * 0.22, zStep * 0.6), slotMat);
-      slotL.position.set(-CORE_W / 2 - 0.01, CORE_H * 0.34, zStep / 2); pg.add(slotL);
-      const slotR = slotL.clone(); slotR.position.x = CORE_W / 2 + 0.01; pg.add(slotR);
-    }
-    mcycleGroup.add(pg); platesArray.push(pg); tag(pg, coreInfo);
-  }
-
-  // Support plastic board + 20 mm lower manifold forcing 100% air into the plates
-  const manY = coreYTop + MANIFOLD_H / 2;
-  const manifold = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.06, MANIFOLD_H, STACK_D + 0.06), hoodMat);
-  manifold.position.set(CORE_CENTER_X, manY, CORE_Z_BACK + STACK_D / 2);
-  mcycleGroup.add(manifold);
-  const supportBoard = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.10, 0.04, STACK_D + 0.10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
-  supportBoard.position.set(CORE_CENTER_X, coreYTop + MANIFOLD_H, CORE_Z_BACK + STACK_D / 2);
-  mcycleGroup.add(supportBoard);
-  tag(manifold, { title: 'Top manifold & support board (20 mm)', desc: 'Plastic support board with circular fan cut-out seals 100% of fan discharge down into the M-Cycle dry channels.', live: 'System ΔP: ' + CFG.dp_pa.toFixed(1) + ' Pa' });
-
-  // Horizontal Top Axial Fan(s) facing the box lid (blowing downward!)
-  const fanSize = Math.min(CORE_W * 0.78 / Math.max(1, CFG.n_fans), Math.max(0.42, CFG.fan_width_mm * MM));
-  const fanY = coreYTop + MANIFOLD_H + FAN_H / 2 + 0.02;
   const fanInfo = {
     title: CFG.n_fans + ' × ' + CFG.fan_model,
-    desc: 'Mounted horizontally on top of the M-Cycle plates (facing lid), pulling warm outside air from the 20 mm upper plenum and driving it downward.',
+    desc: 'Mounted horizontally on top of the M-Cycle plates (facing lid), pulling warm outside air from the 20 mm upper plenum and driving 100% downward through the dry channels.',
     live: 'Delivered flow: ' + CFG.vtot_ls.toFixed(1) + ' L/s · Power: ' + CFG.fan_watts.toFixed(1) + ' W'
   };
-  for (let f = 0; f < CFG.n_fans; f++) {
-    const frac = CFG.n_fans === 1 ? 0.5 : (f + 0.5) / CFG.n_fans;
-    const fx = (CORE_CENTER_X - CORE_W / 2) + frac * CORE_W;
-    const fg = new THREE.Group();
-    fg.position.set(fx, fanY, CORE_Z_BACK + STACK_D / 2);
-    fg.add(new THREE.Mesh(new THREE.BoxGeometry(fanSize, FAN_H, Math.min(fanSize, STACK_D + 0.14)), fanMat));
-    const hub = new THREE.Mesh(
-      new THREE.CylinderGeometry(fanSize * 0.36, fanSize * 0.36, FAN_H + 0.02, 18),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.25 })
-    );
-    fg.add(hub);
-    mcycleGroup.add(fg); tag(fg, fanInfo);
-  }
+  platesArray = [];
 
-  // 20 mm Upper Plenum Hood curving outside air from upper back-wall cut-out into top of fan(s)
-  const upPlenY = fanY + FAN_H / 2 + UPPER_PLENUM_H / 2;
-  const upperHood = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.06, UPPER_PLENUM_H, STACK_D + WALL_TOT + 0.08), hoodMat);
-  upperHood.position.set(CORE_CENTER_X, upPlenY, -BOX_W / 2 + (STACK_D + WALL_TOT) / 2);
-  mcycleGroup.add(upperHood);
-  tag(upperHood, { title: 'Upper intake plenum (20 mm)', desc: 'Channels outside air horizontally from the top back-wall cut-out straight down into the top axial fan(s).', live: 'Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
+  if (IS_SHORT) {
+    // ===== FKT SKETCH LAYOUT: Cooling core on RIGHT short wall (+X), Partition, Water reservoir along top of partition =====
+    const partition = new THREE.Mesh(new THREE.BoxGeometry(0.05, bafH, IN_W - 0.04), baffleMat);
+    partition.position.set(PART_X, UNDERPLATE_Y + bafH / 2, 0);
+    mcycleGroup.add(partition);
+    tag(partition, {
+      title: 'Vertical partition wall (FKT sketch layout)',
+      desc: 'Separates the right short-side M-Cycle cooling core from the left produce cooling space; stops above the bottom plenum so cooled air flows leftward underneath the porous floor.',
+      live: 'Bottom plenum opening: ' + CFG.underplate_height_mm.toFixed(0) + ' mm'
+    });
 
-  // Water Bottle + Capillary Cotton Wicking Threads (right side of M-Cycle core)
-  const bottleX = Math.min(IN_L / 2 - 0.34, CORE_CENTER_X + CORE_W / 2 + 0.34);
-  const bottleH = Math.min(CORE_H * 0.85, IN_H * 0.58);
-  const bottleR = Math.min(0.24, STACK_D * 0.55);
-  const bottleGroup = new THREE.Group();
-  bottleGroup.position.set(bottleX, coreYBot + bottleH / 2, CORE_Z_BACK + STACK_D / 2);
-  const bottleShell = new THREE.Mesh(
-    new THREE.CylinderGeometry(bottleR, bottleR, bottleH, 18),
-    new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, roughness: 0.16 })
-  );
-  bottleGroup.add(bottleShell);
-  const waterFillH = bottleH * Math.max(0.08, CFG.water_pct / 100.0);
-  const bottleWater = new THREE.Mesh(
-    new THREE.CylinderGeometry(bottleR * 0.88, bottleR * 0.88, waterFillH, 16),
-    new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 })
-  );
-  bottleWater.position.y = -bottleH / 2 + waterFillH / 2 + 0.02;
-  bottleGroup.add(bottleWater);
-  // Capillary cotton threads arching from bottle mouth into wet pads
-  const threadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
-  for (let w = 0; w < Math.min(4, N_WET); w++) {
-    const tz = (CORE_Z_BACK + (w * 2 + 0.5) * zStep) - (CORE_Z_BACK + STACK_D / 2);
-    const curve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(0, bottleH * 0.46, 0),
-      new THREE.Vector3(-0.18, bottleH * 0.62, tz * 0.5),
-      new THREE.Vector3(-(bottleX - (CORE_CENTER_X + CORE_W / 2)) - 0.05, coreYTop - (coreYBot + bottleH / 2) - 0.04, tz)
+    // Plates stacked along X from right wall inward toward partition, spanning Z (short wall width 250 mm)
+    for (let i = 0; i < N_PLATES; i++) {
+      const pg = new THREE.Group();
+      const px = CORE_X_RIGHT - i * stepS;
+      pg.position.set(px, coreYMid, CORE_CENTER_Z);
+      pg.userData = { baseX: px, baseZ: CORE_CENTER_Z, index: i };
+      pg.add(new THREE.Mesh(new THREE.BoxGeometry(PLATE_T, CORE_H, CORE_W), alMat));
+      if (i < N_PLATES - 1 && i % 2 === 0) {
+        const padNeg = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), padMat);
+        padNeg.position.set(-(PLATE_T / 2 + padT / 2), 0, 0); pg.add(padNeg);
+      }
+      if (i > 0 && i % 2 === 1) {
+        const padPos = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), padMat);
+        padPos.position.set(PLATE_T / 2 + padT / 2, 0, 0); pg.add(padPos);
+      }
+      // Upper side exhaust vent markers on front & back ends (±Z) of wet channels
+      if (i < N_PLATES - 1 && i % 2 === 0) {
+        const slotMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+        const slotF = new THREE.Mesh(new THREE.BoxGeometry(stepS * 0.6, CORE_H * 0.22, 0.03), slotMat);
+        slotF.position.set(-stepS / 2, CORE_H * 0.34, CORE_W / 2 + 0.01); pg.add(slotF);
+        const slotB = slotF.clone(); slotB.position.z = -(CORE_W / 2 + 0.01); pg.add(slotB);
+      }
+      mcycleGroup.add(pg); platesArray.push(pg); tag(pg, coreInfo);
+    }
+
+    // 20 mm sealing manifold + plastic support board on top of right-side core
+    const coreMidX = CORE_X_RIGHT - STACK_D / 2;
+    const manY = coreYTop + MANIFOLD_H / 2;
+    const manifold = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, MANIFOLD_H, CORE_W + 0.06), hoodMat);
+    manifold.position.set(coreMidX, manY, CORE_CENTER_Z); mcycleGroup.add(manifold);
+    const supportBoard = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.10, 0.04, CORE_W + 0.10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
+    supportBoard.position.set(coreMidX, coreYTop + MANIFOLD_H, CORE_CENTER_Z); mcycleGroup.add(supportBoard);
+    tag(manifold, { title: 'Top manifold & support board (20 mm)', desc: 'Plastic support board with fan cut-out forces 100% of fan discharge down into the short-side M-Cycle dry channels.', live: 'System ΔP: ' + CFG.dp_pa.toFixed(1) + ' Pa' });
+
+    // Horizontal top axial fan(s) on right short-side cooling core
+    const fanSize = Math.min(CORE_W * 0.72 / Math.max(1, CFG.n_fans), Math.max(0.42, CFG.fan_width_mm * MM));
+    const fanY = coreYTop + MANIFOLD_H + FAN_H / 2 + 0.02;
+    for (let f = 0; f < CFG.n_fans; f++) {
+      const frac = CFG.n_fans === 1 ? 0.5 : (f + 0.5) / CFG.n_fans;
+      const fz = (CORE_CENTER_Z - CORE_W / 2) + frac * CORE_W;
+      const fg = new THREE.Group();
+      fg.position.set(coreMidX, fanY, fz);
+      fg.add(new THREE.Mesh(new THREE.BoxGeometry(Math.min(fanSize, STACK_D + 0.12), FAN_H, fanSize), fanMat));
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(fanSize * 0.34, fanSize * 0.34, FAN_H + 0.02, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.25 })
+      );
+      fg.add(hub);
+      mcycleGroup.add(fg); tag(fg, fanInfo);
+    }
+
+    // 20 mm upper plenum hood pulling outside air from upper RIGHT short-wall cut-out into top of fan
+    const upPlenY = fanY + FAN_H / 2 + UPPER_PLENUM_H / 2;
+    const upperHood = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + WALL_TOT + 0.08, UPPER_PLENUM_H, CORE_W + 0.06), hoodMat);
+    upperHood.position.set(BOX_L / 2 - (STACK_D + WALL_TOT) / 2, upPlenY, CORE_CENTER_Z);
+    mcycleGroup.add(upperHood);
+    tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws warm outside air from the top right short-wall cut-out straight down into the top axial fan.', live: 'Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
+
+    // Slim rectangular Water Reservoir trough mounted at TOP of the Partition (cooling-space side, exact FKT sketch!)
+    const resThickX = 0.36;
+    const resH = 0.44;
+    const resSpanZ = CORE_W * 0.96;
+    const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
+    const resX = PART_X - 0.04 - resThickX / 2;
+    const resGroup = new THREE.Group();
+    resGroup.position.set(resX, resY, CORE_CENTER_Z);
+    const resShell = new THREE.Mesh(
+      new THREE.BoxGeometry(resThickX, resH, resSpanZ),
+      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, roughness: 0.18 })
     );
-    bottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.014, 6, false), threadMat));
+    resGroup.add(resShell);
+    const resWaterH = (resH - 0.05) * Math.max(0.10, CFG.water_pct / 100.0);
+    const resWater = new THREE.Mesh(
+      new THREE.BoxGeometry(resThickX - 0.05, resWaterH, resSpanZ - 0.06),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 })
+    );
+    resWater.position.y = -resH / 2 + 0.025 + resWaterH / 2;
+    resGroup.add(resWater);
+    // Cotton capillary threads draping from top water reservoir across partition into wet channels
+    const threadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
+    const nThreads = Math.min(6, N_WET);
+    for (let w = 0; w < nThreads; w++) {
+      const tz = -resSpanZ * 0.40 + (w / Math.max(1, nThreads - 1)) * (resSpanZ * 0.80);
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(0, resH * 0.35, tz),
+        new THREE.Vector3(resThickX * 0.65, resH * 0.65, tz),
+        new THREE.Vector3((coreMidX - resX), (coreYTop - resY) - 0.03, tz)
+      );
+      resGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.014, 6, false), threadMat));
+    }
+    mcycleGroup.add(resGroup);
+    tag(resGroup, {
+      title: 'Top partition water reservoir (' + CFG.reservoir_l.toFixed(1) + ' L · FKT sketch)',
+      desc: 'Slim trough mounted along the top of the partition on the cooling-space side so capillary cotton threads feed all wet channels without taking width from the short wall.',
+      live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+    });
+  } else {
+    // ===== COMMERCIAL LONG-WALL LAYOUT: Cooling core along back long wall (-Z) =====
+    const baffle = new THREE.Mesh(new THREE.BoxGeometry(IN_L - 0.04, bafH, 0.05), baffleMat);
+    baffle.position.set(0, UNDERPLATE_Y + bafH / 2, CORE_Z_FRONT + 0.06);
+    mcycleGroup.add(baffle);
+    tag(baffle, { title: 'Airflow barrier / divider wall', desc: 'Seals the M-Cycle bay so 100% of fan air passes downward through the plates into the bottom plenum.', live: 'Bottom plenum opening: ' + CFG.underplate_height_mm.toFixed(0) + ' mm' });
+
+    for (let i = 0; i < N_PLATES; i++) {
+      const pg = new THREE.Group();
+      const pz = CORE_Z_BACK + i * stepS;
+      pg.position.set(CORE_CENTER_X, coreYMid, pz);
+      pg.userData = { baseX: CORE_CENTER_X, baseZ: pz, index: i };
+      pg.add(new THREE.Mesh(new THREE.BoxGeometry(CORE_W, CORE_H, PLATE_T), alMat));
+      if (i < N_PLATES - 1 && i % 2 === 0) {
+        const padPos = new THREE.Mesh(new THREE.BoxGeometry(CORE_W - 0.04, CORE_H - 0.04, padT), padMat);
+        padPos.position.set(0, 0, PLATE_T / 2 + padT / 2); pg.add(padPos);
+      }
+      if (i > 0 && i % 2 === 1) {
+        const padNeg = new THREE.Mesh(new THREE.BoxGeometry(CORE_W - 0.04, CORE_H - 0.04, padT), padMat);
+        padNeg.position.set(0, 0, -(PLATE_T / 2 + padT / 2)); pg.add(padNeg);
+      }
+      if (i < N_PLATES - 1 && i % 2 === 0) {
+        const slotMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+        const slotL = new THREE.Mesh(new THREE.BoxGeometry(0.03, CORE_H * 0.22, stepS * 0.6), slotMat);
+        slotL.position.set(-CORE_W / 2 - 0.01, CORE_H * 0.34, stepS / 2); pg.add(slotL);
+        const slotR = slotL.clone(); slotR.position.x = CORE_W / 2 + 0.01; pg.add(slotR);
+      }
+      mcycleGroup.add(pg); platesArray.push(pg); tag(pg, coreInfo);
+    }
+
+    const manY = coreYTop + MANIFOLD_H / 2;
+    const manifold = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.06, MANIFOLD_H, STACK_D + 0.06), hoodMat);
+    manifold.position.set(CORE_CENTER_X, manY, CORE_Z_BACK + STACK_D / 2); mcycleGroup.add(manifold);
+    const supportBoard = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.10, 0.04, STACK_D + 0.10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
+    supportBoard.position.set(CORE_CENTER_X, coreYTop + MANIFOLD_H, CORE_Z_BACK + STACK_D / 2); mcycleGroup.add(supportBoard);
+    tag(manifold, { title: 'Top manifold & support board (20 mm)', desc: 'Plastic support board with fan cut-outs seals 100% of fan discharge down into the M-Cycle dry channels.', live: 'System ΔP: ' + CFG.dp_pa.toFixed(1) + ' Pa' });
+
+    const fanSize = Math.min(CORE_W * 0.78 / Math.max(1, CFG.n_fans), Math.max(0.42, CFG.fan_width_mm * MM));
+    const fanY = coreYTop + MANIFOLD_H + FAN_H / 2 + 0.02;
+    for (let f = 0; f < CFG.n_fans; f++) {
+      const frac = CFG.n_fans === 1 ? 0.5 : (f + 0.5) / CFG.n_fans;
+      const fx = (CORE_CENTER_X - CORE_W / 2) + frac * CORE_W;
+      const fg = new THREE.Group();
+      fg.position.set(fx, fanY, CORE_Z_BACK + STACK_D / 2);
+      fg.add(new THREE.Mesh(new THREE.BoxGeometry(fanSize, FAN_H, Math.min(fanSize, STACK_D + 0.14)), fanMat));
+      const hub = new THREE.Mesh(
+        new THREE.CylinderGeometry(fanSize * 0.36, fanSize * 0.36, FAN_H + 0.02, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.25 })
+      );
+      fg.add(hub);
+      mcycleGroup.add(fg); tag(fg, fanInfo);
+    }
+
+    const upPlenY = fanY + FAN_H / 2 + UPPER_PLENUM_H / 2;
+    const upperHood = new THREE.Mesh(new THREE.BoxGeometry(CORE_W + 0.06, UPPER_PLENUM_H, STACK_D + WALL_TOT + 0.08), hoodMat);
+    upperHood.position.set(CORE_CENTER_X, upPlenY, -BOX_W / 2 + (STACK_D + WALL_TOT) / 2); mcycleGroup.add(upperHood);
+    tag(upperHood, { title: 'Upper intake plenum (20 mm)', desc: 'Channels outside air horizontally from the top back-wall cut-out straight down into the top axial fan(s).', live: 'Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
+
+    const bottleX = Math.min(IN_L / 2 - 0.34, CORE_CENTER_X + CORE_W / 2 + 0.34);
+    const bottleH = Math.min(CORE_H * 0.85, IN_H * 0.58);
+    const bottleR = Math.min(0.24, STACK_D * 0.55);
+    const bottleGroup = new THREE.Group();
+    bottleGroup.position.set(bottleX, coreYBot + bottleH / 2, CORE_Z_BACK + STACK_D / 2);
+    bottleGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(bottleR, bottleR, bottleH, 18), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, roughness: 0.16 })));
+    const waterFillH = bottleH * Math.max(0.08, CFG.water_pct / 100.0);
+    const bottleWater = new THREE.Mesh(new THREE.CylinderGeometry(bottleR * 0.88, bottleR * 0.88, waterFillH, 16), new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 }));
+    bottleWater.position.y = -bottleH / 2 + waterFillH / 2 + 0.02; bottleGroup.add(bottleWater);
+    mcycleGroup.add(bottleGroup);
+    tag(bottleGroup, {
+      title: CFG.reservoir_l.toFixed(1) + ' L water reservoir',
+      desc: 'Feeds the hydrophilic cellulose wicking pads across the M-Cycle stack.',
+      live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+    });
   }
-  mcycleGroup.add(bottleGroup);
-  tag(bottleGroup, {
-    title: CFG.reservoir_l.toFixed(1) + ' L water bottle + cotton wicking threads',
-    desc: 'Capillary cotton threads feed water continuously into the top edges of the 0.4 mm hydrophilic cellulose wicking pads.',
-    live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
-  });
 
   // ---------------- 5. POROUS UNDER-PLATE (FULL PERFORATED FLOOR) + PRODUCE + SENSORS ----------------
   produceGroup = new THREE.Group(); crateGroup.add(produceGroup);
-  const prodZBack = CORE_Z_FRONT + 0.10;
+  const prodXMin = -BOX_L / 2 + WALL_TOT + 0.04;
+  const prodXMax = IS_SHORT ? (PART_X - 0.06) : (BOX_L / 2 - WALL_TOT - 0.04);
+  const prodZBack = IS_SHORT ? (-BOX_W / 2 + WALL_TOT + 0.04) : (CORE_Z_FRONT + 0.10);
   const prodZFront = BOX_W / 2 - WALL_TOT - 0.04;
+  const prodLenX = Math.max(0.8, prodXMax - prodXMin);
   const prodDepth = Math.max(0.8, prodZFront - prodZBack);
+  const prodXMid = (prodXMin + prodXMax) / 2;
   const prodZMid = (prodZBack + prodZFront) / 2;
 
   const porousMat = new THREE.MeshStandardMaterial({ map: makePorousFloorTexture(), roughness: 0.55 });
-  const porousPlate = new THREE.Mesh(new THREE.BoxGeometry(IN_L - 0.06, 0.045, prodDepth), porousMat);
-  porousPlate.position.set(0, UNDERPLATE_Y, prodZMid);
+  const porousPlate = new THREE.Mesh(new THREE.BoxGeometry(prodLenX, 0.045, prodDepth), porousMat);
+  porousPlate.position.set(prodXMid, UNDERPLATE_Y, prodZMid);
   porousPlate.receiveShadow = true;
   produceGroup.add(porousPlate);
   tag(porousPlate, {
     title: 'Porous under-plate (' + CFG.underplate_height_mm.toFixed(0) + ' mm bottom plenum)',
-    desc: 'Cooled product air exits the bottom of the M-Cycle plates, travels forward underneath this perforated plate, and rises upward through the holes across the produce.',
+    desc: IS_SHORT
+      ? 'Cooled product air exits the bottom of the right short-side cooling core, flows leftward underneath this perforated plate, and rises upward through the holes across the produce.'
+      : 'Cooled product air exits the bottom of the M-Cycle plates, travels forward underneath this perforated plate, and rises upward through the holes across the produce.',
     live: 'Product air: ' + CFG.v_prod_ls.toFixed(1) + ' L/s (' + (100 - CFG.work_split_pct) + '%)'
   });
 
   // Support rails underneath porous plate
-  [-IN_L * 0.40, 0, IN_L * 0.40].forEach(rx => {
+  [-prodLenX * 0.36, 0, prodLenX * 0.36].forEach(rx => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, PLENUM_BOT - 0.03, prodDepth * 0.92), new THREE.MeshStandardMaterial({ color: 0xd9d2c3 }));
-    rail.position.set(rx, FLOOR_BASE_Y + (PLENUM_BOT - 0.03) / 2, prodZMid);
+    rail.position.set(prodXMid + rx, FLOOR_BASE_Y + (PLENUM_BOT - 0.03) / 2, prodZMid);
     produceGroup.add(rail);
   });
 
   // Sensors (AHT20 + MQ-135 on inner left wall)
-  const aht = new THREE.Group(); aht.position.set(-IN_L / 2 + 0.05, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.12);
+  const aht = new THREE.Group(); aht.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.14);
   aht.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e })));
   produceGroup.add(aht);
-  tag(aht, { title: 'AHT20 Temp & RH sensor', desc: 'I2C GPIO 21/22 inside produce chamber.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
+  tag(aht, { title: 'AHT20 Temp & RH sensor', desc: 'I2C GPIO 21/22 inside produce cooling space.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
 
-  const mq = new THREE.Group(); mq.position.set(-IN_L / 2 + 0.05, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.15);
+  const mq = new THREE.Group(); mq.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.14);
   mq.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })));
   produceGroup.add(mq);
   tag(mq, { title: 'MQ-135 volatile gas sensor', desc: 'Analog GPIO 34 headspace spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
 
-  // Produce load visual (Low Load vs High Load)
+  // Produce load visual inside the cooling space (Low Load vs High Load)
   const isHigh = CFG.produce_load_mode === 'high';
-  const prodScale = CFG.box_mode === 'commercial' ? 0.72 : 0.78;
+  const prodScale = CFG.box_mode === 'commercial' ? 0.72 : 0.72;
   const produceInfo = {
     title: (isHigh ? 'High produce load' : 'Low produce load') + ' (' + CFG.produce_kg.toFixed(0) + ' kg)',
-    desc: 'Sits on the porous under-plate so cooled air flows upward around the produce.',
+    desc: 'Sits on the porous under-plate inside the cooling space so cooled air flows upward around the produce.',
     live: 'Respiration heat: ' + CFG.q_resp.toFixed(1) + ' W'
   };
   const addProd = obj => { tag(obj, produceInfo); produceGroup.add(obj); };
@@ -740,48 +844,60 @@ function buildCrate() {
   const layers = isHigh ? 2 : 1;
   for (let ly = 0; ly < layers; ly++) {
     const yOff = UNDERPLATE_Y + 0.22 + ly * 0.34;
-    // Bananas (left zone)
     const bCount = isHigh ? 3 : 1;
     for (let bi = 0; bi < bCount; bi++) {
       const b = createBananaHand(prodScale);
-      b.position.set(-IN_L * 0.28 + (bi % 2) * 0.28, yOff, prodZBack + prodDepth * (0.28 + (bi / Math.max(1, bCount)) * 0.45));
+      b.position.set(prodXMin + prodLenX * (0.20 + (bi % 2) * 0.14), yOff, prodZBack + prodDepth * (0.28 + (bi / Math.max(1, bCount)) * 0.44));
       b.rotation.set(0.22, bi * 0.7 - 0.3, -0.1);
       addProd(b);
     }
-    // Tomatoes (center zone)
     const tCols = isHigh ? 3 : 2, tRows = isHigh ? 2 : 1;
     for (let tc = 0; tc < tCols; tc++) {
       for (let tr = 0; tr < tRows; tr++) {
-        const t = createTomato(prodScale * 0.92);
-        t.position.set(-0.22 + tc * 0.32, yOff - 0.04, prodZMid + (tr - 0.4) * 0.38);
+        const t = createTomato(prodScale * 0.90);
+        t.position.set(prodXMid + (tc - 1) * (prodLenX * 0.16), yOff - 0.04, prodZMid + (tr - 0.4) * (prodDepth * 0.26));
         addProd(t);
       }
     }
-    // Mangoes (right zone)
     const mCount = isHigh ? 3 : 1;
     for (let mi = 0; mi < mCount; mi++) {
-      const m = createMango(mangoTex, prodScale * 0.95);
-      m.position.set(IN_L * 0.24 + (mi % 2) * 0.24, yOff - 0.02, prodZBack + prodDepth * (0.30 + mi * 0.22));
+      const m = createMango(mangoTex, prodScale * 0.92);
+      m.position.set(prodXMax - prodLenX * (0.18 + (mi % 2) * 0.10), yOff - 0.02, prodZBack + prodDepth * (0.26 + mi * 0.22));
       m.rotation.set(0.15, mi * 0.9, 0.1);
       addProd(m);
     }
   }
 
-  // ---------------- 6. KMnO4 SCRUBBER HUNG ON SIDE WALL (same as original!) ----------------
+  // ---------------- 6. PASSIVE KMnO4 SCRUBBER HUNG ON SIDE WALL (NO FAN!) ----------------
   scrubberGroup = new THREE.Group();
-  scrubberGroup.position.set(IN_L / 2 - 0.32, FOOT_H + BOX_H - 0.56, prodZMid + prodDepth * 0.12);
+  if (IS_SHORT) {
+    // Hung on upper back wall of cooling space (left compartment, clear of top partition reservoir!)
+    scrubberGroup.position.set(prodXMin + prodLenX * 0.34, FOOT_H + BOX_H - 0.54, prodZBack + 0.22);
+    scrubberGroup.rotation.y = Math.PI / 2;
+  } else {
+    scrubberGroup.position.set(IN_L / 2 - 0.28, FOOT_H + BOX_H - 0.56, prodZMid + prodDepth * 0.08);
+  }
   crateGroup.add(scrubberGroup);
-  const microFan = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 0.36), fanMat);
-  microFan.position.set(0, 0, -0.34); scrubberGroup.add(microFan);
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.50, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, side: THREE.DoubleSide }));
-  cyl.rotation.x = Math.PI / 2; cyl.position.set(0, 0, 0.08); scrubberGroup.add(cyl);
+  if (CFG.scrubber_mode === 'active') {
+    const microFan = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 0.36), fanMat);
+    microFan.position.set(0, 0, -0.34); scrubberGroup.add(microFan);
+  }
+  const capMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
+  const cap1 = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.04, 18), capMat);
+  cap1.rotation.x = Math.PI / 2; cap1.position.set(0, 0, -0.22); scrubberGroup.add(cap1);
+  const cap2 = cap1.clone(); cap2.position.z = 0.26; scrubberGroup.add(cap2);
+  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.48, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.46, side: THREE.DoubleSide }));
+  cyl.rotation.x = Math.PI / 2; cyl.position.set(0, 0, 0.02); scrubberGroup.add(cyl);
   const granColor = new THREE.Color(0x5c3a21).lerp(new THREE.Color(0x9333ea), CFG.scrubber_pct / 100.0);
-  const gran = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.42, 18), new THREE.MeshStandardMaterial({ color: granColor, roughness: 0.85 }));
-  gran.rotation.x = Math.PI / 2; gran.position.set(0, 0, 0.08); scrubberGroup.add(gran);
+  const gran = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.42, 18), new THREE.MeshStandardMaterial({ color: granColor, roughness: 0.85 }));
+  gran.rotation.x = Math.PI / 2; gran.position.set(0, 0, 0.02); scrubberGroup.add(gran);
+  scrubberGroup.visible = (CFG.scrubber_mode !== 'off');
   tag(scrubberGroup, {
-    title: 'Side-wall KMnO4-biochar scrubber',
-    desc: 'Mounted along the upper right side wall (original layout); oxidises ethylene below 0.1 ppm.',
-    live: (CFG.scrubber_on ? 'Fan ON' : 'Fan OFF') + ' · Media life ' + CFG.scrubber_pct + '%'
+    title: CFG.scrubber_mode === 'passive' ? 'Passive KMnO4-biochar scrubber (no fan)' : 'Side-wall KMnO4-biochar scrubber',
+    desc: CFG.scrubber_mode === 'passive'
+      ? 'Perforated mesh cartridge hung on the upper side wall; removes ethylene passively via chamber airflow & diffusion (0 W fan heat).'
+      : 'Mounted along the upper side wall; oxidises ethylene below 0.1 ppm.',
+    live: (CFG.scrubber_mode === 'off' ? 'OFF' : ('-' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas')) + ' · Media life ' + CFG.scrubber_pct + '%'
   });
 }
 
@@ -813,11 +929,13 @@ function updateParticles(dt) {
   const pAttr = particleSystem.geometry.attributes.position, cAttr = particleSystem.geometry.attributes.color;
   const speed = Math.min(1.1, Math.max(0.22, (CFG.vtot_ls / (CFG.box_mode === 'commercial' ? 40.0 : 8.0)) * 0.46));
   const workFrac = CFG.work_split_pct / 100.0;
-  const zStep = STACK_D / Math.max(1, N_PLATES - 1);
+  const stepS = STACK_D / Math.max(1, N_PLATES - 1);
   const coreYBot = UNDERPLATE_Y + 0.03;
   const coreYTop = coreYBot + CORE_H;
   const upPlenY = coreYTop + MANIFOLD_H + FAN_H + UPPER_PLENUM_H * 0.5;
-  const prodZBack = CORE_Z_FRONT + 0.10;
+  const prodXMin = -BOX_L / 2 + WALL_TOT + 0.10;
+  const prodXMax = IS_SHORT ? (PART_X - 0.10) : (BOX_L / 2 - WALL_TOT - 0.10);
+  const prodZBack = IS_SHORT ? (-BOX_W / 2 + WALL_TOT + 0.10) : (CORE_Z_FRONT + 0.10);
   const prodZFront = BOX_W / 2 - WALL_TOT - 0.12;
 
   for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -827,12 +945,25 @@ function updateParticles(dt) {
     let x = 0, y = 0, z = 0, r = 0, g = 0, b = 0;
 
     if (p.isScrub) {
-      const sx = IN_L / 2 - 0.32;
-      const sy = FOOT_H + BOX_H - 0.56;
+      const sx = IS_SHORT ? (prodXMin + (prodXMax - prodXMin) * 0.34) : (IN_L / 2 - 0.28);
+      const sy = FOOT_H + BOX_H - 0.54;
+      const sz = IS_SHORT ? (prodZBack + 0.22) : ((prodZBack + prodZFront) / 2);
       const t = p.phase;
-      if (!CFG.scrubber_on) {
-        x = -0.8 + t * 1.6; y = UNDERPLATE_Y + 0.6 + Math.sin(t * Math.PI) * 0.6; z = (prodZBack + prodZFront) / 2;
+      if (CFG.scrubber_mode === 'off') {
+        x = prodXMin + t * (prodXMax - prodXMin); y = UNDERPLATE_Y + 0.6 + Math.sin(t * Math.PI) * 0.6; z = (prodZBack + prodZFront) / 2;
         r = 0.05; g = 0.58; b = 0.53;
+      } else if (CFG.scrubber_mode === 'passive') {
+        if (t < 0.55) {
+          const u = t / 0.55;
+          x = sx + Math.sin(i * 1.4) * 0.35; y = UNDERPLATE_Y + 0.45 + u * (sy - UNDERPLATE_Y - 0.45);
+          z = sz + (1 - u) * 0.55;
+          r = 0.55; g = 0.13; b = 0.80;
+        } else {
+          const u = (t - 0.55) / 0.45;
+          x = sx + Math.cos(i * 1.3) * 0.40; y = sy - u * 0.25;
+          z = sz + u * 0.75;
+          r = 0.01; g = 0.52; b = 0.78;
+        }
       } else if (t < 0.45) {
         const u = t / 0.45;
         x = sx - 0.15; y = sy; z = (prodZBack + prodZFront) / 2 - 0.55 + u * 1.1;
@@ -842,29 +973,68 @@ function updateParticles(dt) {
         x = sx - u * (IN_L * 0.65); y = sy - Math.sin(u * Math.PI) * 0.45; z = prodZFront - 0.35 - u * 0.55;
         r = 0.01; g = 0.52; b = 0.78;
       }
+    } else if (IS_SHORT) {
+      // Short-wall right-side M-Cycle airflow: top right wall -> down dry -> left under porous floor -> up through produce; wet up -> front/back exhaust
+      const t = p.phase;
+      const laneZ = (CORE_CENTER_Z - CORE_W * 0.45) + p.laneFrac * (CORE_W * 0.90);
+      const dryX = CORE_X_RIGHT - (p.chIdx * 2 + 1.5) * stepS;
+      const wetX = CORE_X_RIGHT - (p.wetIdx * 2 + 0.5) * stepS;
+
+      if (t < 0.14) {
+        const u = t / 0.14;
+        x = (BOX_L / 2 + 0.35) + u * (dryX - (BOX_L / 2 + 0.35)); y = upPlenY; z = laneZ;
+        r = 0.92; g = 0.35; b = 0.05;
+      } else if (t < 0.24) {
+        const u = (t - 0.14) / 0.10;
+        x = dryX; y = upPlenY - u * (upPlenY - coreYTop); z = laneZ;
+        r = 0.92; g = 0.35; b = 0.05;
+      } else if (t < 0.52) {
+        const u = (t - 0.24) / 0.28;
+        x = dryX; y = coreYTop - u * (coreYTop - (FLOOR_BASE_Y + PLENUM_BOT * 0.45)); z = laneZ;
+        r = 0.92 * (1 - u) + 0.01 * u; g = 0.35 * (1 - u) + 0.52 * u; b = 0.05 * (1 - u) + 0.78 * u;
+      } else if (p.branch === 'product') {
+        const u = (t - 0.52) / 0.48;
+        const targetX = prodXMin + ((i * 37) % 100) / 100.0 * (prodXMax - prodXMin);
+        if (u < 0.42) {
+          const v = u / 0.42;
+          x = dryX + v * (targetX - dryX); y = FLOOR_BASE_Y + PLENUM_BOT * 0.48; z = laneZ * (1 - 0.10 * v);
+        } else {
+          const v = (u - 0.42) / 0.58;
+          x = targetX; y = UNDERPLATE_Y + v * (IN_H - PLENUM_BOT - 0.25); z = laneZ * 0.90 + Math.sin(i * 1.9) * 0.18 * v;
+        }
+        r = 0.01; g = 0.52; b = 0.78;
+      } else {
+        const u = (t - 0.52) / 0.48;
+        if (u < 0.68) {
+          const v = u / 0.68;
+          x = wetX; y = coreYBot + v * (CORE_H * 0.86); z = laneZ;
+          r = 0.05 * (1 - v) + 0.88 * v; g = 0.58 * (1 - v) + 0.11 * v; b = 0.53 * (1 - v) + 0.28 * v;
+        } else {
+          const v = (u - 0.68) / 0.32;
+          const exitStartZ = CORE_CENTER_Z + p.exhSide * (CORE_W * 0.48);
+          x = wetX; y = coreYBot + CORE_H * 0.86; z = exitStartZ + p.exhSide * v * 0.85;
+          r = 0.88; g = 0.11; b = 0.28;
+        }
+      }
     } else {
       const t = p.phase;
       const laneX = (CORE_CENTER_X - CORE_W * 0.46) + p.laneFrac * (CORE_W * 0.92);
-      const dryZ = CORE_Z_BACK + (p.chIdx * 2 + 1.5) * zStep;
-      const wetZ = CORE_Z_BACK + (p.wetIdx * 2 + 0.5) * zStep;
+      const dryZ = CORE_Z_BACK + (p.chIdx * 2 + 1.5) * stepS;
+      const wetZ = CORE_Z_BACK + (p.wetIdx * 2 + 0.5) * stepS;
 
       if (t < 0.14) {
-        // 1. Warm intake entering upper back wall into 20 mm upper plenum -> fan
         const u = t / 0.14;
         x = laneX; y = upPlenY; z = (-BOX_W / 2 - 0.35) + u * (dryZ - (-BOX_W / 2 - 0.35));
         r = 0.92; g = 0.35; b = 0.05;
       } else if (t < 0.24) {
-        // 2. Downward through horizontal top fan + 20 mm manifold into top of dry channels
         const u = (t - 0.14) / 0.10;
         x = laneX; y = upPlenY - u * (upPlenY - coreYTop); z = dryZ;
         r = 0.92; g = 0.35; b = 0.05;
       } else if (t < 0.52) {
-        // 3. Top -> bottom through dry channels (orange cooling to crisp blue)
         const u = (t - 0.24) / 0.28;
         x = laneX; y = coreYTop - u * (coreYTop - (FLOOR_BASE_Y + PLENUM_BOT * 0.45)); z = dryZ;
         r = 0.92 * (1 - u) + 0.01 * u; g = 0.35 * (1 - u) + 0.52 * u; b = 0.05 * (1 - u) + 0.78 * u;
       } else if (p.branch === 'product') {
-        // 4A. Blue cooled product air: forward under porous under-plate -> UP through holes into produce
         const u = (t - 0.52) / 0.48;
         const targetZ = prodZBack + ((i * 37) % 100) / 100.0 * (prodZFront - prodZBack);
         if (u < 0.42) {
@@ -878,7 +1048,6 @@ function updateParticles(dt) {
         }
         r = 0.01; g = 0.52; b = 0.78;
       } else {
-        // 4B. Working air: splits at bottom -> flows UP wet channels -> exits horizontally out LEFT & RIGHT upper sides (red arrows!)
         const u = (t - 0.52) / 0.48;
         if (u < 0.68) {
           const v = u / 0.68;
@@ -910,7 +1079,10 @@ function setCameraPreset(preset, instant) {
   const m = getPortraitZoomMultiplier();
   const cy = FOOT_H + BOX_H * 0.48;
   const endPos = new THREE.Vector3(7.1 * m, cy + 3.4 * m, 7.2 * m), endLook = new THREE.Vector3(0, cy, 0);
-  if (preset === 'mcycle') { endPos.set(4.6 * m, cy + 1.2 * m, -3.4 * m); endLook.set(CORE_CENTER_X, cy + 0.2, CORE_Z_BACK + STACK_D / 2); }
+  if (preset === 'mcycle') {
+    if (IS_SHORT) { endPos.set(6.2 * m, cy + 1.4 * m, 3.8 * m); endLook.set(PART_X + STACK_D * 0.4, cy + 0.25, 0); }
+    else { endPos.set(4.6 * m, cy + 1.2 * m, -3.4 * m); endLook.set(CORE_CENTER_X, cy + 0.2, CORE_Z_BACK + STACK_D / 2); }
+  }
   else if (preset === 'bottom') { endPos.set(5.4 * m, FLOOR_BASE_Y + 0.9 * m, 4.4 * m); endLook.set(0, UNDERPLATE_Y, 0.2); }
   else if (preset === 'top') { endPos.set(0.01, FOOT_H + BOX_H + 6.4 * m, 0.35); endLook.set(0, cy, 0); }
   if (instant) { camera.position.copy(endPos); controls.target.copy(endLook); controls.update(); }
@@ -933,9 +1105,18 @@ function animate(ts) {
   const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
   currentExplode += (targetExplode - currentExplode) * 0.09;
   if (lidGroup) lidGroup.position.y = FOOT_H + BOX_H + 0.06 + currentExplode * 1.45;
-  if (scrubberGroup) { scrubberGroup.position.x = IN_L / 2 - 0.32 + currentExplode * 0.95; }
-  if (produceGroup) produceGroup.position.z = currentExplode * 0.65;
-  platesArray.forEach((pg, idx) => { pg.position.z = pg.userData.baseZ - currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.09); });
+  if (scrubberGroup) {
+    if (IS_SHORT) { scrubberGroup.position.z = (-BOX_W / 2 + WALL_TOT + 0.26) - currentExplode * 0.85; }
+    else { scrubberGroup.position.x = IN_L / 2 - 0.28 + currentExplode * 0.95; }
+  }
+  if (produceGroup) {
+    if (IS_SHORT) { produceGroup.position.x = -currentExplode * 0.55; }
+    else { produceGroup.position.z = currentExplode * 0.65; }
+  }
+  platesArray.forEach((pg, idx) => {
+    if (IS_SHORT) { pg.position.x = pg.userData.baseX + currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.06); }
+    else { pg.position.z = pg.userData.baseZ - currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.09); }
+  });
   if (shellGroup) shellGroup.visible = showShell;
   if (insulationGroup) insulationGroup.visible = showInsulation;
   if (lidInsulMesh) lidInsulMesh.visible = showInsulation && showShell;
@@ -984,10 +1165,12 @@ def render_vault_3d(
     v_prod_ls: float | None = None,
     work_split_pct: int = 40,
     scrubber_on: bool = True,
+    scrubber_mode: str = "passive",
+    scrubber_gas_reduction_pct: float = 42.0,
     camera_preset: str = "iso",
     exploded_default: bool = False,
     height: int = 525,
-    # Parametric box & physics metadata (defaults = Current Prototype 470x330x300 mm)
+    # Parametric box & physics metadata (defaults = Upgraded Prototype 470x330x300 mm)
     box_mode: str = "prototype",
     box_label: str = "PROTOTYPE 470×330×300",
     outer_l_mm: float = 470.0,
@@ -1000,15 +1183,16 @@ def render_vault_3d(
     wall_insul_mm: float = 33.0,
     wall_insul_k: float = 0.0462,
     lid_hdpe_mm: float = 3.0,
-    lid_insul_mm: float = 5.0,
+    lid_insul_mm: float = 20.0,
     shell_hdpe_mm: float = 2.5,
     insul_title: str = "33 mm Composite Insulation (4 walls + bottom)",
-    insul_desc: str = "5 mm XPE aluminum-foil foam + 25 mm coconut coir + 3 mm plastic coroplast board on all sides & bottom; 3 mm HDPE + 5 mm XPE foil on lid.",
-    n_wet_channels: int = 4,
-    n_dry_channels: int = 3,
-    pad_width_mm: float = 220.0,
+    insul_desc: str = "5 mm XPE aluminum-foil foam + 25 mm coconut coir + 3 mm plastic coroplast board on all sides & bottom; 3 mm HDPE + 20 mm XPE foil on lid.",
+    core_orientation: str = "short_wall",
+    n_wet_channels: int = 10,
+    n_dry_channels: int = 9,
+    pad_width_mm: float = 250.0,
     pad_length_mm: float = 225.0,
-    channel_gap_mm: float = 6.0,
+    channel_gap_mm: float = 3.0,
     plate_thick_mm: float = 1.0,
     pad_dry_thick_mm: float = 0.4,
     underplate_height_mm: float = 25.0,
@@ -1048,6 +1232,8 @@ def render_vault_3d(
         "v_prod_ls": round(vp, 2),
         "work_split_pct": int(work_split_pct),
         "scrubber_on": bool(scrubber_on),
+        "scrubber_mode": str(scrubber_mode if scrubber_on else "off"),
+        "scrubber_gas_reduction_pct": round(float(scrubber_gas_reduction_pct), 1),
         "camera_preset": camera_preset if camera_preset in ("iso", "mcycle", "bottom", "top") else "iso",
         "exploded_default": bool(exploded_default),
         "box_mode": box_mode,
@@ -1066,6 +1252,7 @@ def render_vault_3d(
         "shell_hdpe_mm": float(shell_hdpe_mm),
         "insul_title": insul_title,
         "insul_desc": insul_desc,
+        "core_orientation": core_orientation if core_orientation in ("short_wall", "long_wall") else "short_wall",
         "n_wet_channels": int(n_wet_channels),
         "n_dry_channels": int(n_dry_channels),
         "pad_width_mm": float(pad_width_mm),
