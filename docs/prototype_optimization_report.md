@@ -2,7 +2,7 @@
 
 **Team:** NOT A FRIDGE (`GSC26-055`)  
 **Model:** 1-D Finite-Difference Counterflow M-Cycle Heat & Mass Transfer + Multi-Layer Insulation Solver ([`physics/mcycle_solver.py`](../physics/mcycle_solver.py))  
-**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels, (2) the optimal PWM fan speed incorporating electrical watt/voltage usage, and (3) the optimal aluminum plate gap (`2.5–6.0 mm`), followed by a coupled trade-off comparison between **`3.0 mm @ 65%`** and **`2.5 mm @ 100%`** for the short-side field prototype under typical sunny Malaysian afternoon conditions (`33.0 °C`, `58% RH`).
+**Objective:** Determine (1) the optimal number of M-Cycle wet/dry (`W/D`) channels, (2) the optimal PWM fan speed incorporating electrical watt/voltage usage, (3) the optimal aluminum plate gap (`2.5–6.0 mm`) with a coupled **`3.0 mm @ 65%` vs. `2.5 mm @ 100%`** trade-off comparison, and (4) the optimal working air split ratio `r (%)` (`20–75%`) for the short-side field prototype under typical sunny Malaysian afternoon conditions (`33.0 °C`, `58% RH`).
 
 ---
 
@@ -167,12 +167,47 @@ Narrowing the gap to `2.5 mm` **can** produce slightly lower chamber temperature
 
 ---
 
-## 6. Final Locked Prototype Design Summary
+## 6. Study 4 — Optimal Working Air Split Ratio `r (%)` (`20%` to `75%`)
+
+**Controlled Variables:** M-Cycle core locked at **`10W / 9D`** (`20 × 1.0 mm` Al plates), **`3.0 mm`** plate gap, and **`65%` PWM** fan speed (`3.25 V` eff., `0.39 W`).  
+**Manipulated Variable:** Working (exhaust) air split ratio $r = \dot{V}_{\text{working}} / \dot{V}_{\text{total}}$ from **`20%`** to **`75%`** in `5%` increments (corresponding to Product : Working splits from `80:20` down to `25:75` / `1:3`).
+
+### 6.1 Simulation Results Table (Working Air Split Sweep @ `10W / 9D`, `3.0 mm`, `65%` Fan)
+
+| Working Split `r` (%) | Product : Working Ratio | Total Flow `V_tot` (L/s) | Product Flow `V_prod` (L/s) | Working Flow `V_work` (L/s) | Pressure Drop `ΔP` (Pa) | M-Cycle Supply `T_supply` (°C) | Wet-Bulb Eff. `ε_wb` (%) | **Chamber Temp `T_chamber` (°C)** | Chamber RH (%) | Evap Rate (mL/h) | `1.5 L` Tank Runtime (h) |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 20% | 80 : 20 (`4:1`) | 4.60 | 3.68 | 0.92 | 5.8 | 25.11 | 112.5 | 26.53 | 84.2 | 31.7 | 47.3 |
+| 25% | 75 : 25 (`3:1`) | 4.46 | 3.34 | 1.11 | 6.0 | 24.77 | 117.3 | 26.35 | 85.1 | 34.0 | 44.1 |
+| **30% (`×`)** | **70 : 30 (`~2.3:1`)** | **4.32** | **3.03** | **1.30** | **6.2** | **24.52** | **120.8** | **26.28** | **85.5** | **35.3** | **42.5** |
+| 35% | 65 : 35 (`~1.9:1`) | 4.19 | 2.72 | 1.47 | 6.4 | 24.35 | 123.3 | 26.29 | 85.4 | 36.1 | 41.5 |
+| 40% | 60 : 40 (`1.5:1`) | 4.07 | 2.44 | 1.63 | 6.5 | 24.21 | 125.3 | 26.36 | 85.1 | 36.2 | 41.4 |
+| 45% | 55 : 45 (`~1.2:1`) | 3.94 | 2.17 | 1.78 | 6.7 | 24.10 | 126.9 | 26.48 | 84.5 | 36.1 | 41.6 |
+| 50% | 50 : 50 (`1:1`) | 3.83 | 1.91 | 1.91 | 6.9 | 24.01 | 128.1 | 26.65 | 83.6 | 35.7 | 42.0 |
+| 55% | 45 : 55 | 3.72 | 1.67 | 2.04 | 7.0 | 23.95 | 129.1 | 26.89 | 82.4 | 35.2 | 42.6 |
+| 60% | 40 : 60 | 3.61 | 1.44 | 2.17 | 7.1 | 23.89 | 129.8 | 27.19 | 81.0 | 34.6 | 43.3 |
+| 65% | 35 : 65 | 3.51 | 1.23 | 2.28 | 7.3 | 23.85 | 130.5 | 27.56 | 79.3 | 34.0 | 44.2 |
+| 70% | 30 : 70 (`~1:2.3`) | 3.41 | 1.02 | 2.39 | 7.4 | 23.81 | 131.0 | 28.03 | 77.1 | 33.3 | 45.1 |
+| 75% | 25 : 75 (`1:3`) | 3.31 | 0.83 | 2.48 | 7.5 | 23.78 | 131.4 | 28.62 | 74.5 | 32.6 | 46.0 |
+
+### 6.2 Optimization Graph — Temperature vs. Working Air Split Ratio `r (%)`
+
+![Study 4: Temperature vs. Working Air Split Ratio](figures/working_split_optimization.png)
+
+### 6.3 Engineering Selection (`× Global Optimum = r = 30%`; Sweet Spot `30%–35%`)
+
+- **Too Low Working Split (`r = 20%`):** Only `0.92 L/s` enters the wet evaporation channels, which saturates quickly and weakens evaporative pre-cooling (`T_supply` warms to `25.11 °C`, `ε_wb = 112.5%`), raising `T_chamber` to **`26.53 °C`**.
+- **Global Optimum (`r = 30%` — Marked `×`; Flat Band `30–35%`):** Diverts `30%` (`1.30 L/s`) to the wet channels for strong sub-wet-bulb cooling (`T_supply = 24.52 °C`, `ε_wb = 120.8%`) while delivering **`70%` (`3.03 L/s`)** of chilled product air through the porous floor. This hits the lowest chamber temperature **`T_chamber = 26.28 °C`** (within `0.004 °C` of the `1%`-step continuous minimum `26.27 °C` at `r = 31–32%`), peak chamber humidity **`85.5% RH`**, and **`42.5 h`** tank runtime.
+- **Too High Working Split (`r = 50%–75%`, i.e., `1:1` to `1:3`):** Although supply temperature approaches dew-point (`24.01 → 23.78 °C`), dumping `50–75%` of the fan's airflow out the exhaust ports starves the produce chamber (`V_prod` drops from `3.03 L/s` down to `0.83 L/s` at `1:3`). Because $\Delta T_{\text{chamber}} \approx Q_{\text{load}} / (\dot{m}_{\text{prod}} c_p)$, chamber temperature climbs sharply from `26.65 °C` (`1:1`) to **`28.62 °C`** (`1:3`) and RH drops to `74.5%`. This matches established M-Cycle literature (`r ≈ 0.30–0.35`).
+
+---
+
+## 7. Final Locked Prototype Design Summary
 
 | Optimized Design Variable | Final Selected Value (`×`) | Key Performance Result (`33 °C, 58% RH, 7.5 kg Full Load`) |
 | :--- | :---: | :--- |
 | **M-Cycle Channels (`W/D`)** | **`10W / 9D`** (`20 × 1.0 mm` Al plates, `20` cellulose sheets) | `77.0 mm` stack depth (matches `80 mm` fan), `319 mm` cooling space |
 | **Nominal Plate Gap** | **`3.0 mm`** (`2.2 mm` open wet channel gap) | Sharp thermal minimum at `65%` fan; safe against cellulose swelling |
 | **Fan Speed / Voltage (`1 × 8025 5V`)** | **`65%` PWM (`3.25 V` eff., `0.39 W`)** | **`-61%` fan energy vs. `5.0 V`**, `COP = 16.1` |
-| **Steady-State Chamber Conditions** | **`26.32 °C`** / **`85.2% RH`** (`T_supply = 24.26 °C`) | `-6.68 °C` below ambient, `ε_wb = 124.6%` |
-| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`41.4 h` water** | Synchronized ~42-hour off-grid field cycle |
+| **Working Air Split Ratio (`r`)** | **`30%` working / `70%` product** *(sweet spot `30–35%`)* | Global thermal minimum; avoids starving produce chamber (`3.03 L/s` product) |
+| **Steady-State Chamber Conditions** | **`26.28 °C`** / **`85.5% RH`** (`T_supply = 24.52 °C`) | `-6.72 °C` below ambient, `ε_wb = 120.8%` |
+| **Field Endurance (`10,000 mAh` + `1.5 L`)** | **`42.6 h` system battery** (`81.1 h` fan-only) / **`42.5 h` water** | Synchronized ~42.5-hour off-grid field cycle |
