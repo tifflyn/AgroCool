@@ -26,6 +26,7 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import StandardScaler
 
+import ml.train_controller as _controller_mod
 import physics.mcycle_solver as _mcycle_mod
 import ui.interactions as _interactions_mod
 import ui.vault_3d as _vault_3d_mod
@@ -46,6 +47,7 @@ def _sync_local_module(mod, *, force_reload: bool = False):
     return mod
 
 
+_controller_mod = _sync_local_module(_controller_mod)
 _mcycle_mod = _sync_local_module(
     _mcycle_mod,
     force_reload="core_orientation" not in getattr(_mcycle_mod.BoxSimulationConfig, "__dataclass_fields__", {}),
@@ -53,8 +55,10 @@ _mcycle_mod = _sync_local_module(
 _interactions_mod = _sync_local_module(_interactions_mod)
 _vault_3d_mod = _sync_local_module(
     _vault_3d_mod,
-    force_reload="produce_load_mode" not in inspect.signature(_vault_3d_mod.render_vault_3d).parameters,
+    force_reload="ml_auto_drip" not in inspect.signature(_vault_3d_mod.render_vault_3d).parameters,
 )
+
+from ml.train_controller import predict_ml_control
 
 from physics.mcycle_solver import (
     FAN_PRESETS,
@@ -129,6 +133,9 @@ DEFAULT_STATE = {
     "proto_scrubber": True,
     "proto_override_flow": False,
     "proto_manual_vtot": 4.5,
+    "proto_ml_auto": True,
+    "proto_ml_eco_fan": True,
+    "proto_manual_drip_ml_hr": 44.0,
     # Commercial 480 L bin simulation defaults (1,200x800x680 mm)
     "comm_load": "Full load (140 kg)",
     "comm_n_fans": 3,
@@ -154,6 +161,7 @@ for _k in (
     "proto_load", "proto_work_split", "proto_fan_speed", "proto_n_wet", "proto_n_dry", "proto_plate_t", "proto_gap_mm",
     "proto_pad_w", "proto_pad_l", "proto_pad_t", "proto_lid_insul_mm", "proto_underplate_h", "proto_scrubber",
     "proto_override_flow", "proto_manual_vtot",
+    "proto_ml_auto", "proto_ml_eco_fan", "proto_manual_drip_ml_hr",
     "comm_load", "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
     "comm_lid_insul_mm", "comm_work_split", "comm_n_wet", "comm_pad_w", "comm_pad_l", "comm_gap_mm",
     "comm_underplate_h", "comm_scrubber",
@@ -639,6 +647,31 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
     amb_rh = float(st.session_state.ambient_rh)
 
     with st.container(border=True):
+        # ML Digital Twin Auto-Control Bar (5V peristaltic pump dosing + optional 55–65% eco-fan trim)
+        ml_c1, ml_c2, ml_c3 = st.columns([1.45, 1.25, 1.15], vertical_alignment="bottom")
+        ml_auto = ml_c1.toggle(
+            "ML Digital Twin Auto-Drip (5V peristaltic pump)",
+            key="proto_ml_auto",
+            help="Live-adjusts 5V peristaltic pump dosing (1.20× evap across 20 boiled cotton threads) as you drag ambient temperature and humidity — preventing night-time leaking and afternoon dry-out.",
+        )
+        ml_eco_fan = ml_c2.toggle(
+            "ML Eco-Fan Trim (55–65% PWM)",
+            key="proto_ml_eco_fan",
+            disabled=not ml_auto,
+            help="Optional: trims fan down to 55% during cool nights or light load (-31% fan power, only +0.03 °C) while holding 65% peak cooling in hot afternoons.",
+        )
+        if ml_auto:
+            ml_c3.caption("🤖 **Digital Twin active** · Drag Temp/RH above to watch pump & fan auto-adjust")
+        else:
+            ml_c3.slider(
+                "Manual pump drip rate (mL/h)",
+                5.0,
+                100.0,
+                step=1.0,
+                key="proto_manual_drip_ml_hr",
+                help="Fixed manual peristaltic dosing rate to compare against ML Auto-Drip.",
+            )
+
         c1, c2, c3 = st.columns([1.35, 1.25, 1.1], gap="medium")
         proto_load_opts = ["Low load (2.5 kg)", "High load (5.0 kg)", "Full load (7.5 kg)"]
         if st.session_state.get("proto_load") not in proto_load_opts:
@@ -659,8 +692,32 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
         r_pct = c2.slider("Working air split r (%)", 20, 75, step=1, key="proto_work_split")
         c2.caption(_ratio_caption(int(r_pct)))
 
-        fan_spd = c3.slider("8025 5V top fan speed (%)", 20, 100, step=5, key="proto_fan_speed")
-        c3.caption("1 × 80×80×25 mm 5V axial fan · top-to-bottom flow")
+        # Compute ML Digital Twin predictions (live from ambient T, RH & produce load)
+        n_threads_est = max(2, int(st.session_state.get("proto_n_wet", 10)) * 2)
+        eco_fan_active = bool(ml_auto and ml_eco_fan)
+        manual_fan_val = c3.slider(
+            "8025 5V top fan speed (%)",
+            20,
+            100,
+            step=5,
+            key="proto_fan_speed",
+            disabled=eco_fan_active,
+        )
+        ml_ctrl = predict_ml_control(
+            amb_t,
+            amb_rh,
+            prod_kg,
+            eco_fan_trim=eco_fan_active,
+            manual_fan_pct=float(manual_fan_val),
+            n_threads=n_threads_est,
+        )
+        fan_spd = float(ml_ctrl["fan_speed_pct"]) if eco_fan_active else float(manual_fan_val)
+        if eco_fan_active:
+            c3.caption(
+                f"🤖 ML Eco-Fan: **{fan_spd:.0f}%** (`{ml_ctrl['v_eff']:.2f} V` · `-{ml_ctrl['fan_saved_vs_100_pct']:.0f}%` watts vs 5V)"
+            )
+        else:
+            c3.caption(f"1 × 8025 5V axial fan · `{5.0 * fan_spd / 100.0:.2f} V` eff. · top-to-bottom flow")
 
         with st.expander("⚙️ Prototype M-Cycle core (short wall 263 mm), plate thickness & lid insulation"):
             g1, g2, g3, g4, g5 = st.columns(5)
@@ -714,6 +771,67 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
     sim = run_cached_solver(cfg.__dict__)
     sweep_rows = run_cached_split_sweep(cfg.__dict__)
     fan_spec = FAN_PRESETS[cfg.fan_model]
+
+    # Live peristaltic pump dosing telemetry (ML Auto-Drip vs Manual fixed rate)
+    n_threads_live = max(2, int(n_wet) * 2)
+    if ml_auto:
+        # Scale ML prediction proportionally if user customized core channels/gap away from 10W/10D baseline
+        base_ml_drip = float(ml_ctrl["drip_rate_ml_hr"])
+        phys_target_drip = 1.20 * sim.evap_ml_hr
+        is_default_geom = (int(n_wet) == 10 and int(n_dry) == 10 and abs(float(gap_mm) - 3.0) < 0.05 and int(r_pct) == 30)
+        eff_drip = base_ml_drip if is_default_geom else max(3.0, round(phys_target_drip, 1))
+    else:
+        eff_drip = float(st.session_state.proto_manual_drip_ml_hr)
+
+    eff_dpm = round((eff_drip / 60.0) / 0.05, 1)
+    eff_dpm_thread = eff_dpm / max(1, n_threads_live)
+    eff_sec_drop = 60.0 / max(eff_dpm_thread, 0.01)
+    eff_pulse = round((eff_drip / 12.0) / 0.80, 1)  # 5V mini peristaltic pump @ 0.80 mL/s
+    eff_duty_pct = min(100.0, 100.0 * eff_pulse / 300.0)
+    eff_pump_w = 1.50 * (eff_duty_pct / 100.0)
+    eff_water_saved = max(0.0, 100.0 * (1.0 - eff_drip / 55.3))
+    eff_tank_hr = (cfg.reservoir_liters * 1000.0) / max(eff_drip, 0.5)
+
+    with st.container(border=True):
+        m1, m2, m3, m4 = st.columns(4)
+        r2_str = f"ML R²={ml_ctrl['drip_r2']:.3f}" if ml_auto else "Manual mode"
+        drip_delta = f"ML Auto · -{eff_water_saved:.0f}% vs 55 mL/h valve" if ml_auto else "Manual fixed dosing"
+        m1.metric(
+            "Peristaltic pump dosing",
+            f"{eff_drip:.1f} mL/h",
+            delta=drip_delta,
+            delta_color="normal" if ml_auto else "off",
+        )
+        m2.metric(
+            f"Drip rate ({n_threads_live} cotton threads)",
+            f"{eff_dpm:.1f} drops/min",
+            delta=f"{eff_dpm_thread:.2f}/thread (1 / {eff_sec_drop:.0f}s)",
+            delta_color="off",
+        )
+        m3.metric(
+            "5V pump pulse (0.8 mL/s)",
+            f"{eff_pulse:.1f} s / 5 min",
+            delta=f"Duty {eff_duty_pct:.1f}% · {eff_pump_w:.3f} W avg",
+            delta_color="off",
+        )
+        m4.metric(
+            "Fan speed & tank runtime",
+            f"{fan_spd:.0f}% · {min(eff_tank_hr, 999):.0f} h",
+            delta=f"{5.0 * fan_spd / 100.0:.2f} V · {r2_str}",
+            delta_color="normal" if ml_auto else "off",
+        )
+
+    if not ml_auto:
+        if eff_drip < 1.05 * sim.evap_ml_hr:
+            st.warning(
+                f"Manual dosing (**{eff_drip:.1f} mL/h**) is below the required wetting rate (**{1.20 * sim.evap_ml_hr:.1f} mL/h** for `{sim.evap_ml_hr:.1f} mL/h` evap). Lower cellulose edges risk drying out — turn on **ML Auto-Drip** to compensate automatically.",
+                title="Cellulose dry-out risk (manual drip too low)",
+            )
+        elif eff_drip > 1.45 * sim.evap_ml_hr:
+            st.warning(
+                f"Manual dosing (**{eff_drip:.1f} mL/h**) exceeds evaporation (**{sim.evap_ml_hr:.1f} mL/h**) by **+{eff_drip - sim.evap_ml_hr:.1f} mL/h** — excess water will drip out the bottom of the wet channels. Turn on **ML Auto-Drip** to eliminate leaking and save water.",
+                title="Excess drip / night-leaking risk (manual drip too high)",
+            )
 
     col3d, colk = st.columns([2.25, 1], gap="medium")
     with colk:
@@ -772,7 +890,7 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             dp_pa=sim.dp_system_pa,
             eps_wb_pct=sim.eps_wb * 100.0,
             evap_ml_hr=sim.evap_ml_hr,
-            tank_runtime_hr=sim.tank_runtime_hr,
+            tank_runtime_hr=eff_tank_hr,
             reservoir_l=cfg.reservoir_liters,
             u_side=sim.u_side_wm2k,
             u_lid=sim.u_lid_wm2k,
@@ -780,6 +898,10 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             q_resp=sim.q_resp_w,
             produce_kg=cfg.produce_kg,
             produce_load_mode=load_mode,
+            ml_auto_drip=bool(ml_auto),
+            drip_rate_ml_hr=eff_drip,
+            drops_per_min=eff_dpm,
+            pump_pulse_sec_5min=eff_pulse,
         )
 
     best_pt = min(sweep_rows, key=lambda x: x["t_chamber_c"])

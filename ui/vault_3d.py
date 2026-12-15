@@ -362,6 +362,7 @@ const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup;
+let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
 const pickables = [];
@@ -679,11 +680,12 @@ function buildCrate() {
     // Slim rectangular Water Reservoir trough mounted at TOP of the Partition (cooling-space side, exact FKT sketch!)
     const resThickX = 0.36;
     const resH = 0.44;
-    const resSpanZ = CORE_W * 0.96;
+    const resSpanZ = CORE_W * 0.84;
     const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
     const resX = PART_X - 0.04 - resThickX / 2;
+    const resZCenter = CORE_CENTER_Z + CORE_W * 0.07;
     const resGroup = new THREE.Group();
-    resGroup.position.set(resX, resY, CORE_CENTER_Z);
+    resGroup.position.set(resX, resY, resZCenter);
     const resShell = new THREE.Mesh(
       new THREE.BoxGeometry(resThickX, resH, resSpanZ),
       new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, roughness: 0.18 })
@@ -696,23 +698,124 @@ function buildCrate() {
     );
     resWater.position.y = -resH / 2 + 0.025 + resWaterH / 2;
     resGroup.add(resWater);
-    // Cotton capillary threads draping from top water reservoir across partition into wet channels
-    const threadMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.9 });
-    const nThreads = Math.min(6, N_WET);
-    for (let w = 0; w < nThreads; w++) {
-      const tz = -resSpanZ * 0.40 + (w / Math.max(1, nThreads - 1)) * (resSpanZ * 0.80);
-      const curve = new THREE.QuadraticBezierCurve3(
-        new THREE.Vector3(0, resH * 0.35, tz),
-        new THREE.Vector3(resThickX * 0.65, resH * 0.65, tz),
-        new THREE.Vector3((coreMidX - resX), (coreYTop - resY) - 0.03, tz)
-      );
-      resGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 12, 0.014, 6, false), threadMat));
-    }
     mcycleGroup.add(resGroup);
     tag(resGroup, {
       title: 'Top partition water reservoir (' + CFG.reservoir_l.toFixed(1) + ' L · FKT sketch)',
-      desc: 'Slim trough mounted along the top of the partition on the cooling-space side so capillary cotton threads feed all wet channels without taking width from the short wall.',
-      live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+      desc: 'Slim covered trough mounted along the top of the partition on the cooling-space side. Feeds the 5V mini peristaltic dosing pump without stealing short-wall core width.',
+      live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+    });
+
+    // 5V Mini Peristaltic Dosing Pump mounted neatly beside rear end of top trough (isolated from fan blast!)
+    const pumpGroup = new THREE.Group();
+    const pumpX = resX;
+    const pumpY = resY + 0.04;
+    const pumpZ = resZCenter - resSpanZ / 2 - 0.22;
+    pumpGroup.position.set(pumpX, pumpY, pumpZ);
+    const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.35, metalness: 0.22 });
+    const pumpMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.22, 18), pumpBodyMat);
+    pumpMotor.rotation.x = Math.PI / 2;
+    pumpMotor.position.z = -0.05;
+    pumpGroup.add(pumpMotor);
+    const pumpHeadShell = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.145, 0.145, 0.10, 20),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55, roughness: 0.15 })
+    );
+    pumpHeadShell.rotation.x = Math.PI / 2;
+    pumpHeadShell.position.z = 0.09;
+    pumpGroup.add(pumpHeadShell);
+    // Internal 3-roller peristaltic rotor (pinches silicone tube shut when OFF -> 0 mL/h night siphon!)
+    pumpRotorGroup = new THREE.Group();
+    pumpRotorGroup.position.z = 0.09;
+    const rotorHub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 })
+    );
+    rotorHub.rotation.x = Math.PI / 2;
+    pumpRotorGroup.add(rotorHub);
+    for (let r = 0; r < 3; r++) {
+      const ang = (r / 3) * Math.PI * 2;
+      const roller = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.032, 0.032, 0.075, 10),
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
+      );
+      roller.rotation.x = Math.PI / 2;
+      roller.position.set(Math.cos(ang) * 0.085, Math.sin(ang) * 0.085, 0);
+      pumpRotorGroup.add(roller);
+    }
+    pumpGroup.add(pumpRotorGroup);
+    // Pump status LED (emerald green = ML Auto-Drip active, amber = manual)
+    pumpLedMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(0.032, 10, 8),
+      new THREE.MeshStandardMaterial({
+        color: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b,
+        emissive: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b,
+        emissiveIntensity: 0.9,
+        roughness: 0.2
+      })
+    );
+    pumpLedMesh.position.set(0, 0.155, -0.02);
+    pumpGroup.add(pumpLedMesh);
+    mcycleGroup.add(pumpGroup);
+
+    // Translucent silicone intake & discharge tubing (trough -> peristaltic pump -> covered top distributor strips)
+    const tubeMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72, roughness: 0.2 });
+    const intakeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(resX, resY - resH * 0.34, resZCenter - resSpanZ * 0.35),
+      new THREE.Vector3(resX, resY + resH * 0.38, resZCenter - resSpanZ * 0.46),
+      new THREE.Vector3(pumpX, pumpY + 0.02, pumpZ + 0.10),
+    ]);
+    mcycleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(intakeCurve, 16, 0.022, 8, false), tubeMat));
+
+    const headerY = coreYTop + 0.045;
+    const zRowA = CORE_CENTER_Z - CORE_W * 0.25; // 60 mm from back edge of 240 mm plate
+    const zRowB = CORE_CENTER_Z + CORE_W * 0.25; // 180 mm from back edge of 240 mm plate
+    const dischargeCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(pumpX + 0.08, pumpY + 0.04, pumpZ + 0.09),
+      new THREE.Vector3(PART_X + 0.02, headerY + 0.08, zRowA - 0.14),
+      new THREE.Vector3(coreMidX, headerY + 0.03, zRowA),
+      new THREE.Vector3(coreMidX, headerY + 0.03, zRowB),
+    ]);
+    const dischargeMesh = new THREE.Mesh(new THREE.TubeGeometry(dischargeCurve, 22, 0.022, 8, false), tubeMat);
+    mcycleGroup.add(dischargeMesh);
+    tag(pumpGroup, {
+      title: '5V Mini Peristaltic Dosing Pump (' + (CFG.ml_auto_drip ? 'ML Auto-Drip ON' : 'Manual Mode') + ')',
+      desc: 'ESP32-pulsed 5V peristaltic pump (~0.80 mL/s). Internal rollers pinch the silicone tube shut when OFF so night-time gravity siphon = 0 mL/h.',
+      live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h (' + CFG.drops_per_min.toFixed(1) + ' drops/min) · Pulse: ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min'
+    });
+    tag(dischargeMesh, {
+      title: 'Silicone drip feed line (pump → top header)',
+      desc: 'Routes metered water pulses from the 5V peristaltic pump over the partition to the covered distributor headers at 60 mm & 180 mm.',
+      live: 'Pulse: ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s / 5 min · <0.03 W avg'
+    });
+
+    // Two slim covered distributor header bars (at 60 mm & 180 mm across 240 mm width) + 20 Boiled Cotton Threads (2 per wet channel!)
+    const threadsGroup = new THREE.Group();
+    const headerBarMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.62, roughness: 0.35 });
+    [zRowA, zRowB].forEach(zPos => {
+      const hBar = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.04, 0.045, 0.055), headerBarMat);
+      hBar.position.set(coreMidX, headerY, zPos);
+      threadsGroup.add(hBar);
+    });
+    const threadMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.92 });
+    const nWetVis = Math.max(1, N_WET);
+    const totalThreadsVis = nWetVis * 2;
+    for (let w = 0; w < nWetVis; w++) {
+      const wetX = CORE_X_RIGHT - (w * 2 + 0.5) * stepS;
+      [zRowA, zRowB].forEach(zPos => {
+        const curve = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(wetX - 0.02, headerY + 0.01, zPos),
+          new THREE.Vector3(wetX, headerY - 0.03, zPos),
+          new THREE.Vector3(wetX, coreYTop - 0.24, zPos)
+        );
+        threadsGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.013, 6, false), threadMat));
+      });
+    }
+    mcycleGroup.add(threadsGroup);
+    const perThreadDpm = CFG.drops_per_min / Math.max(1, totalThreadsVis);
+    tag(threadsGroup, {
+      title: totalThreadsVis + ' Boiled Cotton Wicking Threads (2 per wet channel)',
+      desc: '2–3 mm 100% unbleached cotton cords spaced at 60 mm & 180 mm along the 240 mm plate width (≤60 mm lateral spread) and tucked 30 mm between both 0.4 mm wet cellulose sheets beneath a shielded header.',
+      live: perThreadDpm.toFixed(2) + ' drops/min per thread (1 drop / ' + Math.round(60 / Math.max(0.05, perThreadDpm)) + ' s) · 1.20× evap'
     });
   } else {
     // ===== COMMERCIAL LONG-WALL LAYOUT: Cooling core along back long wall (-Z) =====
@@ -1132,6 +1235,13 @@ function animate(ts) {
     camera.position.lerpVectors(camAnim.startPos, camAnim.endPos, e); controls.target.lerpVectors(camAnim.startLook, camAnim.endLook, e);
     if (camAnim.p >= 1) camAnim = null;
   }
+  if (pumpRotorGroup) {
+    const spinRate = Math.max(0.35, Math.min(3.2, (CFG.drip_rate_ml_hr || 30.0) / 18.0));
+    pumpRotorGroup.rotation.z -= dt * spinRate;
+  }
+  if (pumpLedMesh && pumpLedMesh.material) {
+    pumpLedMesh.material.emissiveIntensity = 0.55 + 0.45 * Math.sin((ts || 0) * 0.005);
+  }
   updateParticles(dt); controls.update(); renderer.render(scene, camera);
 }
 function bootVault() {
@@ -1217,10 +1327,17 @@ def render_vault_3d(
     q_resp: float = 1.5,
     produce_kg: float = 10.0,
     produce_load_mode: str = "high",
+    ml_auto_drip: bool = False,
+    drip_rate_ml_hr: float | None = None,
+    drops_per_min: float | None = None,
+    pump_pulse_sec_5min: float | None = None,
 ) -> None:
     """Render the live-synced, true-scale 3D Bio-vault viewport inside Streamlit."""
     sup_t = float(supply_temp) if supply_temp is not None else max(18.0, float(temp_now) - 1.2)
     vp = float(v_prod_ls) if v_prod_ls is not None else float(vtot_ls) * (1.0 - work_split_pct / 100.0)
+    eff_drip = float(drip_rate_ml_hr) if drip_rate_ml_hr is not None else round(1.20 * float(evap_ml_hr), 1)
+    eff_dpm = float(drops_per_min) if drops_per_min is not None else round((eff_drip / 60.0) / 0.05, 1)
+    eff_pulse = float(pump_pulse_sec_5min) if pump_pulse_sec_5min is not None else round((eff_drip / 12.0) / 0.80, 1)
     payload = {
         "temp_now": round(float(temp_now), 1),
         "rh_now": round(float(rh_now), 0),
@@ -1282,6 +1399,10 @@ def render_vault_3d(
         "q_resp": round(float(q_resp), 1),
         "produce_kg": float(produce_kg),
         "produce_load_mode": produce_load_mode,
+        "ml_auto_drip": bool(ml_auto_drip),
+        "drip_rate_ml_hr": round(eff_drip, 1),
+        "drops_per_min": round(eff_dpm, 1),
+        "pump_pulse_sec_5min": round(eff_pulse, 1),
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))
     embed_html(html, height=height)
