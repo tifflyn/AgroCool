@@ -82,7 +82,7 @@ DEFAULT_STATE = {
     "work_split_pct": 40,
     "scrubber_on": True,
     # Prototype simulation defaults (470x330x300 mm, 404x263x271 mm interior, FKT short-side core + partition trough reservoir)
-    "proto_load": "Low load (5 kg)",
+    "proto_load": "Full load (7.5 kg)",
     "proto_work_split": 38,
     "proto_fan_speed": 100,
     "proto_n_wet": 10,
@@ -97,7 +97,7 @@ DEFAULT_STATE = {
     "proto_override_flow": False,
     "proto_manual_vtot": 4.5,
     # Commercial 480 L bin simulation defaults (1,200x800x680 mm)
-    "comm_load": "High load (140 kg)",
+    "comm_load": "Full load (140 kg)",
     "comm_n_fans": 3,
     "comm_fan_model": "12025 12V Axial (120×120×25 mm)",
     "comm_fan_speed": 100,
@@ -606,14 +606,22 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
     amb_rh = float(st.session_state.ambient_rh)
 
     with st.container(border=True):
-        c1, c2, c3 = st.columns([1.15, 1.35, 1.15], gap="medium")
+        c1, c2, c3 = st.columns([1.35, 1.25, 1.1], gap="medium")
+        proto_load_opts = ["Low load (2.5 kg)", "High load (5.0 kg)", "Full load (7.5 kg)"]
+        if st.session_state.get("proto_load") not in proto_load_opts:
+            st.session_state.proto_load = "Full load (7.5 kg)"
         load_choice = c1.segmented_control(
-            "Produce load",
-            ["Low load (5 kg)", "High load (10 kg)"],
+            "Banana produce load",
+            proto_load_opts,
             key="proto_load",
-        ) or "High load (10 kg)"
-        is_high = "High" in load_choice
-        prod_kg = 10.0 if is_high else 5.0
+        ) or "Full load (7.5 kg)"
+        if "Full" in load_choice:
+            prod_kg, load_mode, load_badge = 7.5, "full", "Full load (7.5 kg)"
+        elif "High" in load_choice:
+            prod_kg, load_mode, load_badge = 5.0, "high", "High load (5 kg)"
+        else:
+            prod_kg, load_mode, load_badge = 2.5, "low", "Low load (2.5 kg)"
+        c1.caption("Max banana box capacity: **~6.3–7.5 kg** in `~18 L` net space (`0.35–0.42 kg/L`).")
 
         r_pct = c2.slider("Working air split r (%)", 20, 75, step=1, key="proto_work_split")
         c2.caption(_ratio_caption(int(r_pct)))
@@ -652,6 +660,7 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
         ambient_temp_c=amb_t,
         ambient_rh_pct=amb_rh,
         produce_kg=prod_kg,
+        produce_load_mode=load_mode,
         work_split_pct=float(r_pct),
         fan_speed_pct=float(fan_spd),
         n_wet_channels=int(n_wet),
@@ -685,7 +694,7 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             grade=sim_grade,
             water_pct=ctx["water_pct"],
             scrubber_pct=ctx["scrubber_pct"],
-            selected_batch="Low load" if not is_high else "High load",
+            selected_batch=load_badge,
             ambient_temp=amb_t,
             ambient_rh=amb_rh,
             supply_temp=sim.t_supply_c,
@@ -737,7 +746,7 @@ def _render_prototype_sim_tab(ctx: dict, weights: dict) -> None:
             q_cond=sim.q_cond_total_w,
             q_resp=sim.q_resp_w,
             produce_kg=cfg.produce_kg,
-            produce_load_mode="high" if is_high else "low",
+            produce_load_mode=load_mode,
         )
 
     best_pt = min(sweep_rows, key=lambda x: x["t_chamber_c"])
@@ -769,14 +778,21 @@ def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
     amb_rh = float(st.session_state.ambient_rh)
 
     with st.container(border=True):
-        r1c1, r1c2, r1c3, r1c4 = st.columns([1.15, 1.0, 1.35, 1.15], gap="medium")
+        r1c1, r1c2, r1c3, r1c4 = st.columns([1.45, 0.9, 1.25, 1.1], gap="medium")
+        comm_load_opts = ["Low load (50 kg)", "High load (100 kg)", "Full load (140 kg)"]
+        if st.session_state.get("comm_load") not in comm_load_opts:
+            st.session_state.comm_load = "Full load (140 kg)"
         load_choice = r1c1.segmented_control(
-            "Commercial produce load",
-            ["Low load (60 kg)", "High load (140 kg)"],
+            "Commercial banana load",
+            comm_load_opts,
             key="comm_load",
-        ) or "High load (140 kg)"
-        is_high = "High" in load_choice
-        prod_kg = 140.0 if is_high else 60.0
+        ) or "Full load (140 kg)"
+        if "Full" in load_choice:
+            prod_kg, load_mode, load_badge = 140.0, "full", "Full load (140 kg)"
+        elif "High" in load_choice:
+            prod_kg, load_mode, load_badge = 100.0, "high", "High load (100 kg)"
+        else:
+            prod_kg, load_mode, load_badge = 50.0, "low", "Low load (50 kg)"
 
         n_fans = r1c2.slider("Number of top fans", 1, 8, step=1, key="comm_n_fans")
         fan_model = r1c3.selectbox("Fan model", list(FAN_PRESETS.keys()), key="comm_fan_model")
@@ -803,6 +819,7 @@ def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
         ambient_temp_c=amb_t,
         ambient_rh_pct=amb_rh,
         produce_kg=prod_kg,
+        produce_load_mode=load_mode,
         n_fans=int(n_fans),
         fan_model=fan_model,
         fan_speed_pct=float(fan_spd),
@@ -839,7 +856,7 @@ def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
             grade=sim_grade,
             water_pct=ctx["water_pct"],
             scrubber_pct=ctx["scrubber_pct"],
-            selected_batch="Low load" if not is_high else "High load",
+            selected_batch=load_badge,
             ambient_temp=amb_t,
             ambient_rh=amb_rh,
             supply_temp=sim.t_supply_c,
@@ -892,7 +909,7 @@ def _render_commercial_sim_tab(ctx: dict, weights: dict) -> None:
             q_cond=sim.q_cond_total_w,
             q_resp=sim.q_resp_w,
             produce_kg=cfg.produce_kg,
-            produce_load_mode="high" if is_high else "low",
+            produce_load_mode=load_mode,
         )
 
     # Identify best (fans, insulation) cell in the 2D sweep

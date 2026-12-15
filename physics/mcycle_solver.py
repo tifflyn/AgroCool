@@ -223,8 +223,9 @@ class BoxSimulationConfig:
     # Ambient & produce load
     ambient_temp_c: float = 33.0
     ambient_rh_pct: float = 70.0
-    produce_kg: float = 10.0
-    # Crop respiration @ 20 °C [W/kg] (tropical climacteric banana/tomato ~0.11 W/kg @ 20 °C, Q10 = 2.1)
+    produce_kg: float = 7.5
+    produce_load_mode: str = "full"               # "low" | "high" | "full" (adds packed-bed airflow resistance)
+    # Crop respiration @ 20 °C [W/kg] (tropical climacteric banana ~0.11 W/kg @ 20 °C, Q10 = 2.1)
     resp_w_per_kg_20c: float = 0.11
     q10_resp: float = 2.1
 
@@ -385,11 +386,12 @@ def solve_fan_operating_point(cfg: BoxSimulationConfig, rho: float) -> tuple[flo
         dp_dry, vel_d, re_d = _channel_dp(v_m3s, cfg.n_dry_channels, w_m, gap_dry_m, l_m, rho, k_minor=2.2)
         # Wet branch carries r_frac bottom -> top + side exhaust slots
         dp_wet, vel_w, re_w = _channel_dp(v_m3s * r_frac, cfg.n_wet_channels, w_m, gap_wet_m, l_m, rho, k_minor=2.4)
-        # Product branch turns under porous under-plate (plenum width = inner_w if short_wall else inner_l)
+        # Product branch turns under porous under-plate + flows upward through packed produce bed
         plenum_span_m = (cfg.inner_w_mm if cfg.core_orientation == "short_wall" else cfg.inner_l_mm) / 1000.0
         plenum_area = max(1e-4, plenum_span_m * (cfg.underplate_height_mm / 1000.0))
         v_plen = (v_m3s * (1.0 - r_frac)) / plenum_area
-        dp_prod = 1.8 * 0.5 * rho * v_plen * v_plen
+        k_bed = 2.6 if cfg.produce_load_mode == "full" else (1.9 if cfg.produce_load_mode == "high" else 1.5)
+        dp_prod = k_bed * 0.5 * rho * v_plen * v_plen
         dp_tot = dp_dry + max(dp_wet, dp_prod)
         return dp_tot, vel_d, re_d, vel_w, re_w
 
@@ -773,7 +775,8 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         scrubber_watts=0.0,
         electronics_watts=0.05,
         reservoir_liters=1.5,
-        produce_kg=10.0,
+        produce_kg=7.5,
+        produce_load_mode="full",
     )
     base.update(overrides)
     return BoxSimulationConfig(**base)
@@ -814,6 +817,7 @@ def make_commercial_config(**overrides) -> BoxSimulationConfig:
         work_split_pct=40.0,
         reservoir_liters=12.0,
         produce_kg=140.0,
+        produce_load_mode="full",
     )
     base.update(overrides)
     # Re-sync inner dims if wall_insul_mm or lid_insul_mm was passed in overrides

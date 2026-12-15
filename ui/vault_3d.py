@@ -361,7 +361,7 @@ const PART_X = CORE_X_LEFT - 0.05;
 const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
-let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, produceGroup, scrubberGroup;
+let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
 const pickables = [];
@@ -789,7 +789,8 @@ function buildCrate() {
     });
   }
 
-  // ---------------- 5. POROUS UNDER-PLATE (FULL PERFORATED FLOOR) + PRODUCE + SENSORS ----------------
+  // ---------------- 5. POROUS UNDER-PLATE (ALWAYS VISIBLE) + SENSORS + PRODUCE (BANANAS ONLY) ----------------
+  floorGroup = new THREE.Group(); crateGroup.add(floorGroup);
   produceGroup = new THREE.Group(); crateGroup.add(produceGroup);
   const prodXMin = -BOX_L / 2 + WALL_TOT + 0.04;
   const prodXMax = IS_SHORT ? (PART_X - 0.06) : (BOX_L / 2 - WALL_TOT - 0.04);
@@ -804,7 +805,7 @@ function buildCrate() {
   const porousPlate = new THREE.Mesh(new THREE.BoxGeometry(prodLenX, 0.045, prodDepth), porousMat);
   porousPlate.position.set(prodXMid, UNDERPLATE_Y, prodZMid);
   porousPlate.receiveShadow = true;
-  produceGroup.add(porousPlate);
+  floorGroup.add(porousPlate);
   tag(porousPlate, {
     title: 'Porous under-plate (' + CFG.underplate_height_mm.toFixed(0) + ' mm bottom plenum)',
     desc: IS_SHORT
@@ -817,54 +818,54 @@ function buildCrate() {
   [-prodLenX * 0.36, 0, prodLenX * 0.36].forEach(rx => {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.06, PLENUM_BOT - 0.03, prodDepth * 0.92), new THREE.MeshStandardMaterial({ color: 0xd9d2c3 }));
     rail.position.set(prodXMid + rx, FLOOR_BASE_Y + (PLENUM_BOT - 0.03) / 2, prodZMid);
-    produceGroup.add(rail);
+    floorGroup.add(rail);
   });
 
   // Sensors (AHT20 + MQ-135 on inner left wall)
   const aht = new THREE.Group(); aht.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.14);
   aht.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e })));
-  produceGroup.add(aht);
+  floorGroup.add(aht);
   tag(aht, { title: 'AHT20 Temp & RH sensor', desc: 'I2C GPIO 21/22 inside produce cooling space.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
 
   const mq = new THREE.Group(); mq.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.14);
   mq.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })));
-  produceGroup.add(mq);
+  floorGroup.add(mq);
   tag(mq, { title: 'MQ-135 volatile gas sensor', desc: 'Analog GPIO 34 headspace spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
 
-  // Produce load visual inside the cooling space (Low Load vs High Load)
-  const isHigh = CFG.produce_load_mode === 'high';
-  const prodScale = CFG.box_mode === 'commercial' ? 0.72 : 0.72;
+  // Produce load visual inside the cooling space (Low / High / Full load — mainly whole banana hands)
+  const loadMode = CFG.produce_load_mode || 'high';
+  const isFull = loadMode === 'full';
+  const isHigh = loadMode === 'high';
+  const loadTitle = isFull ? 'Full load — packed banana box' : (isHigh ? 'High produce load' : 'Low produce load');
+  const prodScale = CFG.box_mode === 'commercial' ? 0.76 : 0.78;
   const produceInfo = {
-    title: (isHigh ? 'High produce load' : 'Low produce load') + ' (' + CFG.produce_kg.toFixed(0) + ' kg)',
-    desc: 'Sits on the porous under-plate inside the cooling space so cooled air flows upward around the produce.',
+    title: loadTitle + ' (' + CFG.produce_kg.toFixed(1) + ' kg)',
+    desc: 'Whole banana hands stacked on the porous under-plate so cooled air flows upward through the produce.',
     live: 'Respiration heat: ' + CFG.q_resp.toFixed(1) + ' W'
   };
   const addProd = obj => { tag(obj, produceInfo); produceGroup.add(obj); };
-  const mangoTex = makeMangoTexture();
-  const layers = isHigh ? 2 : 1;
+  const layers = isFull ? 3 : (isHigh ? 2 : 1);
+  const colsX = isFull ? 3 : (isHigh ? 2 : 2);
+  const rowsZ = isFull ? 3 : (isHigh ? 2 : 1);
+  const maxStackH = Math.max(0.55, IN_H - PLENUM_BOT - 0.55);
+  const yStep = layers > 1 ? Math.min(0.42, maxStackH / layers) : 0.0;
   for (let ly = 0; ly < layers; ly++) {
-    const yOff = UNDERPLATE_Y + 0.22 + ly * 0.34;
-    const bCount = isHigh ? 3 : 1;
-    for (let bi = 0; bi < bCount; bi++) {
-      const b = createBananaHand(prodScale);
-      b.position.set(prodXMin + prodLenX * (0.20 + (bi % 2) * 0.14), yOff, prodZBack + prodDepth * (0.28 + (bi / Math.max(1, bCount)) * 0.44));
-      b.rotation.set(0.22, bi * 0.7 - 0.3, -0.1);
-      addProd(b);
-    }
-    const tCols = isHigh ? 3 : 2, tRows = isHigh ? 2 : 1;
-    for (let tc = 0; tc < tCols; tc++) {
-      for (let tr = 0; tr < tRows; tr++) {
-        const t = createTomato(prodScale * 0.90);
-        t.position.set(prodXMid + (tc - 1) * (prodLenX * 0.16), yOff - 0.04, prodZMid + (tr - 0.4) * (prodDepth * 0.26));
-        addProd(t);
+    const yOff = UNDERPLATE_Y + 0.24 + ly * yStep;
+    for (let cx = 0; cx < colsX; cx++) {
+      for (let rz = 0; rz < rowsZ; rz++) {
+        // Leave headroom directly underneath the top partition water reservoir on top layer
+        if (IS_SHORT && isFull && ly === layers - 1 && cx === colsX - 1) continue;
+        const b = createBananaHand(prodScale);
+        const fx = colsX === 1 ? 0.5 : (cx + 0.5) / colsX;
+        const fz = rowsZ === 1 ? 0.5 : (rz + 0.5) / rowsZ;
+        b.position.set(
+          prodXMin + prodLenX * (0.12 + fx * 0.76),
+          yOff,
+          prodZBack + prodDepth * (0.14 + fz * 0.72)
+        );
+        b.rotation.set(0.22 + (ly % 2) * 0.12, (cx * 0.9 + rz * 1.1 + ly * 0.6) - 0.4, -0.10 + (rz % 2) * 0.16);
+        addProd(b);
       }
-    }
-    const mCount = isHigh ? 3 : 1;
-    for (let mi = 0; mi < mCount; mi++) {
-      const m = createMango(mangoTex, prodScale * 0.92);
-      m.position.set(prodXMax - prodLenX * (0.18 + (mi % 2) * 0.10), yOff - 0.02, prodZBack + prodDepth * (0.26 + mi * 0.22));
-      m.rotation.set(0.15, mi * 0.9, 0.1);
-      addProd(m);
     }
   }
 
@@ -1108,6 +1109,10 @@ function animate(ts) {
   if (scrubberGroup) {
     if (IS_SHORT) { scrubberGroup.position.z = (-BOX_W / 2 + WALL_TOT + 0.26) - currentExplode * 0.85; }
     else { scrubberGroup.position.x = IN_L / 2 - 0.28 + currentExplode * 0.95; }
+  }
+  if (floorGroup) {
+    if (IS_SHORT) { floorGroup.position.x = -currentExplode * 0.55; }
+    else { floorGroup.position.z = currentExplode * 0.65; }
   }
   if (produceGroup) {
     if (IS_SHORT) { produceGroup.position.x = -currentExplode * 0.55; }
