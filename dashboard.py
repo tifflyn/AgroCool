@@ -11,6 +11,9 @@ Run locally:
 
 from __future__ import annotations
 
+import importlib
+import inspect
+import os
 import tempfile
 from pathlib import Path
 
@@ -23,7 +26,36 @@ from sklearn.metrics import mean_absolute_error, r2_score
 from sklearn.model_selection import GroupShuffleSplit
 from sklearn.preprocessing import StandardScaler
 
+import physics.mcycle_solver as _mcycle_mod
+import ui.interactions as _interactions_mod
+import ui.vault_3d as _vault_3d_mod
 from ml.train_model import FEATURE_COLUMNS, load_dataset
+
+
+def _sync_local_module(mod, *, force_reload: bool = False):
+    """Ensure local helper modules stay in sync after Streamlit Cloud git hot-reloads."""
+    src = getattr(mod, "__file__", None)
+    if not src or not os.path.exists(src):
+        return mod
+    mtime = os.path.getmtime(src)
+    prev = getattr(mod, "_loaded_mtime", None)
+    if force_reload or (prev is not None and prev != mtime):
+        mod = importlib.reload(mod)
+        st.cache_data.clear()
+    setattr(mod, "_loaded_mtime", mtime)
+    return mod
+
+
+_mcycle_mod = _sync_local_module(
+    _mcycle_mod,
+    force_reload="core_orientation" not in getattr(_mcycle_mod.BoxSimulationConfig, "__dataclass_fields__", {}),
+)
+_interactions_mod = _sync_local_module(_interactions_mod)
+_vault_3d_mod = _sync_local_module(
+    _vault_3d_mod,
+    force_reload="produce_load_mode" not in inspect.signature(_vault_3d_mod.render_vault_3d).parameters,
+)
+
 from physics.mcycle_solver import (
     FAN_PRESETS,
     INSULATION_PRESETS,
@@ -79,12 +111,12 @@ DEFAULT_STATE = {
     "ambient_ref": DEFAULT_AMBIENT,
     "ambient_rh": 65.0,
     "vtot_ls": 6.0,
-    "work_split_pct": 40,
+    "work_split_pct": 30,
     "scrubber_on": True,
     # Prototype simulation defaults (470x330x300 mm, 404x263x271 mm interior, FKT short-side core + partition trough reservoir)
     "proto_load": "Full load (7.5 kg)",
-    "proto_work_split": 38,
-    "proto_fan_speed": 100,
+    "proto_work_split": 30,
+    "proto_fan_speed": 65,
     "proto_n_wet": 10,
     "proto_plate_t": 1.0,
     "proto_gap_mm": 3.0,

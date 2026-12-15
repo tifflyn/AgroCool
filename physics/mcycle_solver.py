@@ -209,8 +209,8 @@ class BoxSimulationConfig:
     # Fans & airflow
     fan_model: str = "8025 5V Axial (80×80×25 mm)"
     n_fans: int = 1
-    fan_speed_pct: float = 100.0
-    work_split_pct: float = 40.0                  # r = V_working / V_total [%]
+    fan_speed_pct: float = 65.0
+    work_split_pct: float = 30.0                  # r = V_working / V_total [%]
     override_flow_ls: float | None = None         # Optional manual total flow override [L/s]
     # Scrubber: "passive" (no fan, natural/product airflow over KMnO4-biochar cartridge), "active" (with fan), or "off"
     scrubber_mode: str = "passive"
@@ -768,8 +768,8 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         underplate_height_mm=25.0,
         fan_model="8025 5V Axial (80×80×25 mm)",
         n_fans=1,
-        fan_speed_pct=100.0,
-        work_split_pct=38.0,
+        fan_speed_pct=65.0,
+        work_split_pct=30.0,
         scrubber_mode="passive",
         scrubber_on=True,
         scrubber_watts=0.0,
