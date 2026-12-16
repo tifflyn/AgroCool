@@ -1147,12 +1147,12 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
     fan_spec = FAN_PRESETS[cfg.fan_model]
 
     # Live peristaltic pump dosing telemetry (ML Auto-Drip vs Manual fixed rate)
-    n_threads_live = max(2, int(n_wet) * 2)
+    n_threads_live = max(2, cfg.n_wet_channels * 2)
     if ml_auto:
-        # Scale ML prediction proportionally if user customized core channels/gap away from 10W/10D baseline
+        # Scale ML prediction proportionally if core channels/gap differ from the 10W/10D baseline
         base_ml_drip = float(ml_ctrl["drip_rate_ml_hr"])
         phys_target_drip = 1.20 * sim.evap_ml_hr
-        is_default_geom = (int(n_wet) == 10 and int(n_dry) == 10 and abs(float(gap_mm) - 3.0) < 0.05 and int(r_pct) == 30)
+        is_default_geom = (cfg.n_wet_channels == 10 and cfg.n_dry_channels == 10 and abs(cfg.channel_gap_mm - 3.0) < 0.05 and int(r_pct) == 30)
         eff_drip = base_ml_drip if is_default_geom else max(3.0, round(phys_target_drip, 1))
     else:
         eff_drip = float(st.session_state.proto_manual_drip_ml_hr)
