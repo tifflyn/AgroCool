@@ -17,9 +17,23 @@ Toolbar includes top-right `Insulation` toggle for the translucent insulation st
 
 from __future__ import annotations
 
+from functools import lru_cache
 import json
+from pathlib import Path
 
 from ui.embed import embed_html
+
+_CAD_JSON_PATH = Path(__file__).resolve().parent.parent / "cad" / "prototype_cad_meshes.json"
+
+
+@lru_cache(maxsize=1)
+def _load_prototype_cad_meshes() -> dict | None:
+    if not _CAD_JSON_PATH.exists():
+        return None
+    try:
+        return json.loads(_CAD_JSON_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
 
 _TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en">
@@ -377,6 +391,7 @@ const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup;
+let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
@@ -418,7 +433,12 @@ function init3D() {
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(26, 26), new THREE.ShadowMaterial({ opacity: 0.13 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.01; floor.receiveShadow = true; scene.add(floor);
 
-  buildCrate();
+  if (CFG.cad_meshes && typeof DecompressionStream !== 'undefined') {
+    buildCrate();
+    replaceWithExactCadMeshes(CFG.cad_meshes);
+  } else {
+    buildCrate();
+  }
   buildParticles();
   setCameraPreset(CFG.camera_preset, true);
 
@@ -713,6 +733,7 @@ function buildCrate() {
     );
     resWater.position.y = -resH / 2 + 0.025 + resWaterH / 2;
     resGroup.add(resWater);
+    resGroup.userData.keepWithCad = true;
     mcycleGroup.add(resGroup);
     tag(resGroup, {
       title: 'Top partition water reservoir (' + CFG.reservoir_l.toFixed(1) + ' L · FKT sketch)',
@@ -770,6 +791,7 @@ function buildCrate() {
     );
     pumpLedMesh.position.set(0, 0.155, -0.02);
     pumpGroup.add(pumpLedMesh);
+    pumpGroup.userData.keepWithCad = true;
     mcycleGroup.add(pumpGroup);
 
     // Translucent silicone intake & discharge tubing (trough -> peristaltic pump -> covered top distributor strips)
@@ -1223,18 +1245,30 @@ function animate(ts) {
   requestAnimationFrame(animate);
   const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
   currentExplode += (targetExplode - currentExplode) * 0.09;
-  if (lidGroup) lidGroup.position.y = FOOT_H + BOX_H + 0.06 + currentExplode * 1.45;
+  if (lidGroup) {
+    const baseLidY = CFG.cad_meshes ? (3.06 + 0.04) : (FOOT_H + BOX_H + 0.06);
+    lidGroup.position.y = baseLidY + currentExplode * 1.45;
+  }
   if (scrubberGroup) {
     if (IS_SHORT) { scrubberGroup.position.z = (-BOX_W / 2 + WALL_TOT + 0.26) - currentExplode * 0.85; }
     else { scrubberGroup.position.x = IN_L / 2 - 0.28 + currentExplode * 0.95; }
   }
   if (floorGroup) {
-    if (IS_SHORT) { floorGroup.position.x = -currentExplode * 0.55; }
+    if (IS_SHORT) { floorGroup.position.x = -currentExplode * 0.65; }
     else { floorGroup.position.z = currentExplode * 0.65; }
   }
   if (produceGroup) {
-    if (IS_SHORT) { produceGroup.position.x = -currentExplode * 0.55; }
+    if (IS_SHORT) { produceGroup.position.x = -currentExplode * 0.65; }
     else { produceGroup.position.z = currentExplode * 0.65; }
+  }
+  if (cadCoreGroup) cadCoreGroup.position.x = currentExplode * 0.85;
+  if (cadFanGroup) {
+    cadFanGroup.position.x = currentExplode * 0.85;
+    cadFanGroup.position.y = currentExplode * 1.05;
+  }
+  if (cadPortsGroup) {
+    cadPortsGroup.position.x = currentExplode * 0.85;
+    cadPortsGroup.position.y = currentExplode * 0.62;
   }
   platesArray.forEach((pg, idx) => {
     if (IS_SHORT) { pg.position.x = pg.userData.baseX + currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.06); }
@@ -1259,6 +1293,157 @@ function animate(ts) {
   }
   updateParticles(dt); controls.update(); renderer.render(scene, camera);
 }
+async function inflateBase64(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const ds = new DecompressionStream('deflate');
+  const writer = ds.writable.getWriter();
+  writer.write(bytes);
+  writer.close();
+  const ab = await new Response(ds.readable).arrayBuffer();
+  return new Uint8Array(ab);
+}
+
+async function decodeCadGeo(part) {
+  const [vBytes, fBytes] = await Promise.all([inflateBase64(part.v_z_b64), inflateBase64(part.f_z_b64)]);
+  const i16 = new Int16Array(vBytes.buffer, vBytes.byteOffset, vBytes.byteLength / 2);
+  const pos = new Float32Array(i16.length);
+  const k = 0.1 * MM; // Int16 stores 0.1 mm increments -> scene units (100 mm = 1 unit)
+  for (let i = 0; i < i16.length; i++) pos[i] = i16[i] * k;
+  const idx = part.idx_type === 'u16'
+    ? new Uint16Array(fBytes.buffer, fBytes.byteOffset, fBytes.byteLength / 2)
+    : new Uint32Array(fBytes.buffer, fBytes.byteOffset, fBytes.byteLength / 4);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.computeVertexNormals();
+  return geo;
+}
+
+async function replaceWithExactCadMeshes(cadData) {
+  try {
+    const p = cadData.parts;
+    const [gShell, gFloor, gCore, gFan, gPorts] = await Promise.all([
+      decodeCadGeo(p.shell),
+      decodeCadGeo(p.porous_floor),
+      decodeCadGeo(p.mcycle_core),
+      decodeCadGeo(p.fan_hood),
+      decodeCadGeo(p.drip_ports),
+    ]);
+
+    // Clear procedural box shell, floor, and M-Cycle plates while preserving lid, insulation, bananas, pump & scrubber!
+    while (shellGroup.children.length) shellGroup.remove(shellGroup.children[0]);
+    while (floorGroup.children.length) floorGroup.remove(floorGroup.children[0]);
+    // Keep only top partition reservoir + 5V peristaltic pump + tubing inside mcycleGroup; replace plates/manifold/fan/threads with exact AutoCAD meshes!
+    const keepInMcycle = [];
+    mcycleGroup.children.forEach(ch => {
+      if (ch.userData && ch.userData.keepWithCad) keepInMcycle.push(ch);
+    });
+    while (mcycleGroup.children.length) mcycleGroup.remove(mcycleGroup.children[0]);
+    platesArray = [];
+
+    // 1. Exact AutoCAD Tapered Outer Crate Shell + Exhaust Vents + Partition (Translucent Frosted HDPE + Crisp Edges)
+    const cadShellMat = new THREE.MeshPhysicalMaterial({
+      color: 0xe6f4ec, roughness: 0.24, metalness: 0.04, transparent: true, opacity: 0.26,
+      side: THREE.DoubleSide, depthWrite: false
+    });
+    const cadShellMesh = new THREE.Mesh(gShell, cadShellMat);
+    shellGroup.add(cadShellMesh);
+    const shellEdges = new THREE.LineSegments(
+      new THREE.EdgesGeometry(gShell, 24),
+      new THREE.LineBasicMaterial({ color: 0x1f7a4d, transparent: true, opacity: 0.52 })
+    );
+    shellGroup.add(shellEdges);
+    tag(cadShellMesh, {
+      title: 'AutoCAD Prototype Crate Shell (Tapered HDPE + Vents + Partition)',
+      desc: 'Exact FKT AutoCAD outer enclosure (570×372×306 mm rim, tapered walls, side exhaust louvers, handles, and vertical cooling-core partition).',
+      live: 'Wall U = ' + CFG.u_side.toFixed(2) + ' W/m²K · Conduction ' + CFG.q_cond.toFixed(1) + ' W'
+    });
+
+    // 2. Exact AutoCAD Perforated Porous Under-Plate (Always visible even when Produce is toggled OFF!)
+    const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.14 });
+    const cadFloorMesh = new THREE.Mesh(gFloor, cadFloorMat);
+    cadFloorMesh.receiveShadow = true;
+    floorGroup.add(cadFloorMesh);
+    floorGroup.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(gFloor, 35),
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 })
+    ));
+    tag(cadFloorMesh, {
+      title: 'AutoCAD Perforated Porous Under-Plate (399 × 259 × 29 mm)',
+      desc: 'Exact CAD bottom distribution plate with angled support rails and perforated airflow holes channeling chilled product air upward through the bananas.',
+      live: 'Product flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
+    });
+
+    // 3. Exact AutoCAD 10W / 10D M-Cycle Aluminum Plate Core (85 × 246 × 200 mm)
+    cadCoreGroup = new THREE.Group();
+    const cadCoreMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.64 });
+    const cadCoreMesh = new THREE.Mesh(gCore, cadCoreMat);
+    cadCoreMesh.castShadow = true;
+    cadCoreGroup.add(cadCoreMesh);
+    cadCoreGroup.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(gCore, 25),
+      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.48 })
+    ));
+    mcycleGroup.add(cadCoreGroup);
+    tag(cadCoreMesh, {
+      title: 'AutoCAD 10W / 10D M-Cycle Plate Core (85 × 246 × 200 mm)',
+      desc: 'Exact 21-plate aluminum counterflow core (1.0 mm Al, 3.0 mm gap, 0.4 mm wet cellulose lining both sides of all 10 wet channels).',
+      live: 'Supply: ' + CFG.supply_temp.toFixed(1) + ' °C · ε_wb: ' + CFG.eps_wb_pct.toFixed(1) + '% · Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h'
+    });
+
+    // 4. Exact AutoCAD Top 8025 Fan + Curved Transition Manifold Hood (86 × 246 × 53 mm)
+    cadFanGroup = new THREE.Group();
+    const cadFanMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.28 });
+    const cadFanMesh = new THREE.Mesh(gFan, cadFanMat);
+    cadFanMesh.castShadow = true;
+    cadFanGroup.add(cadFanMesh);
+    cadFanGroup.add(new THREE.LineSegments(
+      new THREE.EdgesGeometry(gFan, 24),
+      new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 })
+    ));
+    mcycleGroup.add(cadFanGroup);
+    tag(cadFanMesh, {
+      title: 'AutoCAD Top 8025 5V Fan & Curved Diffuser Manifold (86 × 246 × 53 mm)',
+      desc: 'Exact CAD horizontal 8025 axial fan with blades and curved aerodynamic manifold sealing 100% of intake air into the 10 dry channels.',
+      live: 'Delivered flow: ' + CFG.vtot_ls.toFixed(2) + ' L/s · ΔP ' + CFG.dp_pa.toFixed(1) + ' Pa · ' + CFG.fan_watts.toFixed(2) + ' W'
+    });
+
+    // 5. Exact AutoCAD 20 Top Water Dripping / Cotton Thread Ports (2 rows × 10 wet channels)
+    cadPortsGroup = new THREE.Group();
+    const cadPortsMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.45, metalness: 0.15 });
+    const cadPortsMesh = new THREE.Mesh(gPorts, cadPortsMat);
+    cadPortsGroup.add(cadPortsMesh);
+    mcycleGroup.add(cadPortsGroup);
+    const dpmPerThread = CFG.drops_per_min / 20.0;
+    tag(cadPortsMesh, {
+      title: 'AutoCAD 20 Water Dripper / Boiled Cotton Thread Ports (2 per wet channel)',
+      desc: 'Exact CAD twin-row feed ports aligned above all 10 wet channels (2.0 mm boiled cotton wicks tucked 30 mm into each wet gap).',
+      live: CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h (' + dpmPerThread.toFixed(2) + ' drops/min/thread · ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min)'
+    });
+
+    // Re-attach the animated 5V peristaltic pump + top partition reservoir trough aligned to the CAD partition (X ≈ 1.11)!
+    keepInMcycle.forEach(ch => {
+      ch.position.x -= 0.16;
+      mcycleGroup.add(ch);
+    });
+
+    // Align bananas & lid cleanly to the exact CAD dimensions (570 x 372 x 306 mm)
+    if (produceGroup) {
+      produceGroup.position.y = 0.08;
+    }
+    if (lidGroup) {
+      lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
+    }
+    if (insulationGroup) {
+      insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);
+    }
+  } catch (err) {
+    console.warn('CAD mesh decode fallback to procedural:', err);
+  }
+}
+
 function bootVault() {
   if (bootVault._ran) return;
   bootVault._ran = true;
@@ -1422,6 +1607,7 @@ def render_vault_3d(
         "drops_per_min": round(eff_dpm, 1),
         "pump_pulse_sec_5min": round(eff_pulse, 1),
         "show_ambient": bool(show_ambient),
+        "cad_meshes": _load_prototype_cad_meshes() if box_mode == "prototype" else None,
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))
     embed_html(html, height=height)
