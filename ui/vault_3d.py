@@ -152,7 +152,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
         <span class="hud-grade" id="hudGrade"></span>
       </div>
       <div class="hud-sub">Shelf life <strong id="hudLife"></strong> · Supply <strong id="hudSupply"></strong></div>
-      <div class="hud-sub dim">Outside <span id="pAmb"></span> · Flow <span id="pFlow"></span> · <span id="pInsul"></span></div>
+      <div class="hud-sub dim"><span id="pAmbWrap">Outside <span id="pAmb"></span> · </span>Flow <span id="pFlow"></span> · <span id="pInsul"></span></div>
     </div>
 
     <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
@@ -189,7 +189,12 @@ document.getElementById('hudSupply').textContent = CFG.supply_temp.toFixed(1) + 
 document.getElementById('ledG').style.background = CFG.grade === 'A' ? '#10B981' : '#D9D2C3';
 document.getElementById('ledY').style.background = (CFG.grade === 'B' || CFG.grade === 'C') ? '#F59E0B' : '#D9D2C3';
 document.getElementById('ledR').style.background = (CFG.grade === 'C' || CFG.grade === 'D') ? '#EF4444' : '#D9D2C3';
-document.getElementById('pAmb').textContent = CFG.ambient_temp.toFixed(1) + '°C';
+const ambWrap = document.getElementById('pAmbWrap');
+if (CFG.show_ambient === false) {
+  if (ambWrap) ambWrap.style.display = 'none';
+} else {
+  document.getElementById('pAmb').textContent = CFG.ambient_temp.toFixed(1) + '°C';
+}
 document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(1) + ' L/s';
 document.getElementById('pInsul').textContent = CFG.wall_insul_mm.toFixed(0) + ' mm insul';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
@@ -675,7 +680,7 @@ function buildCrate() {
     const upperHood = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + WALL_TOT + 0.08, UPPER_PLENUM_H, CORE_W + 0.06), hoodMat);
     upperHood.position.set(BOX_L / 2 - (STACK_D + WALL_TOT) / 2, upPlenY, CORE_CENTER_Z);
     mcycleGroup.add(upperHood);
-    tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws warm outside air from the top right short-wall cut-out straight down into the top axial fan.', live: 'Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
+    tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws ambient air from the top right short-wall cut-out straight down into the top axial fan.', live: CFG.show_ambient === false ? 'Internal sensor mode (no external probe)' : ('Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH') });
 
     // Slim rectangular Water Reservoir trough mounted at TOP of the Partition (cooling-space side, exact FKT sketch!)
     const resThickX = 0.36;
@@ -1331,6 +1336,7 @@ def render_vault_3d(
     drip_rate_ml_hr: float | None = None,
     drops_per_min: float | None = None,
     pump_pulse_sec_5min: float | None = None,
+    show_ambient: bool = True,
 ) -> None:
     """Render the live-synced, true-scale 3D Bio-vault viewport inside Streamlit."""
     sup_t = float(supply_temp) if supply_temp is not None else max(18.0, float(temp_now) - 1.2)
@@ -1403,6 +1409,7 @@ def render_vault_3d(
         "drip_rate_ml_hr": round(eff_drip, 1),
         "drops_per_min": round(eff_dpm, 1),
         "pump_pulse_sec_5min": round(eff_pulse, 1),
+        "show_ambient": bool(show_ambient),
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))
     embed_html(html, height=height)

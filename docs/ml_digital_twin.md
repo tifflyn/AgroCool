@@ -1,7 +1,7 @@
 # AgroCool Bio-Vault — ML Digital Twin Creation Guide
 
 **Team:** NOT A FRIDGE (`GSC26-055`)  
-**Related Report:** [Prototype Parametric Optimization Report](prototype_optimization_report.md)  
+**Related Docs:** [Prototype Parametric Optimization Report](prototype_optimization_report.md) · [Fruit Grade Determination Guide](determin_grade.md) · `prototype_creation.md` *(upcoming)*  
 **Core Code:** [`physics/mcycle_solver.py`](../physics/mcycle_solver.py) · [`ml/train_controller.py`](../ml/train_controller.py) · [`ml/controller_weights.json`](../ml/controller_weights.json) · [`dashboard.py`](../dashboard.py) · [`ui/vault_3d.py`](../ui/vault_3d.py)
 
 ---
@@ -87,7 +87,8 @@ We connected `predict_ml_control()` directly into the Streamlit **Management →
 - **Live 3D Visual Sync:** Inside the 3D crate (`ui/vault_3d.py`), the **`5 V` mini peristaltic pump** sits beside the top partition trough with **3 spinning pinch rollers** (rotation speed scales live with `mL/h`), a **pulsing green/amber LED**, translucent silicone tubing, covered top headers at `60 mm` & `180 mm`, and **`20` boiled cotton wicking threads** tucked `30 mm` into all `10` wet channels.
 - **Manual vs. ML Demo Mode:** Turning the ML toggle **OFF** reveals a manual drip slider (`5–100 mL/h`) that triggers live **Cellulose Dry-Out** or **Night-Leaking** warnings — letting judges immediately see why ML Auto-Drip is essential!
 
-### Step 5 — 24-Hour Performance Proof & ESP32 Field Calibration Loop
+### Step 5 — Validate the 24-Hour Synthetic Baseline Behavior
+Before building the physical box, we test the synthetic ("fake" physics-generated) ML brain across a realistic 24-hour Malaysian climate wave (`25.0 °C / 88% RH` at `02:00` → `34.5 °C / 52% RH` at `14:00`) to confirm it saves water and prevents night-time leaking:
 
 ![24-Hour Malaysian Day ML Digital Twin Simulation — Auto-Drip vs Fixed Manual Valve](figures/ml_24h_diurnal_simulation.png)
 
@@ -98,6 +99,48 @@ We connected `predict_ml_control()` directly into the Streamlit **Management →
 | **Sunny Afternoon (`13:00`)** | `33.0 °C, 58% RH` | `65%` (`3.25 V`) | **`43.8 mL/h`** | `14.6 drops/min` (`0.73/thread`) | **`4.6 s / 5 min`** (`0.023 W`) | **`-21%`** |
 | **Hot-Dry Peak (`14:00`)** | `35.0 °C, 50% RH` | `65%` (`3.25 V`) | **`55.4 mL/h`** | `18.5 drops/min` (`0.92/thread`) | **`5.8 s / 5 min`** (`0.029 W`) | `0%` *(full wetting)* |
 | **Full 24-Hour Total** | `25 → 34.5 °C` | `57–65%` | **`0.69 L / day`** | `0` dry spots · `0` leaks | **`< 0.02 W` avg** | **`-48%` daily water saved** |
+
+---
+
+### Phase 2 — Replacing Synthetic ("Fake") Data With Real Prototype Trials (Steps 6–9)
+
+Steps 1–5 train our baseline Digital Twin on **physics-generated synthetic data** so the simulation and ESP32 starter code work immediately. Once physical fabrication is complete, Steps 6–9 **calibrate the ML brain to our actual physical prototype and real Malaysian *Pisang Berangan* bananas**:
+
+![Phase 2: From Physical Prototype Testing to Real-Data ESP32 Firmware — Steps 6 to 9](figures/prototype_field_testing_workflow.png)
+
+### Step 6 — Build & Instrument the Physical Prototype (`prototype_creation.md` — Upcoming)
+Assemble the locked `10W / 10D` short-side Bio-Vault prototype (full fabrication steps will be documented in `docs/prototype_creation.md`):
+- **Cooling Core & Insulation:** `21 × 1.0 mm` Al plates (`240 × 200 mm`, `3.0 mm` gap, `20` wet cellulose sheets), `33 mm` composite walls + `20 mm` XPE lid, top partition `1.5 L` trough + `5 V` peristaltic dosing pump + `20 × 2.0 mm` boiled cotton threads, and side-wall passive KMnO₄ scrubber.
+- **Dual-Sensor ESP32 Logging Rig:**
+  - **Outside Sensor (`DHT22 #1`):** Taped in the shade `10–15 cm` away from the crate (away from wet exhaust vents) to record real ambient `Temp_out` and `RH_out` automatically.
+  - **Inside Sensors (`DHT22 #2` + Upstream Gas Sensor):** Mounted inside the produce chamber (gas sensor centered **above** the banana stack, farthest from the side-wall scrubber) to log `Temp_in`, `RH_in`, and `Gas_ppm` every 15 minutes.
+
+### Step 7 — Test the Prototype in Two Real-World Scenarios & Collect CSV Logs
+Because commercial AgroCool bins serve both **stationary farm/packhouse storage** and **hot daytime lorry transport**, we test our physical prototype across **two complementary, rain-proof scenarios** so our real training CSV spans the full Malaysian temperature (`26–36 °C`) and humidity (`50–85% RH`) range:
+
+![Why We Test Two Scenarios: Climate Coverage for Real-Data ML Training](figures/two_scenario_test_profile.png)
+
+| Test Scenario | Real-World Equivalent | Safe Testing Location (Rain-Proof) | Target Ambient Climate | Duration & Protocol |
+| :--- | :--- | :--- | :---: | :--- |
+| **Scenario 1: Storage Mode** | Shaded farm packhouse / wholesale store | **Non-AC dorm room** *(AC OFF, window cracked so humid exhaust escapes)* | `26–31 °C`<br>`65–82% RH` | **4–6 days continuous** with green *Pisang Berangan* inside AgroCool + an **uncooled control bunch** from the exact same banana hand beside it. Log sensors every 15 min + take 1 daily photo & ripeness score (`1–7`) every morning when refilling water. |
+| **Scenario 2: Transport / Lorry Mode** | Covered Malaysian lorry bed at midday | **Covered outdoor corridor / shaded balcony** *(11:00 am – 4:00 pm)* **or** parked car in partial shade *(windows cracked `3–5 cm`, zero rain risk!)* | `32–36 °C`<br>`50–62% RH` | **1–2 sunny afternoons (`11 am – 4 pm`)** to capture peak thermal drop (`ΔT ≈ -6 to -7 °C`) and high-evaporation drip demand (`44–55 mL/h`) without exposing electronics to rain or direct UV. |
+
+### Step 8 — Merge CSV Logs & Upload Real Data to Retrain the ML Models
+Once Scenario 1 and Scenario 2 trials finish, we combine the ESP32 logs and daily banana ripeness labels into one unified CSV (`data/pisang_berangan_trial.csv`) with columns:
+`Timestamp, BatchID, Scenario, Temp_out, RH_out, Temp, RH, Gas, Thermal_Hours, Drip_mL_hr, Remaining_Hours`
+
+Then we replace the synthetic ("fake") baseline weights with **real hardware-calibrated weights**:
+1. **Freshness Grade Model (Shelf Life):** Upload the CSV in the Streamlit dashboard (**Management → Data & Weights**) or run:
+   ```bash
+   python ml/train_model.py --data data/pisang_berangan_trial.csv
+   ```
+   Uses **`GroupShuffleSplit` by `BatchID`** so accuracy (`R²`, `MAE`) is evaluated honestly on unseen banana batches, and outputs the 5 real raw-sensor weights (`bias, w_temp, w_rh, w_gas, w_thermal`).
+2. **Auto-Drip & Eco-Fan Controller:** Re-run `ml/train_controller.py` calibrated against the measured evaporation & temperature curves from Scenario 1 + Scenario 2 to update `ml/controller_weights.json`.
+
+### Step 9 — Flash the Calibrated Real-Data Equations Into ESP32 Firmware
+Finally, we paste the newly trained **5 freshness-grading weights** and **10 Auto-Drip / Eco-Fan weights** (`< 1 KB` total) directly into the ESP32 Arduino/C++ firmware:
+- **Zero cloud or Wi-Fi required:** Every 15 minutes, the ESP32 reads its live sensors, calculates **`Remaining_Hours` & Fruit Grade (`A–D`)** (see [determin_grade.md](determin_grade.md)), updates the OLED & Green/Yellow/Red LEDs, and adjusts the **`5 V` peristaltic pump pulse** (`s ON / 5 min`) and **`8025` fan PWM (`55–65%`)** automatically.
+- **Closed Digital-Twin Loop:** As additional batches are tested in the field, new CSV logs can be appended and retrained at any time to continuously sharpen accuracy!
 
 ---
 
@@ -123,8 +166,11 @@ flowchart TD
 
 | Study / Topic | Figure |
 | :--- | :--- |
-| **5-Step ML Digital Twin Creation Pipeline** | [`figures/ml_digital_twin_pipeline.png`](figures/ml_digital_twin_pipeline.png) |
-| **24-Hour Malaysian Day ML Auto-Drip vs. Fixed Valve** | [`figures/ml_24h_diurnal_simulation.png`](figures/ml_24h_diurnal_simulation.png) |
+| **Phase 1: 5-Step Synthetic ML Digital Twin Pipeline** | [`figures/ml_digital_twin_pipeline.png`](figures/ml_digital_twin_pipeline.png) |
+| **Phase 1: 24-Hour Malaysian Day ML Auto-Drip vs. Fixed Valve** | [`figures/ml_24h_diurnal_simulation.png`](figures/ml_24h_diurnal_simulation.png) |
+| **Phase 2: Prototype Testing → CSV → Retrain → ESP32 (Steps 6–9)** | [`figures/prototype_field_testing_workflow.png`](figures/prototype_field_testing_workflow.png) |
+| **Phase 2: Storage Mode vs. Hot-Lorry Transport Climate Coverage** | [`figures/two_scenario_test_profile.png`](figures/two_scenario_test_profile.png) |
 | **Water Dripping Rate vs. Humidity & Temperature** | [`figures/water_drip_optimization.png`](figures/water_drip_optimization.png) |
 | **Fan Speed & Electrical Watt Optimization** | [`figures/fan_speed_optimization.png`](figures/fan_speed_optimization.png) |
+| **Camera-Free Freshness Grade Determination & Equations** | See [Fruit Grade Determination Guide](determin_grade.md) |
 | **W/D Channel, Plate Gap & Working Split Studies** | See [Prototype Parametric Optimization Report](prototype_optimization_report.md) |

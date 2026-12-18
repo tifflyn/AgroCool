@@ -55,7 +55,7 @@ _mcycle_mod = _sync_local_module(
 _interactions_mod = _sync_local_module(_interactions_mod)
 _vault_3d_mod = _sync_local_module(
     _vault_3d_mod,
-    force_reload="ml_auto_drip" not in inspect.signature(_vault_3d_mod.render_vault_3d).parameters,
+    force_reload="show_ambient" not in inspect.signature(_vault_3d_mod.render_vault_3d).parameters,
 )
 
 from ml.train_controller import predict_ml_control
@@ -363,6 +363,7 @@ def render_3d(ctx: dict, height: int) -> None:
         camera_preset=st.session_state.cam_preset,
         exploded_default=bool(st.session_state.exploded_3d),
         height=height,
+        show_ambient=False,
     )
 
 
@@ -446,8 +447,8 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         st.markdown(
             f'<div class="farmer-card accent-top {anim}" style="animation-delay:120ms;">'
             f'<div class="farmer-eyebrow">Simple crate care</div>'
-            f'<div style="font-size:0.92rem; font-weight:800; color:#0369A1;">🌡️ {ctx["temp"]:.1f} °C inside '
-            f'<span style="color:#6B7A70; font-weight:500;">({ctx["temp"] - ctx["ambient"]:+.1f} °C vs outside)</span></div>'
+            f'<div style="font-size:0.92rem; font-weight:800; color:#0369A1;">🌡️ {ctx["temp"]:.1f} °C '
+            f'<span style="color:#6B7A70; font-weight:600;">· 💧 {ctx["rh"]:.0f}% RH inside</span></div>'
             f'<div class="care-row"><div class="care-head"><span>🚰 Water tank</span><span style="color:#0369A1;">{ctx["water_pct"]}%</span></div>'
             f'<div class="care-track"><div class="care-fill" style="width:{ctx["water_pct"]}%; background:linear-gradient(90deg,#38BDF8,#0284C7);"></div></div></div>'
             f'<div class="care-row"><div class="care-head"><span>🟣 Ethylene scrubber · {scrubber_state}</span><span style="color:#86198F;">{ctx["scrubber_pct"]}%</span></div>'
@@ -460,9 +461,6 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     k1, k2, k3 = st.columns(3, gap="medium")
     for col, chip in zip((k1, k2, k3), chips):
         col.markdown(chip, unsafe_allow_html=True)
-
-    if st.session_state.heatwave:
-        render_impact_strip(weights, ctx)
 
 
 @st.cache_data
