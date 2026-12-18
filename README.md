@@ -3,7 +3,8 @@
 **Team Name:** NOT A FRIDGE (`GSC26-055`)  
 **Challenge Area:** Global Sustainability Challenge (GSC) 2026–2027 — Climate Change Adaptation & Resilience (Food)  
 **Institution:** Universiti Teknologi Malaysia (UTM)  
-**Academic Advisor:** Dr. Muhammad Zulhilmi bin Ahmad
+**Academic Advisor:** Dr. Muhammad Zulhilmi bin Ahmad  
+**Live Web Dashboard:** [https://agrocool-ver1.streamlit.app/](https://agrocool-ver1.streamlit.app/)
 
 ---
 
@@ -94,6 +95,29 @@ pio device monitor
 
 ---
 
+## ☁️ Live Supabase Backend (`public.readings` + ESP32 Edge Function)
+
+`dashboard.py` connects out-of-the-box to the **AgroCool** Supabase project (`https://dqsbyampdopmislvhqwf.supabase.co`) using a strictly **read-only** publishable key enforced by Postgres Row-Level Security ([`supabase/schema.sql`](supabase/schema.sql)), and automatically falls back to `data/sample_trial.json` if offline.
+
+### Pushing Live Readings from the ESP32
+To keep database secret keys off the microcontroller, ESP32 writes go through the [`ingest-reading`](supabase/functions/ingest-reading/index.ts) Supabase Edge Function:
+
+1. **Set a device token once** in [Supabase Dashboard → Edge Functions → Secrets](https://supabase.com/dashboard/project/dqsbyampdopmislvhqwf/functions/secrets):
+   * Name: `ESP32_INGEST_TOKEN`
+   * Value: any strong token string shared only with your ESP32 firmware.
+2. **POST readings every 15 minutes** (whenever Wi-Fi/hotspot is available) to:
+   `https://dqsbyampdopmislvhqwf.supabase.co/functions/v1/ingest-reading`
+
+```powershell
+# Quick test from PowerShell / terminal
+curl -X POST "https://dqsbyampdopmislvhqwf.supabase.co/functions/v1/ingest-reading" `
+  -H "Content-Type: application/json" `
+  -H "x-device-token: <YOUR_ESP32_INGEST_TOKEN>" `
+  -d '{\"crate_id\":\"crate-01\",\"batch_id\":\"LIVE_Crate01\",\"temp\":23.8,\"rh\":88.0,\"gas\":134.0,\"thermal_hours\":217.7}'
+```
+
+---
+
 ## 🚀 Running the Web Apps Locally & Deploying Free on Streamlit Cloud
 
 ### Prerequisites
@@ -118,10 +142,12 @@ streamlit run agrocool_sim.py
 ```
 
 ### Deploy `dashboard.py` for Free (Public Phone Link via Streamlit Community Cloud)
-1. Push this repository (including `dashboard.py`, `requirements.txt`, `ml/train_model.py`, and `data/`) to GitHub.
+**Live App:** [https://agrocool-ver1.streamlit.app/](https://agrocool-ver1.streamlit.app/)
+
+1. Push this repository (including `dashboard.py`, `ui/`, `requirements.txt`, `ml/train_model.py`, and `data/`) to GitHub.
 2. Go to [share.streamlit.io](https://share.streamlit.io) and sign in with your GitHub account.
 3. Click **Create app** → choose your GitHub repository and branch → set **Main file path** to `dashboard.py` → click **Deploy!**.
-4. Share the generated `https://<your-app>.streamlit.app` URL (or turn it into a QR code) so anyone can open it on their phone without installing or running any code.
+4. Share the public URL ([https://agrocool-ver1.streamlit.app/](https://agrocool-ver1.streamlit.app/)) or turn it into a QR code so anyone can open it on their phone without installing or running any code.
 
 ---
 
