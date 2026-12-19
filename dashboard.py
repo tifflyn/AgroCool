@@ -149,6 +149,19 @@ DEFAULT_STATE = {
     "comm_gap_mm": 3.5,
     "comm_underplate_h": 45,
     "comm_scrubber": True,
+    # Shared ROI & OPEX defaults
+    "roi_preset": "Banana (Pisang Berangan / Mas)",
+    "roi_capex": 450.0,
+    "roi_p_normal": 5.00,
+    "roi_batch_kg": 7.5,
+    "roi_batches_mo": 8,
+    "roi_spoil_amb": 30,
+    "roi_spoil_cool": 8,
+    "roi_distress_bonus": 1.00,
+    "roi_kmno4_cost": 4.00,
+    "roi_kmno4_life": 3,
+    "roi_coir_cost": 6.00,
+    "roi_coir_life": 12,
 }
 for _k, _v in DEFAULT_STATE.items():
     st.session_state.setdefault(_k, _v.copy() if isinstance(_v, dict) else _v)
@@ -162,6 +175,9 @@ for _k in (
     "comm_load", "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
     "comm_lid_insul_mm", "comm_work_split", "comm_n_wet", "comm_pad_w", "comm_pad_l", "comm_gap_mm",
     "comm_underplate_h", "comm_scrubber",
+    "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
+    "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
+    "roi_kmno4_cost", "roi_kmno4_life", "roi_coir_cost", "roi_coir_life",
 ):
     if _k in st.session_state:
         st.session_state[_k] = st.session_state[_k]
@@ -191,11 +207,218 @@ GRADE_COLOR = {"A": LEAF, "B": "#D97706", "C": "#EA580C", "D": TOMATO}
 
 BANANA_KEY = "Banana (Pisang Berangan / Mas)"
 CROP_PRESETS = {
-    BANANA_KEY: {"price_rm_kg": 4.00, "fama_range": "RM 3.00–4.50/kg (farm-gate)", "batch_kg": 15.0, "batches_per_month": 8, "spoilage_ambient": 30, "spoilage_agrocool": 10, "distress_bonus": 0.50},
-    "Tomato (Tanah Tinggi / Lowland)": {"price_rm_kg": 4.00, "fama_range": "RM 2.50–5.00/kg (farm-gate)", "batch_kg": 15.0, "batches_per_month": 10, "spoilage_ambient": 35, "spoilage_agrocool": 12, "distress_bonus": 0.60},
-    "Red Chili (Cili Merah Kulai)": {"price_rm_kg": 9.00, "fama_range": "RM 7.00–11.00/kg (farm-gate)", "batch_kg": 10.0, "batches_per_month": 8, "spoilage_ambient": 28, "spoilage_agrocool": 10, "distress_bonus": 1.00},
-    "Mustard Greens (Sawi Hijau)": {"price_rm_kg": 3.20, "fama_range": "RM 2.00–4.00/kg (farm-gate)", "batch_kg": 12.0, "batches_per_month": 12, "spoilage_ambient": 40, "spoilage_agrocool": 15, "distress_bonus": 0.40},
+    BANANA_KEY: {"price_rm_kg": 5.00, "fama_range": "RM 4.00–5.50/kg (fresh farm-gate / retail)", "batch_kg": 7.5, "batches_per_month": 8, "spoilage_ambient": 30, "spoilage_agrocool": 8, "distress_bonus": 1.00},
+    "Tomato (Tanah Tinggi / Lowland)": {"price_rm_kg": 4.50, "fama_range": "RM 2.50–5.00/kg (farm-gate)", "batch_kg": 6.0, "batches_per_month": 10, "spoilage_ambient": 35, "spoilage_agrocool": 10, "distress_bonus": 0.80},
+    "Red Chili (Cili Merah Kulai)": {"price_rm_kg": 9.00, "fama_range": "RM 7.00–11.00/kg (farm-gate)", "batch_kg": 5.0, "batches_per_month": 8, "spoilage_ambient": 28, "spoilage_agrocool": 8, "distress_bonus": 1.20},
+    "Mustard Greens (Sawi Hijau)": {"price_rm_kg": 3.50, "fama_range": "RM 2.00–4.00/kg (farm-gate)", "batch_kg": 4.0, "batches_per_month": 12, "spoilage_ambient": 40, "spoilage_agrocool": 12, "distress_bonus": 0.50},
 }
+
+
+def compute_roi_metrics(
+    *,
+    produce_kg_per_batch: float = 7.5,
+    batches_per_month: int = 8,
+    spoil_no_cool: float = 0.30,
+    spoil_cool: float = 0.08,
+    p_normal: float = 5.00,
+    distress_bonus: float = 1.00,
+    capex: float = 450.00,
+    kmno4_cost: float = 4.00,
+    kmno4_life_batches: int = 3,
+    coir_cost: float = 6.00,
+    coir_life_batches: int = 12,
+    grade: str = "A",
+) -> dict:
+    """Single source of truth for non-double-counted Normal-Price ROI & OPEX metrics."""
+    q_batch = max(0.0, float(produce_kg_per_batch))
+    n_mo = max(1, int(batches_per_month))
+    q_mo = q_batch * n_mo
+
+    s0 = min(1.0, max(0.0, float(spoil_no_cool)))
+    s1 = min(1.0, max(0.0, float(spoil_cool)))
+    p_norm = max(0.0, float(p_normal))
+    b_val = min(max(0.0, float(distress_bonus)), p_norm)
+    p_dist = max(0.0, p_norm - b_val)
+    cap = max(0.0, float(capex))
+
+    k_cost = max(0.0, float(kmno4_cost))
+    k_life = max(1, int(kmno4_life_batches))
+    c_cost = max(0.0, float(coir_cost))
+    c_life = max(1, int(coir_life_batches))
+
+    kmno4_per_batch = k_cost / k_life
+    coir_per_batch = c_cost / c_life
+    opex_per_batch = kmno4_per_batch + coir_per_batch
+    opex_mo = opex_per_batch * n_mo
+
+    # Per-batch (Farmer Mode) with consistent Grade A-D adjustment
+    if grade in ("A", "B"):
+        s1_batch = s1
+        p_batch_achieved = p_norm
+        b_batch_eff = b_val
+        grade_note = "Fresh holdable quality — earns full normal market price (P_normal)."
+    elif grade == "C":
+        s1_batch = s1
+        p_batch_achieved = p_dist
+        b_batch_eff = 0.0
+        grade_note = "Grade C (sell today) — freshness hold bonus B is forfeited (sells at P_distress), but spoilage reduction still protects kg."
+    else:
+        s1_batch = max(s1, s0 * 0.75)
+        p_batch_achieved = p_dist
+        b_batch_eff = 0.0
+        grade_note = "Grade D (urgent spoilage risk) — freshness hold bonus forfeited and effective spoilage rises toward open-crate baseline."
+
+    saved_kg_batch = q_batch * (s0 - s1_batch)
+    baseline_sellable_kg_batch = q_batch * (1.0 - s0)
+    agrocool_sellable_kg_batch = q_batch * (1.0 - s1_batch)
+    open_crate_rev_batch = baseline_sellable_kg_batch * p_dist
+    est_crate_value_batch = agrocool_sellable_kg_batch * p_batch_achieved
+    gross_benefit_batch = (saved_kg_batch * p_batch_achieved) + (baseline_sellable_kg_batch * b_batch_eff)
+    net_protected_gain_batch = gross_benefit_batch - opex_per_batch
+
+    # Monthly & 12-Month (Management Mode steady-state AgroCool operation)
+    saved_kg_mo = q_mo * (s0 - s1)
+    saved_kg_yr = saved_kg_mo * 12.0
+    baseline_sellable_kg_mo = q_mo * (1.0 - s0)
+    agrocool_sellable_kg_mo = q_mo * (1.0 - s1)
+    open_crate_rev_mo = baseline_sellable_kg_mo * p_dist
+    agrocool_rev_mo = agrocool_sellable_kg_mo * p_norm
+    gross_benefit_mo = (saved_kg_mo * p_norm) + (baseline_sellable_kg_mo * b_val)
+    net_benefit_mo = gross_benefit_mo - opex_mo
+    annual_net_benefit = net_benefit_mo * 12.0
+    net_profit_1yr = annual_net_benefit - cap
+    roi_1yr_pct = (net_profit_1yr / cap) * 100.0 if cap > 0 else 0.0
+    payback_months = (cap / net_benefit_mo) if net_benefit_mo > 0 else None
+
+    return {
+        "q_batch": q_batch,
+        "n_mo": n_mo,
+        "q_mo": q_mo,
+        "s0": s0,
+        "s1": s1,
+        "s1_batch": s1_batch,
+        "p_normal": p_norm,
+        "distress_bonus": b_val,
+        "p_distress": p_dist,
+        "p_batch_achieved": p_batch_achieved,
+        "b_batch_eff": b_batch_eff,
+        "grade": grade,
+        "grade_note": grade_note,
+        "capex": cap,
+        "kmno4_cost": k_cost,
+        "kmno4_life": k_life,
+        "coir_cost": c_cost,
+        "coir_life": c_life,
+        "kmno4_per_batch": kmno4_per_batch,
+        "coir_per_batch": coir_per_batch,
+        "opex_per_batch": opex_per_batch,
+        "opex_mo": opex_mo,
+        # Farmer per-batch
+        "saved_kg_batch": saved_kg_batch,
+        "baseline_sellable_kg_batch": baseline_sellable_kg_batch,
+        "agrocool_sellable_kg_batch": agrocool_sellable_kg_batch,
+        "open_crate_rev_batch": open_crate_rev_batch,
+        "est_crate_value_batch": est_crate_value_batch,
+        "gross_benefit_batch": gross_benefit_batch,
+        "net_protected_gain_batch": net_protected_gain_batch,
+        # Management monthly / annual
+        "saved_kg_mo": saved_kg_mo,
+        "saved_kg_yr": saved_kg_yr,
+        "baseline_sellable_kg_mo": baseline_sellable_kg_mo,
+        "agrocool_sellable_kg_mo": agrocool_sellable_kg_mo,
+        "open_crate_rev_mo": open_crate_rev_mo,
+        "agrocool_rev_mo": agrocool_rev_mo,
+        "gross_benefit_mo": gross_benefit_mo,
+        "net_benefit_mo": net_benefit_mo,
+        "annual_net_benefit": annual_net_benefit,
+        "net_profit_1yr": net_profit_1yr,
+        "roi_1yr_pct": roi_1yr_pct,
+        "payback_months": payback_months,
+    }
+
+
+@st.dialog("Per-Batch Value & Protected Gain Formula", width="large")
+def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
+    st.caption(f"Live breakdown for **{crate_label} · {crop_label}** (`{m['q_batch']:.1f} kg`, **Grade {m['grade']}**) — {m['grade_note']}")
+
+    st.markdown("#### 1. Symbolic Formulas")
+    st.latex(r"\text{Est. Crate Value} = Q_{\text{batch}}(1 - s_1) \times P_{\text{achieved}}")
+    st.latex(r"\text{Gross Gain}_{\text{batch}} = \left(Q_{\text{saved}} \times P_{\text{achieved}}\right) + \left(Q_{\text{base}} \times B_{\text{eff}}\right)")
+    st.latex(r"\text{OPEX}_{\text{batch}} = \frac{\text{KMnO}_4\text{ Cost}}{\text{Life}_{\text{KMnO}_4}} + \frac{\text{Coir Cost}}{\text{Life}_{\text{coir}}}")
+    st.latex(r"\text{Net Protected Gain}_{\text{batch}} = \text{Gross Gain}_{\text{batch}} - \text{OPEX}_{\text{batch}}")
+    st.info("Hardware CAPEX is excluded from per-batch farmer earnings because the AgroCool crate is a reusable multi-year asset — full CAPEX payback & 1-year ROI are tracked in **Management Mode → ROI & Climate**.")
+
+    st.markdown("#### 2. Live-Substituted Calculation")
+    st.markdown(
+        f"- **Est. Crate Value:** `{m['agrocool_sellable_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f} =` **RM {m['est_crate_value_batch']:.2f}**\n"
+        f"- **Open-Crate Baseline Revenue:** `{m['baseline_sellable_kg_batch']:.2f} kg × RM {m['p_distress']:.2f} =` **RM {m['open_crate_rev_batch']:.2f}**\n"
+        f"- **Gross Gain (Per Batch):** `({m['saved_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f}) + ({m['baseline_sellable_kg_batch']:.2f} kg × RM {m['b_batch_eff']:.2f}) = RM {m['saved_kg_batch'] * m['p_batch_achieved']:.2f} + RM {m['baseline_sellable_kg_batch'] * m['b_batch_eff']:.2f} =` **RM {m['gross_benefit_batch']:.2f}**\n"
+        f"- **Consumables OPEX (Per Batch):** `(RM {m['kmno4_cost']:.2f} / {m['kmno4_life']}) + (RM {m['coir_cost']:.2f} / {m['coir_life']}) = RM {m['kmno4_per_batch']:.2f} + RM {m['coir_per_batch']:.2f} =` **RM {m['opex_per_batch']:.2f}**\n"
+        f"- **Net Protected Gain:** `RM {m['gross_benefit_batch']:.2f} − RM {m['opex_per_batch']:.2f} =` **RM {m['net_protected_gain_batch']:.2f} / batch**"
+    )
+
+    st.success(
+        f"**Zero Double-Counting Cross-Check:**  \n"
+        f"`AgroCool Crate Value − Open-Crate Revenue = RM {m['est_crate_value_batch']:.2f} − RM {m['open_crate_rev_batch']:.2f} = RM {m['est_crate_value_batch'] - m['open_crate_rev_batch']:.2f}` "
+        f"(matches Gross Gain `RM {m['gross_benefit_batch']:.2f}` exactly)."
+    )
+
+    st.markdown("#### 3. Variable Glossary")
+    st.markdown(
+        f"| Symbol | Meaning | Current Value |\n"
+        f"| :--- | :--- | :--- |\n"
+        f"| $Q_{{\\text{{batch}}}}$ | Produce weight in crate | `{m['q_batch']:.1f} kg` |\n"
+        f"| $s_0,\\ s_1$ | Spoilage rate (no cooling vs. AgroCool) | `{m['s0']*100:.0f}%` / `{m['s1_batch']*100:.0f}%` |\n"
+        f"| $P_{{\\text{{normal}}}}$ | Fresh market selling price | `RM {m['p_normal']:.2f}/kg` |\n"
+        f"| $B$ | Distress-sale discount avoided | `RM {m['distress_bonus']:.2f}/kg` (eff. `RM {m['b_batch_eff']:.2f}`) |\n"
+        f"| $P_{{\\text{{distress}}}}$ | Baseline distressed price ($P_{{\\text{{normal}}}} - B$) | `RM {m['p_distress']:.2f}/kg` |\n"
+        f"| Solar Power | Off-grid 12W solar lid electricity cost | `RM 0.00` |"
+    )
+    st.caption("Note: Water consumption cost (< RM 0.10/mo) is negligible. Default spoilage rates can be replaced directly with measured bench-trial values in Management Mode.")
+
+
+@st.dialog("Management ROI & Maintenance Formula", width="large")
+def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
+    st.caption(f"Opened from **{focus_label}** · Monthly throughput `{m['q_mo']:.1f} kg/mo` (`{m['q_batch']:.1f} kg × {m['n_mo']} batches`)")
+
+    st.markdown("#### 1. Symbolic Formulas (Normal-Price Non-Double-Counted Form)")
+    st.latex(r"\text{Gross Benefit}_{\text{mo}} = \left(Q_{\text{saved,mo}} \times P_{\text{normal}}\right) + \left(Q_{\text{base,mo}} \times B\right)")
+    st.latex(r"\text{OPEX}_{\text{mo}} = \left(\frac{\text{KMnO}_4\text{ Cost}}{\text{Life}_{\text{KMnO}_4}} + \frac{\text{Coir Cost}}{\text{Life}_{\text{coir}}}\right) \times N_{\text{batches/mo}}")
+    st.latex(r"\text{Net Benefit}_{\text{mo}} = \text{Gross Benefit}_{\text{mo}} - \text{OPEX}_{\text{mo}}")
+    st.latex(r"\text{1-Yr Net Profit} = (\text{Net Benefit}_{\text{mo}} \times 12) - \text{CAPEX}")
+    st.latex(r"\text{1-Yr ROI (\%)} = \frac{\text{1-Yr Net Profit}}{\text{CAPEX}} \times 100\%, \qquad \text{Payback (mo)} = \frac{\text{CAPEX}}{\text{Net Benefit}_{\text{mo}}}")
+
+    st.markdown("#### 2. Live-Substituted Calculation")
+    payback_str = f"**{m['payback_months']:.1f} months**" if m["payback_months"] is not None else "**N/A (No payback)**"
+    st.markdown(
+        f"- **Gross Benefit / mo:** `({m['saved_kg_mo']:.2f} kg × RM {m['p_normal']:.2f}) + ({m['baseline_sellable_kg_mo']:.2f} kg × RM {m['distress_bonus']:.2f}) = RM {m['saved_kg_mo'] * m['p_normal']:.2f} + RM {m['baseline_sellable_kg_mo'] * m['distress_bonus']:.2f} =` **RM {m['gross_benefit_mo']:.2f}/mo**\n"
+        f"- **Maintenance OPEX / mo:** `(RM {m['kmno4_cost']:.2f}/{m['kmno4_life']} + RM {m['coir_cost']:.2f}/{m['coir_life']}) × {m['n_mo']} = RM {m['opex_per_batch']:.2f} × {m['n_mo']} =` **RM {m['opex_mo']:.2f}/mo**\n"
+        f"- **Net Monthly Benefit:** `RM {m['gross_benefit_mo']:.2f} − RM {m['opex_mo']:.2f} =` **RM {m['net_benefit_mo']:.2f}/mo**\n"
+        f"- **1-Yr Net Profit:** `(RM {m['net_benefit_mo']:.2f} × 12) − RM {m['capex']:.2f} = RM {m['annual_net_benefit']:.2f} − RM {m['capex']:.2f} =` **RM {m['net_profit_1yr']:.2f}**\n"
+        f"- **1-Yr ROI:** `(RM {m['net_profit_1yr']:.2f} / RM {m['capex']:.2f}) × 100% =` **{m['roi_1yr_pct']:.1f}%**\n"
+        f"- **Payback Period:** `RM {m['capex']:.2f} / RM {m['net_benefit_mo']:.2f} =` {payback_str}"
+    )
+
+    st.success(
+        f"**Zero Double-Counting Cross-Check:**  \n"
+        f"`AgroCool Revenue − Open-Crate Revenue = RM {m['agrocool_rev_mo']:.2f} − RM {m['open_crate_rev_mo']:.2f} = RM {m['agrocool_rev_mo'] - m['open_crate_rev_mo']:.2f}/mo` "
+        f"(matches Gross Benefit `RM {m['gross_benefit_mo']:.2f}/mo` exactly)."
+    )
+
+    st.markdown("#### 3. Variable Glossary")
+    st.markdown(
+        f"| Symbol | Meaning | Current Value |\n"
+        f"| :--- | :--- | :--- |\n"
+        f"| $Q_{{\\text{{mo}}}}$ | Monthly produce throughput | `{m['q_mo']:.1f} kg/mo` (`{m['q_batch']:.1f} kg × {m['n_mo']}`) |\n"
+        f"| $s_0,\\ s_1$ | Spoilage rate (no cooling vs. AgroCool) | `{m['s0']*100:.0f}%` / `{m['s1']*100:.0f}%` |\n"
+        f"| $P_{{\\text{{normal}}}}$ | Fresh market selling price | `RM {m['p_normal']:.2f}/kg` |\n"
+        f"| $B$ | Distress-sale discount avoided | `RM {m['distress_bonus']:.2f}/kg` |\n"
+        f"| $P_{{\\text{{distress}}}}$ | Baseline distressed price ($P_{{\\text{{normal}}}} - B$) | `RM {m['p_distress']:.2f}/kg` |\n"
+        f"| CAPEX | AgroCool build / manufacturing cost | `RM {m['capex']:.2f}` |\n"
+        f"| OPEX | KMnO₄ (`RM {m['kmno4_cost']:.2f}/{m['kmno4_life']}` batches) + Coir (`RM {m['coir_cost']:.2f}/{m['coir_life']}` batches) | `RM {m['opex_per_batch']:.2f}/batch` (`RM {m['opex_mo']:.2f}/mo`) |\n"
+        f"| Solar Power | Off-grid 12W solar lid electricity cost | `RM 0.00` |"
+    )
+    st.caption("Note: Evaporative water cost (< RM 0.10/mo) is negligible. Default spoilage rates can be replaced directly with measured bench-trial values.")
 
 OPEN_CRATE_RH = 62.0  # typical outdoor afternoon humidity used for the open-crate baseline
 DATA_DIR = Path(__file__).parent / "data"
@@ -710,9 +933,20 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     st.session_state._last_mgmt_crate_idx = active_idx
     grade = ctx["grade"]
     preset = CROP_PRESETS[sel["preset_key"]]
-    grade_val_factor = {"A": 1.0, "B": 0.75, "C": 0.35, "D": 0.0}.get(grade, 1.0)
-    crate_val_rm = sel["weight_kg"] * preset["price_rm_kg"]
-    protected_rm = sel["weight_kg"] * preset["distress_bonus"] * grade_val_factor
+    farmer_roi = compute_roi_metrics(
+        produce_kg_per_batch=sel["weight_kg"],
+        batches_per_month=int(st.session_state.roi_batches_mo),
+        spoil_no_cool=preset["spoilage_ambient"] / 100.0,
+        spoil_cool=preset["spoilage_agrocool"] / 100.0,
+        p_normal=float(preset["price_rm_kg"]),
+        distress_bonus=float(preset["distress_bonus"]),
+        capex=float(st.session_state.roi_capex),
+        kmno4_cost=float(st.session_state.roi_kmno4_cost),
+        kmno4_life_batches=int(st.session_state.roi_kmno4_life),
+        coir_cost=float(st.session_state.roi_coir_cost),
+        coir_life_batches=int(st.session_state.roi_coir_life),
+        grade=grade,
+    )
 
     # --- Middle Hero Row (2.25 : 1 scale matching Management Mode, equal 525 px height) ---
     hero_l, hero_r = st.columns([2.25, 1], gap="medium")
@@ -742,8 +976,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         elif sel["intake_mode"] == "fresh":
             intake_badge_html = '<span class="intake-badge fresh">Intake: Freshly Picked (0 °C·h)</span>'
         st.markdown(
-            f'<div class="hero-decision-card accent-top {anim}">'
-            f'<div>'
+            f'<div class="farmer-card accent-top {anim}" style="height:auto; margin-bottom:10px;">'
             f'<div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px;">'
             f'<div><div class="farmer-eyebrow">Primary decision · {sel["crate_id"]}</div>'
             f'<div class="farmer-big-num">{hours_html}</div>'
@@ -756,15 +989,31 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             f'{intake_badge_html}</div>'
             f'<div style="font-size:0.94rem; font-weight:700; color:var(--ink); margin-top:12px; line-height:1.4;">{ADVICE[grade]}</div>'
             f'{countdown}'
-            f'</div>'
-            f'<div class="micro-roi-box">'
-            f'<div class="farmer-eyebrow" style="margin-bottom:2px;">Est. crate value &amp; protected gain</div>'
-            f'<div class="micro-roi-val">RM {crate_val_rm:.2f}</div>'
-            f'<div class="micro-roi-gain">+RM {protected_rm:.2f} protected vs. distress sale</div>'
-            f'<div class="est-note" style="margin-top:6px;">{sel["weight_kg"]:.1f} kg {sel["crop_short"]} · FAMA farm-gate rate (RM {preset["price_rm_kg"]:.2f}/kg)</div>'
-            f'</div></div>',
+            f'</div>',
             unsafe_allow_html=True,
         )
+
+        # Native bordered Micro-ROI card with top-right "?" button -> @st.dialog
+        with st.container(border=True):
+            fh_l, fh_r = st.columns([0.84, 0.16], vertical_alignment="top")
+            fh_l.markdown(
+                '<div class="farmer-eyebrow" style="margin-bottom:0;">Est. crate value &amp; net gain</div>',
+                unsafe_allow_html=True,
+            )
+            if fh_r.button("?", key="roi_help_farmer_batch", help="View formula & calculation breakdown"):
+                show_farmer_roi_dialog(farmer_roi, sel["crate_id"], sel["crop_short"])
+            net_gain = farmer_roi["net_protected_gain_batch"]
+            gain_bg = "#DCFCE7" if net_gain >= 0 else "#FEE2E2"
+            gain_fg = "#166534" if net_gain >= 0 else "#B91C1C"
+            gain_sign = "+" if net_gain >= 0 else "-"
+            st.markdown(
+                f'<div class="micro-roi-val" style="margin-top:2px;">RM {farmer_roi["est_crate_value_batch"]:.2f}</div>'
+                f'<div class="micro-roi-gain" style="background:{gain_bg}; color:{gain_fg};">'
+                f'{gain_sign}RM {abs(net_gain):.2f} net protected vs. open crate (RM {farmer_roi["open_crate_rev_batch"]:.2f})</div>'
+                f'<div class="est-note" style="margin-top:6px;">Gross gain RM {farmer_roi["gross_benefit_batch"]:.2f} − OPEX RM {farmer_roi["opex_per_batch"]:.2f}/batch · '
+                f'{sel["weight_kg"]:.1f} kg {sel["crop_short"]} (RM {farmer_roi["p_batch_achieved"]:.2f}/kg)</div>',
+                unsafe_allow_html=True,
+            )
 
     st.write("")
 
@@ -1674,57 +1923,151 @@ def render_trends_view(df: pd.DataFrame, weights: dict, sel_batch=None) -> None:
     st.dataframe(summary, width="stretch", hide_index=True)
 
 
+def _on_roi_preset_change() -> None:
+    p = CROP_PRESETS[st.session_state.roi_preset]
+    st.session_state.roi_p_normal = float(p["price_rm_kg"])
+    st.session_state.roi_batch_kg = float(p["batch_kg"])
+    st.session_state.roi_batches_mo = int(p["batches_per_month"])
+    st.session_state.roi_spoil_amb = int(p["spoilage_ambient"])
+    st.session_state.roi_spoil_cool = int(p["spoilage_agrocool"])
+    st.session_state.roi_distress_bonus = float(p["distress_bonus"])
+
+
+def _render_roi_kpi_card_with_help(
+    *,
+    label: str,
+    value_text: str,
+    badge_text: str,
+    badge_cls: str,
+    btn_key: str,
+    metrics: dict,
+) -> None:
+    with st.container(border=True):
+        h_l, h_r = st.columns([0.84, 0.16], vertical_alignment="top")
+        h_l.markdown(f'<div class="kpi-label" style="margin-top:4px;">{label}</div>', unsafe_allow_html=True)
+        if h_r.button("?", key=btn_key, help="View formula & calculation breakdown"):
+            show_mgmt_roi_dialog(metrics, label)
+        st.markdown(
+            f'<div class="kpi-value" style="margin-top:2px;">{value_text}</div>'
+            f'<span class="kpi-badge {badge_cls}">{badge_text}</span>',
+            unsafe_allow_html=True,
+        )
+
+
 def render_roi_view() -> None:
     left, right = st.columns([1.05, 1.55], gap="large")
     with left:
         st.markdown('<div class="sec-title" style="margin-top:0;">Malaysian farm & crop assumptions</div>', unsafe_allow_html=True)
-        preset_name = st.selectbox("Malaysian crop preset", list(CROP_PRESETS.keys()))
+        preset_name = st.selectbox("Malaysian crop preset", list(CROP_PRESETS.keys()), key="roi_preset", on_change=_on_roi_preset_change)
         preset = CROP_PRESETS[preset_name]
         st.caption(f"FAMA reference range: **{preset['fama_range']}**")
         p1, p2 = st.columns(2)
-        crate_cost = p1.number_input("Crate cost (RM)", 150.0, 2000.0, 500.0, 25.0)
-        price_per_kg = p2.number_input("Farm-gate price (RM/kg)", 1.0, 30.0, float(preset["price_rm_kg"]), 0.20)
-        batch_kg = st.slider("Produce per batch (kg)", 5.0, 35.0, float(preset["batch_kg"]), 1.0)
-        batches_mo = st.slider("Batches per month", 2, 24, int(preset["batches_per_month"]), 1)
+        crate_cost = p1.number_input("Manufacturing CAPEX (RM)", 150.0, 2000.0, step=25.0, key="roi_capex")
+        p_normal = p2.number_input("Normal market price P_normal (RM/kg)", 1.0, 30.0, step=0.20, key="roi_p_normal")
+        batch_kg = st.slider("Produce per batch (kg)", 2.5, 35.0, step=0.5, key="roi_batch_kg")
+        batches_mo = st.slider("Batches per month", 2, 24, step=1, key="roi_batches_mo")
         s1, s2 = st.columns(2)
-        spoil_amb = s1.slider("Spoilage: no cooling (%)", 10, 60, int(preset["spoilage_ambient"]), 1)
-        spoil_cool = s2.slider("Spoilage: AgroCool (%)", 0, 30, int(preset["spoilage_agrocool"]), 1)
-        distress_bonus = st.slider("Distress-sale price gain (RM/kg)", 0.0, 3.0, float(preset["distress_bonus"]), 0.10,
-                                   help="Extra RM/kg earned by holding Grade-A produce 2–3 days instead of selling cheap on harvest day.")
+        spoil_amb = s1.slider("Spoilage: no cooling (%)", 10, 60, step=1, key="roi_spoil_amb")
+        spoil_cool = s2.slider("Spoilage: AgroCool (%)", 0, 30, step=1, key="roi_spoil_cool")
+        max_b = max(0.1, float(p_normal))
+        if float(st.session_state.roi_distress_bonus) > max_b:
+            st.session_state.roi_distress_bonus = max_b
+        distress_bonus = st.slider(
+            "Distress-sale discount avoided B (RM/kg)", 0.0, min(5.0, max_b), step=0.10, key="roi_distress_bonus",
+            help="Derived distressed price P_distress = max(0, P_normal − B). Avoids double-counting saved produce.",
+        )
+        st.caption(f"Derived baseline distressed price: **`P_distress = RM {max(0.0, p_normal - distress_bonus):.2f}/kg`**")
 
-    monthly_kg = batch_kg * batches_mo
-    saved_kg_mo = monthly_kg * max(0.0, (spoil_amb - spoil_cool) / 100.0)
-    saved_kg_yr = saved_kg_mo * 12.0
-    sellable_kg_cool_mo = monthly_kg * (1.0 - spoil_cool / 100.0)
-    extra_income_mo = saved_kg_mo * price_per_kg + sellable_kg_cool_mo * distress_bonus
-    annual_extra = extra_income_mo * 12.0
-    net_yr1 = annual_extra - crate_cost
-    roi_pct = (net_yr1 / crate_cost) * 100.0 if crate_cost > 0 else 0.0
-    payback = (crate_cost / extra_income_mo) if extra_income_mo > 0 else float("inf")
+        with st.expander("Maintenance / OPEX (Consumables)", expanded=True):
+            o1, o2 = st.columns(2)
+            kmno4_cost = o1.number_input("KMnO₄ refill cost (RM)", 0.0, 50.0, step=0.50, key="roi_kmno4_cost")
+            kmno4_life = o2.number_input("KMnO₄ life (batches)", 1, 30, step=1, key="roi_kmno4_life")
+            o3, o4 = st.columns(2)
+            coir_cost = o3.number_input("Coir / wet pad cost (RM)", 0.0, 50.0, step=0.50, key="roi_coir_cost")
+            coir_life = o4.number_input("Coir pad life (batches)", 1, 60, step=1, key="roi_coir_life")
+            st.caption("Electricity: **RM 0** (off-grid 12W solar lid) · Water: **negligible** (< RM 0.10/mo).")
+
+    m = compute_roi_metrics(
+        produce_kg_per_batch=float(batch_kg),
+        batches_per_month=int(batches_mo),
+        spoil_no_cool=float(spoil_amb) / 100.0,
+        spoil_cool=float(spoil_cool) / 100.0,
+        p_normal=float(p_normal),
+        distress_bonus=float(distress_bonus),
+        capex=float(crate_cost),
+        kmno4_cost=float(kmno4_cost),
+        kmno4_life_batches=int(kmno4_life),
+        coir_cost=float(coir_cost),
+        coir_life_batches=int(coir_life),
+    )
 
     with right:
-        r1, r2 = st.columns(2)
-        r1.markdown(render_kpi_card(label="Monthly extra income", value_html=animated_number_span(extra_income_mo, decimals=0, prefix="RM ", comma=True, animate_now=animate_now),
-                                    badge_text=f"RM {annual_extra:,.0f} / year", badge_cls="badge-green", icon=_SVG["dollar"], icon_bg="#DCFCE7", animate_now=animate_now, stagger_idx=0), unsafe_allow_html=True)
-        payback_html = animated_number_span(payback, decimals=1, suffix=" mos", animate_now=animate_now) if np.isfinite(payback) else "N/A"
-        r2.markdown(render_kpi_card(label="Payback period", value_html=payback_html, badge_text=f"1-yr net RM {net_yr1:,.0f} ({roi_pct:.0f}% ROI)", badge_cls="badge-purple",
-                                    icon=_SVG["clock"], icon_bg="#FAE8FF", animate_now=animate_now, stagger_idx=1), unsafe_allow_html=True)
+        r1, r2 = st.columns(2, gap="small")
+        with r1:
+            _render_roi_kpi_card_with_help(
+                label="Net monthly benefit",
+                value_text=f"RM {m['net_benefit_mo']:,.2f} / mo",
+                badge_text=f"Gross RM {m['gross_benefit_mo']:,.2f} − OPEX RM {m['opex_mo']:,.2f}",
+                badge_cls="badge-green" if m["net_benefit_mo"] > 0 else "badge-red",
+                btn_key="roi_help_mgmt_net",
+                metrics=m,
+            )
+        with r2:
+            payback_str = f"{m['payback_months']:.1f} mos" if m["payback_months"] is not None else "N/A (No payback)"
+            _render_roi_kpi_card_with_help(
+                label="Payback period",
+                value_text=payback_str,
+                badge_text=f"CAPEX RM {m['capex']:,.0f} · {m['roi_1yr_pct']:.1f}% 1-yr ROI",
+                badge_cls="badge-purple" if m["payback_months"] is not None else "badge-red",
+                btn_key="roi_help_mgmt_payback",
+                metrics=m,
+            )
+
+        r3, r4 = st.columns(2, gap="small")
+        with r3:
+            _render_roi_kpi_card_with_help(
+                label="1-Year net profit",
+                value_text=f"RM {m['net_profit_1yr']:,.2f}",
+                badge_text=f"12-mo Net RM {m['annual_net_benefit']:,.2f} − RM {m['capex']:,.0f} CAPEX",
+                badge_cls="badge-aqua" if m["net_profit_1yr"] >= 0 else "badge-red",
+                btn_key="roi_help_mgmt_profit",
+                metrics=m,
+            )
+        with r4:
+            _render_roi_kpi_card_with_help(
+                label="Monthly OPEX (consumables)",
+                value_text=f"RM {m['opex_mo']:,.2f} / mo",
+                badge_text=f"RM {m['opex_per_batch']:.2f}/batch · Solar RM 0",
+                badge_cls="badge-amber",
+                btn_key="roi_help_mgmt_opex",
+                metrics=m,
+            )
+
         st.markdown(
             f'<div class="climate-banner"><div><div style="font-size:0.74rem; text-transform:uppercase; letter-spacing:0.06em; opacity:0.86;">Annual climate &amp; food security impact</div>'
-            f'<div style="font-size:1.03rem; margin-top:3px;">Prevents <strong>{saved_kg_yr:.0f} kg/year</strong> of produce spoilage &amp; avoids ~<strong>{saved_kg_yr:.0f} kg CO₂e/year</strong></div></div>'
+            f'<div style="font-size:1.03rem; margin-top:3px;">Prevents <strong>{m["saved_kg_yr"]:.0f} kg/year</strong> of produce spoilage &amp; avoids ~<strong>{m["saved_kg_yr"]:.0f} kg CO₂e/year</strong></div></div>'
             f'</div>',
             unsafe_allow_html=True,
         )
         months = list(range(0, 13))
-        cum = [-crate_cost + m * extra_income_mo for m in months]
-        fig = go.Figure(go.Scatter(x=months, y=cum, mode="lines+markers", name="Cumulative net profit (RM)", line=dict(color=LEAF, width=3),
-                                   marker=dict(size=6, color=LEAF), fill="tozeroy", fillcolor="rgba(31,122,77,0.10)"))
-        fig.add_hline(y=0, line_dash="dash", line_color="#B8AD98", annotation_text="Break-even", annotation_position="top left", annotation_font=dict(size=10, color="#6B7A70"))
-        style_plotly(fig, "12-month farmer cashflow & break-even", "Month", "Cumulative net profit (RM)", height=330, legend=False)
+        cum = [-m["capex"] + mo * m["net_benefit_mo"] for mo in months]
+        fig = go.Figure(go.Scatter(
+            x=months, y=cum, mode="lines+markers", name="Cumulative net profit (RM)",
+            line=dict(color=LEAF, width=3), marker=dict(size=6, color=LEAF),
+            fill="tozeroy", fillcolor="rgba(21,128,61,0.10)",
+        ))
+        fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", annotation_text="Break-even", annotation_position="top left", annotation_font=dict(size=10, color="#475569"))
+        if m["payback_months"] is not None and 0.0 < m["payback_months"] <= 12.0:
+            fig.add_vline(
+                x=m["payback_months"], line_dash="dot", line_color=MANGO, line_width=1.5,
+                annotation_text=f"Payback {m['payback_months']:.1f} mo", annotation_position="bottom right",
+                annotation_font=dict(size=10, color="#92400E"),
+            )
+        style_plotly(fig, "12-month farmer cashflow & break-even (net of OPEX)", "Month", "Cumulative net profit (RM)", height=330, legend=False, right_margin=32)
         with chart_container("roi_cash", animate_now):
             st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
-    with st.expander("📚 Data sources & methodology (Malaysian crop presets & climate impact)"):
+    with st.expander("Data sources & methodology (Malaysian crop presets & climate impact)"):
         st.markdown(
             "* **Crop farm-gate price presets:** typical farm-gate (*Peringkat Ladang*) ranges published by **FAMA** (Federal Agricultural Marketing Authority Malaysia) via its Agri Market Information portal ([fama.gov.my](https://www.fama.gov.my)). Farmers can override any preset with their own price.\n"
             "* **Post-harvest loss benchmarks (20–40%):** based on **FAO** SDG Indicator 12.3 and tropical fruit & vegetable post-harvest loss assessments ([fao.org](https://www.fao.org)).\n"

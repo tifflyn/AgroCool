@@ -105,6 +105,12 @@ def handle_action(name: str) -> None:
         ss.farmer_grade_filter = "all"
         ss.farmer_intake_mode = {0: None, 1: None, 2: None, 3: None}
         ss.farmer_thermal_offset = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0}
+        for _rk in (
+            "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
+            "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
+            "roi_kmno4_cost", "roi_kmno4_life", "roi_coir_cost", "roi_coir_life",
+        ):
+            ss.pop(_rk, None)
         ss.pop("sel_batch", None)
         ss.pop("sel_step", None)
     elif name.startswith("farmer_crate_"):
@@ -163,6 +169,24 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .intake-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; margin-top:8px; margin-left:6px; }
 .intake-badge.fresh { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; }
 .intake-badge.day-old { background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; }
+
+/* Compact circular "?" info icon buttons inside ROI cards */
+[class*="st-key-roi_help_"] { display:flex; justify-content:flex-end; }
+[class*="st-key-roi_help_"] button {
+  width:28px !important; min-width:28px !important; max-width:28px !important;
+  height:28px !important; min-height:28px !important; padding:0 !important;
+  border-radius:999px !important; background:#FFFFFF !important; color:#475569 !important;
+  border:1px solid #E2E8E4 !important; box-shadow:0 1px 2px rgba(15,23,42,0.06) !important;
+  font-size:0.78rem !important; font-weight:800 !important; line-height:1 !important;
+}
+[class*="st-key-roi_help_"] button p { color:#475569 !important; font-size:0.78rem !important; font-weight:800 !important; margin:0 !important; }
+[class*="st-key-roi_help_"] button:hover {
+  border-color:#15803D !important; color:#15803D !important; background:#F0FDF4 !important;
+  filter:none !important; transform:translateY(-1px) !important;
+  box-shadow:0 3px 8px rgba(21,128,61,0.14) !important;
+}
+[class*="st-key-roi_help_"] button:hover p { color:#15803D !important; }
+[class*="st-key-roi_help_"] button:active { transform:translateY(0) !important; box-shadow:none !important; }
 
 /* Keep segmented control borders & left/right edges unclipped */
 [data-testid="stSegmentedControl"],
