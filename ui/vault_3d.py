@@ -116,14 +116,14 @@ _TEMPLATE = r"""<!DOCTYPE html>
 
   .callout {
     position: absolute; right: 12px; bottom: 46px; z-index: 12; width: min(290px, calc(100% - 24px)); display: none;
-    background: rgba(255,255,255,0.97); border: 1px solid #F0E6D6; border-left: 4px solid #F59E0B; border-radius: 13px;
-    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(28,43,34,0.14);
+    background: #FFFFFF; border: 1px solid #E2E8E4; border-left: 4px solid #15803D; border-radius: 13px;
+    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
   }
   .callout.open { display: block; }
-  .co-title { font-size: 12.5px; font-weight: 800; color: #1C2B22; padding-right: 18px; }
-  .co-desc { font-size: 11px; color: #4B5A51; margin-top: 3px; line-height: 1.4; }
-  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #14573A; margin-top: 5px; }
-  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #6B7A70; cursor: pointer; }
+  .co-title { font-size: 12.5px; font-weight: 800; color: #0F172A; padding-right: 18px; }
+  .co-desc { font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.4; }
+  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #166534; margin-top: 5px; }
+  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #64748B; cursor: pointer; }
 
   @media (max-width: 640px) {
     .toolbar { padding: 6px 8px; gap: 6px; }

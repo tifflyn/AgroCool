@@ -63,7 +63,7 @@ PALETTE_ITEMS = [
 ACTION_NAMES = (
     [f"nav_{k}" for k, _ in NAV_ITEMS]
     + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo",
-       "farmer_crate_0", "farmer_crate_1", "farmer_crate_2",
+       "farmer_crate_0", "farmer_crate_1", "farmer_crate_2", "farmer_crate_3",
        "farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
 )
 
@@ -102,6 +102,9 @@ def handle_action(name: str) -> None:
         ss.ambient_rh = 65.0
         ss.data_source = "Live (Supabase)"
         ss.farmer_crate_idx = 0
+        ss.farmer_grade_filter = "all"
+        ss.farmer_intake_mode = {0: None, 1: None, 2: None, 3: None}
+        ss.farmer_thermal_offset = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0}
         ss.pop("sel_batch", None)
         ss.pop("sel_step", None)
     elif name.startswith("farmer_crate_"):
@@ -145,18 +148,21 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .st-key-agbridge { position:absolute !important; left:-9999px; top:0; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; }
 
 /* ---------- Tactile buttons ---------- */
-.stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button {
-  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:42px;
+.stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button, [data-testid="stPopover"] > button {
+  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:40px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 0 #14532D, 0 4px 12px rgba(21,128,61,0.18);
   transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
 }
-.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p { color:#FFFFFF; font-weight:700; }
-.stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover {
+.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p, [data-testid="stPopover"] > button p { color:#FFFFFF; font-weight:700; }
+.stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover, [data-testid="stPopover"] > button:hover {
   transform:translateY(-1px); filter:brightness(1.06); color:#FFFFFF; border:1px solid var(--leaf-d);
   box-shadow:inset 0 1px 0 rgba(255,255,255,0.25), 0 3px 0 #14532D, 0 8px 18px rgba(21,128,61,0.22);
 }
-.stButton button:active, .stDownloadButton button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
-.stButton button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
+.stButton button:active, .stDownloadButton button:active, [data-testid="stPopover"] > button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
+.stButton button:focus-visible, [data-testid="stPopover"] > button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
+.intake-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; margin-top:8px; margin-left:6px; }
+.intake-badge.fresh { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; }
+.intake-badge.day-old { background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; }
 
 /* Keep segmented control borders & left/right edges unclipped */
 [data-testid="stSegmentedControl"],
@@ -374,11 +380,6 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .impact-num { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.55rem,3.8vw,2.0rem); font-weight:700; color:var(--leaf); line-height:1.1; }
 .impact-lab { font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:4px; }
 .impact-sub { font-size:0.8rem; color:#334155; margin-top:4px; }
-.deep-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:6px; }
-.deep-card { display:block; background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.15rem; text-decoration:none !important; cursor:pointer; box-shadow:0 2px 0 var(--line); transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
-.deep-card:hover { transform:translateY(-2px); border-color:var(--leaf); box-shadow:0 5px 0 #CBD5E1; }
-.deep-title { font-size:0.95rem; font-weight:800; color:var(--ink); }
-.deep-desc { font-size:0.8rem; color:var(--muted); margin-top:3px; line-height:1.4; }
 
 .climate-banner { background:linear-gradient(135deg,var(--leaf-d) 0%,var(--leaf) 100%); color:#FFFFFF; border-radius:16px; padding:1.1rem 1.35rem; margin:0.9rem 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 8px 20px rgba(21,128,61,0.18); }
 .climate-banner strong { color:#FDE68A; }
@@ -404,7 +405,7 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   .qa-btn, .cmd-trigger { padding:9px 12px; }
   .qa-panel { position:fixed; left:10px; right:10px; top:auto; bottom:12px; width:auto; }
   .farmer-card { padding:1.05rem 1.15rem; border-radius:16px; margin-bottom:10px; }
-  .impact-grid, .deep-grid { grid-template-columns:1fr; }
+  .impact-grid { grid-template-columns:1fr; }
   .grade-badge-lg { width:60px; height:60px; }
 }
 </style>
@@ -823,16 +824,6 @@ def render_kpi_card(
         f'<span class="kpi-icon" style="background:{icon_bg};">{icon}</span></div>'
         f'<div class="kpi-value">{value_html}</div>'
         f'<span class="kpi-badge {badge_cls}">{badge_text}</span></div>'
-    )
-
-
-def render_status_chip(*, icon: str, icon_bg: str, title: str, status: str, status_color: str, tip: str) -> str:
-    return (
-        f'<div class="chip-card">'
-        f'<div class="chip-ico" style="background:{icon_bg};">{icon}</div>'
-        f'<div><div class="chip-title">{title}</div>'
-        f'<div class="chip-status" style="color:{status_color};">{status}</div>'
-        f'<div class="chip-tip">{tip}</div></div></div>'
     )
 
 

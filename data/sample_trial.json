@@ -1,6 +1,6 @@
 [
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.59,
     "RH": 86.96,
     "Gas": 127.5,
@@ -8,7 +8,7 @@
     "Remaining_Hours": 96.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.78,
     "RH": 86.05,
     "Gas": 109.71,
@@ -16,7 +16,7 @@
     "Remaining_Hours": 90.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.54,
     "RH": 87.68,
     "Gas": 130.77,
@@ -24,7 +24,7 @@
     "Remaining_Hours": 84.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.24,
     "RH": 88.88,
     "Gas": 152.39,
@@ -32,7 +32,7 @@
     "Remaining_Hours": 78.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.52,
     "RH": 89.13,
     "Gas": 168.43,
@@ -40,7 +40,7 @@
     "Remaining_Hours": 72.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.24,
     "RH": 88.37,
     "Gas": 178.77,
@@ -48,7 +48,7 @@
     "Remaining_Hours": 66.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.76,
     "RH": 87.95,
     "Gas": 216.59,
@@ -56,7 +56,7 @@
     "Remaining_Hours": 60.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.3,
     "RH": 89.22,
     "Gas": 252.44,
@@ -64,7 +64,7 @@
     "Remaining_Hours": 54.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.37,
     "RH": 87.65,
     "Gas": 300.32,
@@ -72,7 +72,7 @@
     "Remaining_Hours": 48.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.61,
     "RH": 88.41,
     "Gas": 345.79,
@@ -80,7 +80,7 @@
     "Remaining_Hours": 42.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 24.14,
     "RH": 87.59,
     "Gas": 388.32,
@@ -88,7 +88,7 @@
     "Remaining_Hours": 36.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.26,
     "RH": 88.62,
     "Gas": 462.15,
@@ -96,7 +96,7 @@
     "Remaining_Hours": 30.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.47,
     "RH": 87.16,
     "Gas": 505.51,
@@ -104,7 +104,7 @@
     "Remaining_Hours": 24.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.7,
     "RH": 88.74,
     "Gas": 587.54,
@@ -112,7 +112,7 @@
     "Remaining_Hours": 18.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.3,
     "RH": 88.23,
     "Gas": 657.1,
@@ -120,7 +120,7 @@
     "Remaining_Hours": 12.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.57,
     "RH": 88.87,
     "Gas": 737.47,
@@ -128,7 +128,7 @@
     "Remaining_Hours": 6.0
   },
   {
-    "BatchID": "B01_Cooled",
+    "BatchID": "REAL_AgroCool_Box",
     "Temp": 23.7,
     "RH": 88.07,
     "Gas": 822.89,
@@ -136,239 +136,7 @@
     "Remaining_Hours": 0.0
   },
   {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.99,
-    "RH": 85.04,
-    "Gas": 116.8,
-    "Thermal_Hours": 0.0,
-    "Remaining_Hours": 84.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.66,
-    "RH": 85.86,
-    "Gas": 120.82,
-    "Thermal_Hours": 147.96,
-    "Remaining_Hours": 78.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 25.25,
-    "RH": 85.63,
-    "Gas": 143.97,
-    "Thermal_Hours": 299.46,
-    "Remaining_Hours": 72.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.3,
-    "RH": 86.17,
-    "Gas": 153.77,
-    "Thermal_Hours": 445.26,
-    "Remaining_Hours": 66.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.98,
-    "RH": 87.21,
-    "Gas": 185.08,
-    "Thermal_Hours": 595.14,
-    "Remaining_Hours": 60.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.7,
-    "RH": 86.04,
-    "Gas": 217.87,
-    "Thermal_Hours": 743.34,
-    "Remaining_Hours": 54.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.74,
-    "RH": 85.22,
-    "Gas": 237.24,
-    "Thermal_Hours": 891.78,
-    "Remaining_Hours": 48.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.52,
-    "RH": 87.0,
-    "Gas": 296.42,
-    "Thermal_Hours": 1038.9,
-    "Remaining_Hours": 42.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 25.01,
-    "RH": 86.07,
-    "Gas": 350.16,
-    "Thermal_Hours": 1188.96,
-    "Remaining_Hours": 36.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.99,
-    "RH": 86.19,
-    "Gas": 413.85,
-    "Thermal_Hours": 1338.9,
-    "Remaining_Hours": 30.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.6,
-    "RH": 86.14,
-    "Gas": 473.33,
-    "Thermal_Hours": 1486.5,
-    "Remaining_Hours": 24.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.44,
-    "RH": 86.99,
-    "Gas": 547.45,
-    "Thermal_Hours": 1633.14,
-    "Remaining_Hours": 18.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.8,
-    "RH": 86.98,
-    "Gas": 638.75,
-    "Thermal_Hours": 1781.94,
-    "Remaining_Hours": 12.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 25.0,
-    "RH": 86.4,
-    "Gas": 719.34,
-    "Thermal_Hours": 1931.94,
-    "Remaining_Hours": 6.0
-  },
-  {
-    "BatchID": "B02_Cooled",
-    "Temp": 24.78,
-    "RH": 84.81,
-    "Gas": 805.53,
-    "Thermal_Hours": 2080.62,
-    "Remaining_Hours": 0.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.1,
-    "RH": 84.0,
-    "Gas": 124.0,
-    "Thermal_Hours": 0.0,
-    "Remaining_Hours": 78.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.23,
-    "RH": 84.62,
-    "Gas": 137.13,
-    "Thermal_Hours": 151.38,
-    "Remaining_Hours": 72.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.39,
-    "RH": 85.74,
-    "Gas": 127.23,
-    "Thermal_Hours": 303.72,
-    "Remaining_Hours": 66.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.44,
-    "RH": 84.05,
-    "Gas": 153.89,
-    "Thermal_Hours": 456.36,
-    "Remaining_Hours": 60.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.75,
-    "RH": 83.27,
-    "Gas": 190.62,
-    "Thermal_Hours": 610.86,
-    "Remaining_Hours": 54.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.57,
-    "RH": 84.41,
-    "Gas": 209.09,
-    "Thermal_Hours": 764.28,
-    "Remaining_Hours": 48.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.52,
-    "RH": 84.47,
-    "Gas": 271.44,
-    "Thermal_Hours": 917.4,
-    "Remaining_Hours": 42.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.51,
-    "RH": 86.6,
-    "Gas": 320.57,
-    "Thermal_Hours": 1070.46,
-    "Remaining_Hours": 36.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.19,
-    "RH": 85.18,
-    "Gas": 387.29,
-    "Thermal_Hours": 1221.6,
-    "Remaining_Hours": 30.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.91,
-    "RH": 85.84,
-    "Gas": 459.07,
-    "Thermal_Hours": 1377.06,
-    "Remaining_Hours": 24.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.94,
-    "RH": 83.81,
-    "Gas": 527.8,
-    "Thermal_Hours": 1532.7,
-    "Remaining_Hours": 18.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.22,
-    "RH": 84.61,
-    "Gas": 607.42,
-    "Thermal_Hours": 1684.02,
-    "Remaining_Hours": 12.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.69,
-    "RH": 84.78,
-    "Gas": 701.74,
-    "Thermal_Hours": 1838.16,
-    "Remaining_Hours": 6.0
-  },
-  {
-    "BatchID": "B03_Cooled",
-    "Temp": 25.2,
-    "RH": 85.31,
-    "Gas": 828.38,
-    "Thermal_Hours": 1989.36,
-    "Remaining_Hours": 0.0
-  },
-  {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 33.1,
     "RH": 70.91,
     "Gas": 124.14,
@@ -376,7 +144,7 @@
     "Remaining_Hours": 42.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.2,
     "RH": 65.87,
     "Gas": 136.96,
@@ -384,7 +152,7 @@
     "Remaining_Hours": 36.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.26,
     "RH": 67.58,
     "Gas": 171.02,
@@ -392,7 +160,7 @@
     "Remaining_Hours": 30.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.46,
     "RH": 69.07,
     "Gas": 250.14,
@@ -400,7 +168,7 @@
     "Remaining_Hours": 24.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.45,
     "RH": 66.96,
     "Gas": 331.82,
@@ -408,7 +176,7 @@
     "Remaining_Hours": 18.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.35,
     "RH": 67.95,
     "Gas": 494.82,
@@ -416,7 +184,7 @@
     "Remaining_Hours": 12.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.54,
     "RH": 68.98,
     "Gas": 629.29,
@@ -424,7 +192,7 @@
     "Remaining_Hours": 6.0
   },
   {
-    "BatchID": "B04_Ambient",
+    "BatchID": "REAL_Outdoor_Ambient",
     "Temp": 32.14,
     "RH": 67.03,
     "Gas": 812.75,
@@ -432,59 +200,131 @@
     "Remaining_Hours": 0.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 34.64,
-    "RH": 61.18,
-    "Gas": 128.38,
-    "Thermal_Hours": 0.0,
+    "BatchID": "DEMO_GradeA_Cooled",
+    "Temp": 24.12,
+    "RH": 86.4,
+    "Gas": 118.4,
+    "Thermal_Hours": 145.0,
+    "Remaining_Hours": 84.0
+  },
+  {
+    "BatchID": "DEMO_GradeA_Cooled",
+    "Temp": 24.35,
+    "RH": 86.8,
+    "Gas": 136.2,
+    "Thermal_Hours": 291.1,
+    "Remaining_Hours": 78.0
+  },
+  {
+    "BatchID": "DEMO_GradeA_Cooled",
+    "Temp": 24.08,
+    "RH": 87.2,
+    "Gas": 154.8,
+    "Thermal_Hours": 435.6,
+    "Remaining_Hours": 72.0
+  },
+  {
+    "BatchID": "DEMO_GradeA_Cooled",
+    "Temp": 24.22,
+    "RH": 87.5,
+    "Gas": 176.5,
+    "Thermal_Hours": 580.9,
+    "Remaining_Hours": 66.0
+  },
+  {
+    "BatchID": "DEMO_GradeA_Cooled",
+    "Temp": 24.41,
+    "RH": 87.1,
+    "Gas": 201.3,
+    "Thermal_Hours": 727.4,
+    "Remaining_Hours": 60.0
+  },
+  {
+    "BatchID": "DEMO_GradeB_Cooled",
+    "Temp": 24.55,
+    "RH": 86.6,
+    "Gas": 302.4,
+    "Thermal_Hours": 1042.0,
+    "Remaining_Hours": 42.0
+  },
+  {
+    "BatchID": "DEMO_GradeB_Cooled",
+    "Temp": 24.78,
+    "RH": 86.3,
+    "Gas": 356.8,
+    "Thermal_Hours": 1190.7,
     "Remaining_Hours": 36.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 33.73,
-    "RH": 62.93,
-    "Gas": 143.29,
-    "Thermal_Hours": 202.38,
+    "BatchID": "DEMO_GradeB_Cooled",
+    "Temp": 24.64,
+    "RH": 86.9,
+    "Gas": 418.2,
+    "Thermal_Hours": 1338.5,
     "Remaining_Hours": 30.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 33.95,
-    "RH": 61.96,
-    "Gas": 191.23,
-    "Thermal_Hours": 406.08,
+    "BatchID": "DEMO_GradeB_Cooled",
+    "Temp": 24.52,
+    "RH": 86.4,
+    "Gas": 478.6,
+    "Thermal_Hours": 1485.6,
     "Remaining_Hours": 24.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 34.13,
-    "RH": 61.55,
-    "Gas": 282.74,
-    "Thermal_Hours": 610.86,
-    "Remaining_Hours": 18.0
+    "BatchID": "DEMO_GradeC_Cooled",
+    "Temp": 24.74,
+    "RH": 86.1,
+    "Gas": 542.5,
+    "Thermal_Hours": 1638.0,
+    "Remaining_Hours": 20.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 33.62,
-    "RH": 62.17,
-    "Gas": 446.9,
-    "Thermal_Hours": 812.58,
+    "BatchID": "DEMO_GradeC_Cooled",
+    "Temp": 24.86,
+    "RH": 86.5,
+    "Gas": 588.2,
+    "Thermal_Hours": 1712.6,
+    "Remaining_Hours": 16.0
+  },
+  {
+    "BatchID": "DEMO_GradeC_Cooled",
+    "Temp": 24.69,
+    "RH": 86.8,
+    "Gas": 635.9,
+    "Thermal_Hours": 1786.7,
     "Remaining_Hours": 12.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 34.05,
-    "RH": 61.88,
-    "Gas": 608.97,
-    "Thermal_Hours": 1016.88,
+    "BatchID": "DEMO_GradeC_Cooled",
+    "Temp": 24.82,
+    "RH": 86.2,
+    "Gas": 681.4,
+    "Thermal_Hours": 1861.2,
+    "Remaining_Hours": 9.0
+  },
+  {
+    "BatchID": "DEMO_GradeD_Cooled",
+    "Temp": 24.95,
+    "RH": 85.9,
+    "Gas": 724.6,
+    "Thermal_Hours": 1936.0,
     "Remaining_Hours": 6.0
   },
   {
-    "BatchID": "B05_Ambient",
-    "Temp": 34.39,
-    "RH": 62.22,
-    "Gas": 815.89,
-    "Thermal_Hours": 1223.22,
+    "BatchID": "DEMO_GradeD_Cooled",
+    "Temp": 25.04,
+    "RH": 85.6,
+    "Gas": 772.8,
+    "Thermal_Hours": 2011.1,
+    "Remaining_Hours": 3.0
+  },
+  {
+    "BatchID": "DEMO_GradeD_Cooled",
+    "Temp": 24.98,
+    "RH": 85.4,
+    "Gas": 818.5,
+    "Thermal_Hours": 2086.0,
     "Remaining_Hours": 0.0
   }
 ]

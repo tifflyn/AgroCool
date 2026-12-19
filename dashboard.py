@@ -85,7 +85,6 @@ from ui.interactions import (
     render_action_bridge,
     render_kpi_card,
     render_navbar,
-    render_status_chip,
     style_plotly,
 )
 from ui.vault_3d import render_vault_3d
@@ -116,6 +115,8 @@ DEFAULT_STATE = {
     "active_nav": "overview",
     "farmer_crate_idx": 0,
     "farmer_grade_filter": "all",
+    "farmer_intake_mode": {0: None, 1: None, 2: None, 3: None},
+    "farmer_thermal_offset": {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0},
     "cam_preset": "iso",
     "exploded_3d": False,
     "heatwave": False,
@@ -130,17 +131,6 @@ DEFAULT_STATE = {
     "proto_work_split": 30,
     "proto_fan_speed": 65,
     "proto_n_wet": 10,
-    "proto_n_dry": 10,
-    "proto_plate_t": 1.0,
-    "proto_gap_mm": 3.0,
-    "proto_pad_w": 240,
-    "proto_pad_l": 200,
-    "proto_pad_t": 0.4,
-    "proto_lid_insul_mm": 20,
-    "proto_underplate_h": 25,
-    "proto_scrubber": True,
-    "proto_override_flow": False,
-    "proto_manual_vtot": 4.5,
     "proto_ml_auto": True,
     "proto_ml_eco_fan": True,
     "proto_manual_drip_ml_hr": 44.0,
@@ -161,14 +151,13 @@ DEFAULT_STATE = {
     "comm_scrubber": True,
 }
 for _k, _v in DEFAULT_STATE.items():
-    st.session_state.setdefault(_k, _v)
+    st.session_state.setdefault(_k, _v.copy() if isinstance(_v, dict) else _v)
 
 # Keep widget state alive while those widgets are not rendered (e.g. when switching modes)
 for _k in (
-    "farmer_crate_idx", "farmer_grade_filter", "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
-    "proto_load", "proto_work_split", "proto_fan_speed", "proto_n_wet", "proto_n_dry", "proto_plate_t", "proto_gap_mm",
-    "proto_pad_w", "proto_pad_l", "proto_pad_t", "proto_lid_insul_mm", "proto_underplate_h", "proto_scrubber",
-    "proto_override_flow", "proto_manual_vtot",
+    "farmer_crate_idx", "farmer_grade_filter", "farmer_intake_mode", "farmer_thermal_offset",
+    "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
+    "proto_load", "proto_work_split", "proto_fan_speed", "proto_n_wet",
     "proto_ml_auto", "proto_ml_eco_fan", "proto_manual_drip_ml_hr",
     "comm_load", "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
     "comm_lid_insul_mm", "comm_work_split", "comm_n_wet", "comm_pad_w", "comm_pad_l", "comm_gap_mm",
@@ -268,12 +257,15 @@ def fit_ridge_weights(df: pd.DataFrame) -> dict:
             labeled = load_repo_dataset(str(fallback_path))
     X = labeled[FEATURE_COLUMNS]
     y = labeled["Remaining_Hours"]
-    if labeled["BatchID"].nunique() >= 2:
+    n_batches = int(labeled["BatchID"].nunique())
+    if n_batches >= 4:
         gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
         train_idx, test_idx = next(gss.split(X, y, groups=labeled["BatchID"]))
+        validation_mode = "cross_batch"
     else:
         train_idx = np.arange(len(labeled))
         test_idx = train_idx
+        validation_mode = "small_trial"
 
     scaler = StandardScaler()
     model = Ridge(alpha=1.0).fit(scaler.fit_transform(X.iloc[train_idx]), y.iloc[train_idx])
@@ -286,8 +278,16 @@ def fit_ridge_weights(df: pd.DataFrame) -> dict:
         "w_rh": float(raw_coefs[1]),
         "w_gas": float(raw_coefs[2]),
         "w_thermal": float(raw_coefs[3]),
+        "x_mean": {
+            "Temp": float(X["Temp"].mean()),
+            "RH": float(X["RH"].mean()),
+            "Gas": float(X["Gas"].mean()),
+            "Thermal_Hours": float(X["Thermal_Hours"].mean()),
+        },
         "mae": float(mean_absolute_error(y.iloc[test_idx], preds)),
         "r2": float(r2_score(y.iloc[test_idx], preds)),
+        "validation_mode": validation_mode,
+        "n_batches": n_batches,
     }
 
 
@@ -385,22 +385,24 @@ def batch_step_controls(df: pd.DataFrame, col_batch, col_step, weights: dict | N
     return batch, int(step_idx), max_idx
 
 
-def build_context(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int) -> dict:
+def build_context(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int, *, thermal_offset: float = 0.0) -> dict:
     batch_df = df[df["BatchID"] == batch].reset_index(drop=True)
     row = batch_df.iloc[min(step_idx, len(batch_df) - 1)]
     temp_now, rh_now = float(row["Temp"]), float(row["RH"])
-    gas_now, thermal_now = float(row["Gas"]), float(row["Thermal_Hours"])
-    pred_rem = predict_hours(weights, temp_now, rh_now, gas_now, thermal_now)
+    gas_now, elapsed_thermal = float(row["Gas"]), float(row["Thermal_Hours"])
+    effective_thermal = elapsed_thermal + float(thermal_offset)
+    pred_rem = predict_hours(weights, temp_now, rh_now, gas_now, effective_thermal)
     raw_label = row["Remaining_Hours"]
-    label_hours = float(pred_rem if pd.isna(raw_label) else raw_label)
-    progress = min(1.0, thermal_now / 2200.0) if str(batch).upper().startswith("LIVE") else (step_idx / max(1, max_idx))
+    label_hours = float(pred_rem if (pd.isna(raw_label) or thermal_offset != 0.0) else raw_label)
+    progress = min(1.0, effective_thermal / 2200.0) if str(batch).upper().startswith("LIVE") else (step_idx / max(1, max_idx))
     return {
         "batch": batch,
         "step": step_idx,
         "temp": temp_now,
         "rh": rh_now,
         "gas": gas_now,
-        "thermal": thermal_now,
+        "thermal": effective_thermal,
+        "thermal_offset": float(thermal_offset),
         "label_hours": label_hours,
         "pred_rem": pred_rem,
         "grade": classify_grade(pred_rem),
@@ -445,15 +447,16 @@ def next_action(ctx: dict) -> str:
 
 
 def explain_prediction(weights: dict, df: pd.DataFrame, ctx: dict) -> tuple[float, list[tuple[str, float]]]:
-    """Hours added or removed by each factor versus the average reading in the trial data."""
+    """Mean-centered Linear SHAP attribution relative to the training dataset mean."""
     feats = [
         ("Temperature", "w_temp", "Temp", ctx["temp"]),
         ("Humidity", "w_rh", "RH", ctx["rh"]),
         ("Spoilage gas", "w_gas", "Gas", ctx["gas"]),
         ("Heat exposure", "w_thermal", "Thermal_Hours", ctx["thermal"]),
     ]
-    base = weights["bias"] + sum(weights[k] * float(df[col].mean()) for _, k, col, _ in feats)
-    deltas = [(label, weights[k] * (val - float(df[col].mean()))) for label, k, col, val in feats]
+    x_mean = weights.get("x_mean") or {col: float(df[col].mean()) for _, _, col, _ in feats}
+    base = weights["bias"] + sum(weights[k] * float(x_mean[col]) for _, k, col, _ in feats)
+    deltas = [(label, weights[k] * (val - float(x_mean[col]))) for label, k, col, val in feats]
     return base, deltas
 
 
@@ -494,26 +497,47 @@ FARMER_CRATE_SPECS = [
     ("Crate 01", "Pisang Berangan", 7.5, BANANA_KEY, "A", 66.0),
     ("Crate 02", "Tomato", 6.0, "Tomato (Tanah Tinggi / Lowland)", "B", 34.0),
     ("Crate 03", "Kulai Chilli", 5.0, "Red Chili (Cili Merah Kulai)", "C", 15.0),
+    ("Crate 04", "Sawi Hijau", 4.0, "Mustard Greens (Sawi Hijau)", "D", 4.0),
 ]
 
 
 def _pick_farmer_crates(df: pd.DataFrame, weights: dict) -> list[dict]:
-    """Select 3 representative dataset records (Grades A, B, C) for the 1-click Farmer showcase."""
+    """Select 4 representative cooled-crate records (Grades A, B, C, D) for the 1-click Farmer showcase."""
     work = df.copy()
     work["_pred"] = [
         predict_hours(weights, float(r.Temp), float(r.RH), float(r.Gas), float(r.Thermal_Hours))
         for r in work.itertuples()
     ]
     work["_grade"] = work["_pred"].map(classify_grade)
+    work["_is_cooled"] = work["BatchID"].map(
+        lambda b: "cool" in str(b).lower() or str(b).upper().startswith("LIVE")
+    )
+
+    intake_modes = st.session_state.get("farmer_intake_mode", {})
+    thermal_offsets = st.session_state.get("farmer_thermal_offset", {})
+    cooled_batches = [
+        b for b in df["BatchID"].unique()
+        if "cool" in str(b).lower() or str(b).upper().startswith("LIVE")
+    ]
 
     picked = []
-    for crate_id, crop_short, weight_kg, preset_key, target_grade, target_h in FARMER_CRATE_SPECS:
-        pool = work[work["_grade"] == target_grade]
-        if pool.empty:
-            pool = work
+    for crate_idx, (crate_id, crop_short, weight_kg, preset_key, target_grade, target_h) in enumerate(FARMER_CRATE_SPECS):
+        # Prefer cooled AgroCool batches (and DEMO_Grade* if present) so Farmer Mode never shows uncooled outdoor ambient temps
+        cooled_pool = work[(work["_grade"] == target_grade) & (work["_is_cooled"])]
+        demo_tag = f"grade{target_grade.lower()}"
+        demo_pool = cooled_pool[cooled_pool["BatchID"].str.lower().str.contains(demo_tag, na=False)]
+        if not demo_pool.empty:
+            pool = demo_pool
+        elif not cooled_pool.empty:
+            pool = cooled_pool
+        else:
+            pool = work[work["_grade"] == target_grade]
+            if pool.empty:
+                pool = work[work["_is_cooled"]] if work["_is_cooled"].any() else work
         idx = (pool["_pred"] - target_h).abs().idxmin()
         row = work.loc[idx]
-        batch_df = df[df["BatchID"] == row["BatchID"]].reset_index(drop=True)
+        chosen_batch = row["BatchID"]
+        batch_df = df[df["BatchID"] == chosen_batch].reset_index(drop=True)
         matches = batch_df.index[
             (batch_df["Temp"] == row["Temp"])
             & (batch_df["RH"] == row["RH"])
@@ -521,12 +545,25 @@ def _pick_farmer_crates(df: pd.DataFrame, weights: dict) -> list[dict]:
         ]
         step_idx = int(matches[0]) if len(matches) else 0
         max_idx = max(0, len(batch_df) - 1)
-        ctx = build_context(df, weights, row["BatchID"], step_idx, max_idx)
+
+        intake_mode = intake_modes.get(crate_idx)
+        offset_val = float(thermal_offsets.get(crate_idx, 0.0)) if intake_mode is not None else 0.0
+        if intake_mode is not None:
+            # Reset storage clock to start of cooled trial (step_idx = 0) with chosen thermal offset
+            if cooled_batches and chosen_batch not in cooled_batches:
+                chosen_batch = cooled_batches[crate_idx % len(cooled_batches)]
+            cooled_df = df[df["BatchID"] == chosen_batch].reset_index(drop=True)
+            step_idx = 0
+            max_idx = max(0, len(cooled_df) - 1)
+
+        ctx = build_context(df, weights, chosen_batch, step_idx, max_idx, thermal_offset=offset_val)
         picked.append({
             "crate_id": crate_id,
             "crop_short": crop_short,
             "weight_kg": weight_kg,
             "preset_key": preset_key,
+            "intake_mode": intake_mode,
+            "thermal_offset": offset_val,
             "ctx": ctx,
         })
     return picked
@@ -626,14 +663,43 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             f'</div>'
         )
 
-    st.markdown(
-        f'<div class="crate-filter-bar">'
-        f'<div class="crate-filter-pills">{filter_pills_html}</div>'
-        f'<div style="font-size:0.76rem; color:var(--muted); font-weight:600;">{sb_status}</div>'
-        f'</div>'
-        f'<div class="crate-strip">{"".join(cards_html)}</div>',
-        unsafe_allow_html=True,
-    )
+    bar_l, bar_r = st.columns([4.2, 1.15], gap="small", vertical_alignment="center")
+    with bar_l:
+        st.markdown(
+            f'<div class="crate-filter-bar" style="margin-bottom:0;">'
+            f'<div class="crate-filter-pills">{filter_pills_html}</div>'
+            f'<div style="font-size:0.76rem; color:var(--muted); font-weight:600;">{sb_status}</div>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+    with bar_r:
+        active_crate = crates[active_idx]
+        with st.popover("+ Start New Batch", use_container_width=True):
+            st.markdown(f"**{active_crate['crate_id']} · {active_crate['crop_short']} ({active_crate['weight_kg']:.1f} kg)**")
+            st.caption("Reset storage clock to start of cooled trial with initial field heat exposure.")
+            intake_opts = [
+                "Freshly Picked — starts at 0 °C·h",
+                "1-Day Old — ~24 h ambient exposure, +740 °C·h",
+            ]
+            default_opt = 1 if active_crate["intake_mode"] == "day_old" else 0
+            choice = st.radio(
+                "Produce condition at intake",
+                intake_opts,
+                index=default_opt,
+                key=f"intake_radio_{active_idx}",
+            )
+            if st.button("Confirm & Start Batch", key=f"confirm_intake_{active_idx}", use_container_width=True):
+                is_day_old = choice.startswith("1-Day Old")
+                st.session_state.farmer_intake_mode[active_idx] = "day_old" if is_day_old else "fresh"
+                st.session_state.farmer_thermal_offset[active_idx] = 740.0 if is_day_old else 0.0
+                st.rerun()
+            if active_crate["intake_mode"] is not None:
+                if st.button("Restore Demo Crate", key=f"restore_intake_{active_idx}", use_container_width=True):
+                    st.session_state.farmer_intake_mode[active_idx] = None
+                    st.session_state.farmer_thermal_offset[active_idx] = 0.0
+                    st.rerun()
+
+    st.markdown(f'<div class="crate-strip">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
     sel = crates[active_idx]
     ctx = sel["ctx"]
@@ -644,8 +710,9 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     st.session_state._last_mgmt_crate_idx = active_idx
     grade = ctx["grade"]
     preset = CROP_PRESETS[sel["preset_key"]]
+    grade_val_factor = {"A": 1.0, "B": 0.75, "C": 0.35, "D": 0.0}.get(grade, 1.0)
     crate_val_rm = sel["weight_kg"] * preset["price_rm_kg"]
-    protected_rm = sel["weight_kg"] * preset["distress_bonus"]
+    protected_rm = sel["weight_kg"] * preset["distress_bonus"] * grade_val_factor
 
     # --- Middle Hero Row (2.25 : 1 scale matching Management Mode, equal 525 px height) ---
     hero_l, hero_r = st.columns([2.25, 1], gap="medium")
@@ -669,6 +736,11 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             "D": ("#DC2626", "Red LED · GPIO 27"),
         }
         led_col, led_lbl = led_map.get(grade, ("#22C55E", "LED Active"))
+        intake_badge_html = ""
+        if sel["intake_mode"] == "day_old":
+            intake_badge_html = '<span class="intake-badge day-old">Intake: 1-Day Old (+740 °C·h)</span>'
+        elif sel["intake_mode"] == "fresh":
+            intake_badge_html = '<span class="intake-badge fresh">Intake: Freshly Picked (0 °C·h)</span>'
         st.markdown(
             f'<div class="hero-decision-card accent-top {anim}">'
             f'<div>'
@@ -679,7 +751,9 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             f'<div class="grade-badge-lg" style="background:{GRADE_COLOR[grade]};">'
             f'<span style="font-size:0.6rem; letter-spacing:0.08em; opacity:0.9;">GRADE</span>'
             f'<span style="font-size:1.9rem; line-height:1;">{grade}</span></div></div>'
+            f'<div style="display:flex; flex-wrap:wrap; align-items:center;">'
             f'<div class="led-pill"><span class="led-dot" style="background:{led_col};"></span>{led_lbl}</div>'
+            f'{intake_badge_html}</div>'
             f'<div style="font-size:0.94rem; font-weight:700; color:var(--ink); margin-top:12px; line-height:1.4;">{ADVICE[grade]}</div>'
             f'{countdown}'
             f'</div>'
@@ -1477,17 +1551,30 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
 
     base, deltas = explain_prediction(weights, df, ctx)
     final = base + sum(d for _, d in deltas)
-    labels = ["Average reading"] + [lab for lab, _ in deltas] + ["This reading"]
+    labels = ["Dataset Avg"] + [lab for lab, _ in deltas] + ["Predicted"]
     values = [base] + [d for _, d in deltas] + [final]
-    max_y = max(max(values), final, base, 10.0)
+    running = base
+    cum_peaks = [base, final]
+    for _, d in deltas:
+        running += d
+        cum_peaks.append(running)
+    max_y = max(max(cum_peaks), 10.0)
     fig_w = go.Figure(go.Waterfall(
         x=labels, y=values, measure=["absolute"] + ["relative"] * len(deltas) + ["total"],
-        text=[f"{base:.0f} h"] + [f"{d:+.1f} h" for _, d in deltas] + [f"{final:.0f} h"],
+        text=[f"{base:.1f} h"] + [f"{d:+.1f} h" for _, d in deltas] + [f"{final:.1f} h"],
         textposition="outside", cliponaxis=False, connector=dict(line=dict(color="#CBD5E1", width=1)),
         increasing=dict(marker=dict(color=LEAF)), decreasing=dict(marker=dict(color=TOMATO)),
         totals=dict(marker=dict(color="#0F172A")),
     ))
-    style_plotly(fig_w, "Hours added or removed by each factor", "", "Predicted remaining hours (h)", height=360, legend=False, right_margin=32)
+    style_plotly(
+        fig_w,
+        "Linear SHAP attribution by sensor<br><sup style='color:#475569;font-weight:500'>Linear SHAP waterfall: starts from the dataset average, showing how much each sensor adds or subtracts relative to typical storage.</sup>",
+        "",
+        "Predicted remaining hours (h)",
+        height=370,
+        legend=False,
+        right_margin=32,
+    )
     fig_w.update_yaxes(range=[0, max_y * 1.18])
 
     batch_df = df[df["BatchID"] == ctx["batch"]].reset_index(drop=True)
@@ -1646,15 +1733,30 @@ def render_roi_view() -> None:
 
 
 def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> None:
+    is_small_trial = weights.get("validation_mode") == "small_trial"
     c1, c2 = st.columns(2, gap="large")
     with c1:
         st.markdown('<div class="sec-title" style="margin-top:0;">Exportable ESP32 Ridge regression weights</div>', unsafe_allow_html=True)
-        st.caption(f"Leakage-free `GroupShuffleSplit` by `BatchID` + `StandardScaler`, trained on `{source_label}` ({len(df)} rows, {df['BatchID'].nunique()} batches).")
+        if is_small_trial:
+            st.caption(
+                f"Real-World Validation Mode (<4 batches): cross-batch `GroupShuffleSplit` activates automatically once 4+ batches are collected · "
+                f"trained on `{source_label}` ({len(df)} rows, {df['BatchID'].nunique()} batches)."
+            )
+        else:
+            st.caption(f"Leakage-free `GroupShuffleSplit` by `BatchID` + `StandardScaler`, trained on `{source_label}` ({len(df)} rows, {df['BatchID'].nunique()} batches).")
         w1, w2 = st.columns(2)
-        w1.markdown(render_kpi_card(label="Unseen-batch MAE", value_html=animated_number_span(weights["mae"], decimals=2, suffix=" hrs", animate_now=animate_now),
-                                    badge_text="Mean absolute error", badge_cls="badge-green", icon=_SVG["target"], icon_bg="#DCFCE7", animate_now=animate_now, stagger_idx=0), unsafe_allow_html=True)
-        w2.markdown(render_kpi_card(label="Unseen-batch R²", value_html=animated_number_span(weights["r2"], decimals=3, animate_now=animate_now),
-                                    badge_text="Explained variance", badge_cls="badge-aqua", icon=_SVG["cpu"], icon_bg="#E0F2FE", animate_now=animate_now, stagger_idx=1), unsafe_allow_html=True)
+        w1.markdown(render_kpi_card(label="In-sample MAE" if is_small_trial else "Unseen-batch MAE",
+                                    value_html=animated_number_span(weights["mae"], decimals=2, suffix=" hrs", animate_now=animate_now),
+                                    badge_text="In-sample fit (<4 batches)" if is_small_trial else "Mean absolute error",
+                                    badge_cls="badge-amber" if is_small_trial else "badge-green",
+                                    icon=_SVG["target"], icon_bg="#FEF3C7" if is_small_trial else "#DCFCE7",
+                                    animate_now=animate_now, stagger_idx=0), unsafe_allow_html=True)
+        w2.markdown(render_kpi_card(label="In-sample R²" if is_small_trial else "Unseen-batch R²",
+                                    value_html=animated_number_span(weights["r2"], decimals=3, animate_now=animate_now),
+                                    badge_text="In-sample variance" if is_small_trial else "Explained variance",
+                                    badge_cls="badge-amber" if is_small_trial else "badge-aqua",
+                                    icon=_SVG["cpu"], icon_bg="#FEF3C7" if is_small_trial else "#E0F2FE",
+                                    animate_now=animate_now, stagger_idx=1), unsafe_allow_html=True)
         st.code(
             "// Paste into firmware/src/main.cpp (raw-space unscaled weights)\n"
             f"const float BIAS      = {weights['bias']:.4f}f;\n"
