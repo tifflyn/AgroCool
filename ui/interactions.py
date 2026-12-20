@@ -62,9 +62,9 @@ PALETTE_ITEMS = [
 
 ACTION_NAMES = (
     [f"nav_{k}" for k, _ in NAV_ITEMS]
-    + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo",
-       "farmer_crate_0", "farmer_crate_1", "farmer_crate_2", "farmer_crate_3",
-       "farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
+    + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo"]
+    + [f"farmer_crate_{i}" for i in range(12)]
+    + ["farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
 )
 
 HEATWAVE_TEMP = 36.0
@@ -105,10 +105,17 @@ def handle_action(name: str) -> None:
         ss.farmer_grade_filter = "all"
         ss.farmer_intake_mode = {0: None, 1: None, 2: None, 3: None}
         ss.farmer_thermal_offset = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0}
+        ss.farmer_fan_override = {}
+        ss.farmer_pump_override = {}
+        ss.farmer_pump_last_pulse_sec = {}
+        ss.farmer_pump_last_pulse_at = {}
+        ss.farmer_water_refilled_at = {}
+        ss.farmer_scrubber_replaced_at = {}
         for _rk in (
             "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
             "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
-            "roi_kmno4_cost", "roi_kmno4_life", "roi_coir_cost", "roi_coir_life",
+            "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
+            "roi_coir_cost", "roi_coir_life_mo",
         ):
             ss.pop(_rk, None)
         ss.pop("sel_batch", None)
@@ -379,10 +386,103 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   background:#DCFCE7; color:#166534; font-size:0.76rem; font-weight:700;
 }
 
-.bento-card {
-  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1.05rem 1.15rem;
-  box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:8px;
+.bento-grid-4 {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; align-items:stretch;
 }
+.bento-card {
+  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:20px 22px 22px 22px;
+  box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:12px;
+}
+/* Symmetrical padding & balanced inner rhythm for Farmer Mode bordered containers */
+.st-key-farmer_snapshot_card,
+.st-key-farmer_decision_card,
+.st-key-farmer_roi_card {
+  background:#FFFFFF !important; border:1px solid var(--line) !important; border-radius:18px !important;
+  padding:20px 22px 22px 22px !important; box-shadow:0 4px 16px rgba(15,23,42,0.04) !important;
+}
+.st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"],
+.st-key-farmer_decision_card > [data-testid="stVerticalBlock"],
+.st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
+  gap:0.75rem !important; padding-bottom:0 !important;
+}
+.st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
+  gap:0.6rem !important;
+}
+.st-key-farmer_snapshot_card [data-testid="stMarkdownContainer"] > p:last-child,
+.st-key-farmer_decision_card [data-testid="stMarkdownContainer"] > p:last-child,
+.st-key-farmer_roi_card [data-testid="stMarkdownContainer"] > p:last-child {
+  margin-bottom:0 !important;
+}
+
+/* Equal-height 4-card bottom strip with flush inline backup controls */
+.st-key-farmer_bottom_row [data-testid="stHorizontalBlock"] {
+  align-items:stretch !important;
+}
+.st-key-farmer_bottom_row [data-testid="stColumn"] {
+  display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bottom_row [data-testid="stColumn"] > div,
+.st-key-farmer_bottom_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bento_0,
+.st-key-farmer_bento_1,
+.st-key-farmer_bento_2,
+.st-key-farmer_bento_3 {
+  flex:1 1 auto !important; height:100% !important; background:#FFFFFF !important;
+  border:1px solid var(--line) !important; border-radius:16px !important;
+  padding:20px 22px 22px 22px !important; box-shadow:0 3px 12px rgba(15,23,42,0.04) !important;
+  display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bento_0 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_2 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_3 > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+  gap:12px !important;
+}
+.st-key-farmer_bento_foot_0,
+.st-key-farmer_bento_foot_1,
+.st-key-farmer_bento_foot_2,
+.st-key-farmer_bento_foot_3 {
+  margin-top:auto !important; padding-top:12px !important; border-top:1px solid #E2E8E4 !important;
+}
+.st-key-farmer_bento_foot_0 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_2 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_3 > [data-testid="stVerticalBlock"] {
+  gap:8px !important;
+}
+[data-testid="stPopoverBody"] {
+  min-width:280px !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button {
+  min-height:36px !important; padding:5px 12px !important; font-size:0.78rem !important;
+  border-radius:10px !important; background:#F8FAFC !important; color:#0F172A !important;
+  border:1px solid #CBD5E1 !important; box-shadow:0 1px 2px rgba(15,23,42,0.05) !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button p {
+  color:#0F172A !important; font-size:0.78rem !important; font-weight:700 !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover {
+  border-color:var(--leaf) !important; background:#F0FDF4 !important; color:var(--leaf-d) !important; filter:none !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p {
+  color:var(--leaf-d) !important;
+}
+.bento-footer-div {
+  border-top:1px solid #E2E8E4; padding-top:12px; margin-top:4px;
+}
+.est-pill {
+  display:inline-block; font-size:0.65rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em;
+  background:#F1F5F9; color:#475569; border:1px solid #E2E8E4; border-radius:999px; padding:1px 7px; margin-left:6px;
+}
+.st-key-farmer_reset_ml_btn button {
+  min-height:28px !important; padding:2px 10px !important; font-size:0.72rem !important; border-radius:999px !important;
+  background:#FEF3C7 !important; color:#92400E !important; border:1px solid #F59E0B !important; box-shadow:none !important;
+}
+.st-key-farmer_reset_ml_btn button p { color:#92400E !important; font-size:0.72rem !important; font-weight:800 !important; }
+.st-key-farmer_reset_ml_btn button:hover { background:#FDE68A !important; filter:none !important; }
 .bento-val { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.45rem; font-weight:700; color:var(--ink); line-height:1.15; }
 .rh-zone-wrap { margin:6px 0 4px; }
 .rh-zone-bar {
@@ -416,8 +516,10 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 /* ---------- Responsive ---------- */
 @media (max-width:1024px) {
   .ag-navbar { gap:8px; padding:10px 12px; }
+  .bento-grid-4 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width:760px) {
+  .bento-grid-4 { grid-template-columns:1fr; }
   .ag-navbar { flex-direction:column; align-items:stretch; padding:12px 10px 10px; border-radius:15px; gap:8px; }
   #agNavTrack { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; display:flex; }
   #agNavTrack::-webkit-scrollbar { display:none; }
