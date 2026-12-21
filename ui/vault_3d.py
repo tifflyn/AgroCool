@@ -10,7 +10,7 @@ Supports both box geometries with true-to-scale parametric CAD proportions:
    wicking threads, full porous under-plate, and side-wall KMnO4 scrubber.
 2. Commercial 480 L Wholesale Bin: 1,200 x 800 x 680 mm palletized bin with
    external standoff ribs, interlocking stacking feet, dynamic wall/lid insulation
-   thickness, N top-mounted axial fans, scaled M-Cycle array, and Low/High load.
+   thickness, N top-mounted axial fans, and scaled M-Cycle array.
 
 Toolbar includes top-right `Insulation` toggle for the translucent insulation stack.
 """
@@ -116,14 +116,31 @@ _TEMPLATE = r"""<!DOCTYPE html>
 
   .callout {
     position: absolute; right: 12px; bottom: 46px; z-index: 12; width: min(290px, calc(100% - 24px)); display: none;
-    background: rgba(255,255,255,0.97); border: 1px solid #F0E6D6; border-left: 4px solid #F59E0B; border-radius: 13px;
-    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(28,43,34,0.14);
+    background: #FFFFFF; border: 1px solid #E2E8E4; border-left: 4px solid #15803D; border-radius: 13px;
+    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
   }
   .callout.open { display: block; }
-  .co-title { font-size: 12.5px; font-weight: 800; color: #1C2B22; padding-right: 18px; }
-  .co-desc { font-size: 11px; color: #4B5A51; margin-top: 3px; line-height: 1.4; }
-  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #14573A; margin-top: 5px; }
-  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #6B7A70; cursor: pointer; }
+  .co-title { font-size: 12.5px; font-weight: 800; color: #0F172A; padding-right: 18px; }
+  .co-desc { font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.4; }
+  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #166534; margin-top: 5px; }
+  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #64748B; cursor: pointer; }
+
+  /* Simplified Farmer Compact Mode: drag-to-rotate crate preview only */
+  .compact-hint {
+    position: absolute; bottom: 8px; right: 10px; z-index: 10; pointer-events: none; display: none;
+    font-family: 'Plus Jakarta Sans', sans-serif; font-size: 10.5px; font-weight: 600; color: #64748B;
+    background: rgba(255,255,255,0.88); padding: 3px 9px; border-radius: 999px; border: 1px solid #E2E8E4;
+  }
+  .vault-shell.farmer-compact { border: none; border-radius: 12px; box-shadow: none; background: #FFFFFF; }
+  .vault-shell.farmer-compact .toolbar,
+  .vault-shell.farmer-compact .hud,
+  .vault-shell.farmer-compact .bottom-bar,
+  .vault-shell.farmer-compact .legend-panel,
+  .vault-shell.farmer-compact .callout { display: none !important; }
+  .vault-shell.farmer-compact .viewport {
+    background: radial-gradient(circle at 50% 38%, #FFFFFF 0%, #F8FAF9 70%, #EEF2F0 100%);
+  }
+  .vault-shell.farmer-compact .compact-hint { display: inline-block; }
 
   @media (max-width: 640px) {
     .toolbar { padding: 6px 8px; gap: 6px; }
@@ -192,11 +209,16 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
       <div class="hint">Drag: rotate · Scroll: zoom · Tap a part for details</div>
     </div>
+    <div class="compact-hint">Drag to rotate</div>
   </div>
 </div>
 
 <script>
 const CFG = __CFG__;
+const isFarmerCompact = CFG.viewer_mode === 'farmer_compact';
+if (isFarmerCompact) {
+  document.getElementById('vaultShell').classList.add('farmer-compact');
+}
 
 // ---------------- HUD ----------------
 const gradeColors = { A: '#15803D', B: '#D97706', C: '#EA580C', D: '#DC2626' };
@@ -396,7 +418,7 @@ let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
 const pickables = [];
-let showShell = true, showInsulation = true, showProduce = true, showAirflow = true;
+let showShell = true, showInsulation = true, showProduce = true, showAirflow = !isFarmerCompact;
 let exploded = CFG.exploded_default;
 let targetExplode = exploded ? 1.0 : 0.0;
 let currentExplode = targetExplode;
@@ -421,6 +443,10 @@ function init3D() {
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true; controls.dampingFactor = 0.06; controls.minDistance = 2.6; controls.maxDistance = 18.0;
+  if (isFarmerCompact) {
+    controls.enableZoom = false;
+    controls.enablePan = false;
+  }
   controls.target.set(0, FOOT_H + BOX_H * 0.48, 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xf1e7d3, 0.96));
@@ -446,6 +472,7 @@ function init3D() {
   let downX = 0, downY = 0;
   renderer.domElement.addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
   renderer.domElement.addEventListener('pointerup', e => {
+    if (isFarmerCompact) return;
     if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return;
     const rect = renderer.domElement.getBoundingClientRect();
     mouse.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -972,11 +999,11 @@ function buildCrate() {
   floorGroup.add(mq);
   tag(mq, { title: 'MQ-135 volatile gas sensor', desc: 'Analog GPIO 34 headspace spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
 
-  // Produce load visual inside the cooling space (Low / High / Full load — mainly whole banana hands)
-  const loadMode = CFG.produce_load_mode || 'high';
+  // Produce payload visual inside the cooling space (whole banana hands)
+  const loadMode = CFG.produce_load_mode || 'full';
   const isFull = loadMode === 'full';
   const isHigh = loadMode === 'high';
-  const loadTitle = isFull ? 'Full load — packed banana box' : (isHigh ? 'High produce load' : 'Low produce load');
+  const loadTitle = 'Produce payload';
   const prodScale = CFG.box_mode === 'commercial' ? 0.76 : 0.78;
   const produceInfo = {
     title: loadTitle + ' (' + CFG.produce_kg.toFixed(1) + ' kg)',
@@ -1533,6 +1560,7 @@ def render_vault_3d(
     drops_per_min: float | None = None,
     pump_pulse_sec_5min: float | None = None,
     show_ambient: bool = True,
+    viewer_mode: str = "full",
 ) -> None:
     """Render the live-synced, true-scale 3D Bio-vault viewport inside Streamlit."""
     sup_t = float(supply_temp) if supply_temp is not None else max(18.0, float(temp_now) - 1.2)
@@ -1607,6 +1635,7 @@ def render_vault_3d(
         "drops_per_min": round(eff_dpm, 1),
         "pump_pulse_sec_5min": round(eff_pulse, 1),
         "show_ambient": bool(show_ambient),
+        "viewer_mode": "farmer_compact" if viewer_mode == "farmer_compact" else "full",
         "cad_meshes": _load_prototype_cad_meshes() if box_mode == "prototype" else None,
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))

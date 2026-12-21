@@ -62,9 +62,9 @@ PALETTE_ITEMS = [
 
 ACTION_NAMES = (
     [f"nav_{k}" for k, _ in NAV_ITEMS]
-    + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo",
-       "farmer_crate_0", "farmer_crate_1", "farmer_crate_2",
-       "farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
+    + ["mode_farmer", "mode_management", "heatwave_toggle", "sync_supabase", "reset_demo"]
+    + [f"farmer_crate_{i}" for i in range(12)]
+    + ["farmer_filter_all", "farmer_filter_urgent", "farmer_filter_soon", "farmer_filter_fresh"]
 )
 
 HEATWAVE_TEMP = 36.0
@@ -102,6 +102,22 @@ def handle_action(name: str) -> None:
         ss.ambient_rh = 65.0
         ss.data_source = "Live (Supabase)"
         ss.farmer_crate_idx = 0
+        ss.farmer_grade_filter = "all"
+        ss.farmer_intake_mode = {0: None, 1: None, 2: None, 3: None}
+        ss.farmer_thermal_offset = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0}
+        ss.farmer_fan_override = {}
+        ss.farmer_pump_override = {}
+        ss.farmer_pump_last_pulse_sec = {}
+        ss.farmer_pump_last_pulse_at = {}
+        ss.farmer_water_refilled_at = {}
+        ss.farmer_scrubber_replaced_at = {}
+        for _rk in (
+            "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
+            "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
+            "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
+            "roi_coir_cost", "roi_coir_life_mo",
+        ):
+            ss.pop(_rk, None)
         ss.pop("sel_batch", None)
         ss.pop("sel_step", None)
     elif name.startswith("farmer_crate_"):
@@ -145,18 +161,39 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .st-key-agbridge { position:absolute !important; left:-9999px; top:0; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; }
 
 /* ---------- Tactile buttons ---------- */
-.stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button {
-  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:42px;
+.stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button, [data-testid="stPopover"] > button {
+  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:40px;
   box-shadow:inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 0 #14532D, 0 4px 12px rgba(21,128,61,0.18);
   transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
 }
-.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p { color:#FFFFFF; font-weight:700; }
-.stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover {
+.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p, [data-testid="stPopover"] > button p { color:#FFFFFF; font-weight:700; }
+.stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover, [data-testid="stPopover"] > button:hover {
   transform:translateY(-1px); filter:brightness(1.06); color:#FFFFFF; border:1px solid var(--leaf-d);
   box-shadow:inset 0 1px 0 rgba(255,255,255,0.25), 0 3px 0 #14532D, 0 8px 18px rgba(21,128,61,0.22);
 }
-.stButton button:active, .stDownloadButton button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
-.stButton button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
+.stButton button:active, .stDownloadButton button:active, [data-testid="stPopover"] > button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
+.stButton button:focus-visible, [data-testid="stPopover"] > button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
+.intake-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; margin-top:8px; margin-left:6px; }
+.intake-badge.fresh { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; }
+.intake-badge.day-old { background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; }
+
+/* Compact circular "?" info icon buttons inside ROI cards */
+[class*="st-key-roi_help_"] { display:flex; justify-content:flex-end; }
+[class*="st-key-roi_help_"] button {
+  width:28px !important; min-width:28px !important; max-width:28px !important;
+  height:28px !important; min-height:28px !important; padding:0 !important;
+  border-radius:999px !important; background:#FFFFFF !important; color:#475569 !important;
+  border:1px solid #E2E8E4 !important; box-shadow:0 1px 2px rgba(15,23,42,0.06) !important;
+  font-size:0.78rem !important; font-weight:800 !important; line-height:1 !important;
+}
+[class*="st-key-roi_help_"] button p { color:#475569 !important; font-size:0.78rem !important; font-weight:800 !important; margin:0 !important; }
+[class*="st-key-roi_help_"] button:hover {
+  border-color:#15803D !important; color:#15803D !important; background:#F0FDF4 !important;
+  filter:none !important; transform:translateY(-1px) !important;
+  box-shadow:0 3px 8px rgba(21,128,61,0.14) !important;
+}
+[class*="st-key-roi_help_"] button:hover p { color:#15803D !important; }
+[class*="st-key-roi_help_"] button:active { transform:translateY(0) !important; box-shadow:none !important; }
 
 /* Keep segmented control borders & left/right edges unclipped */
 [data-testid="stSegmentedControl"],
@@ -349,10 +386,103 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   background:#DCFCE7; color:#166534; font-size:0.76rem; font-weight:700;
 }
 
-.bento-card {
-  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1.05rem 1.15rem;
-  box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:8px;
+.bento-grid-4 {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px; align-items:stretch;
 }
+.bento-card {
+  background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:20px 22px 22px 22px;
+  box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:12px;
+}
+/* Symmetrical padding & balanced inner rhythm for Farmer Mode bordered containers */
+.st-key-farmer_snapshot_card,
+.st-key-farmer_decision_card,
+.st-key-farmer_roi_card {
+  background:#FFFFFF !important; border:1px solid var(--line) !important; border-radius:18px !important;
+  padding:20px 22px 22px 22px !important; box-shadow:0 4px 16px rgba(15,23,42,0.04) !important;
+}
+.st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"],
+.st-key-farmer_decision_card > [data-testid="stVerticalBlock"],
+.st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
+  gap:0.75rem !important; padding-bottom:0 !important;
+}
+.st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
+  gap:0.6rem !important;
+}
+.st-key-farmer_snapshot_card [data-testid="stMarkdownContainer"] > p:last-child,
+.st-key-farmer_decision_card [data-testid="stMarkdownContainer"] > p:last-child,
+.st-key-farmer_roi_card [data-testid="stMarkdownContainer"] > p:last-child {
+  margin-bottom:0 !important;
+}
+
+/* Equal-height 4-card bottom strip with flush inline backup controls */
+.st-key-farmer_bottom_row [data-testid="stHorizontalBlock"] {
+  align-items:stretch !important;
+}
+.st-key-farmer_bottom_row [data-testid="stColumn"] {
+  display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bottom_row [data-testid="stColumn"] > div,
+.st-key-farmer_bottom_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bento_0,
+.st-key-farmer_bento_1,
+.st-key-farmer_bento_2,
+.st-key-farmer_bento_3 {
+  flex:1 1 auto !important; height:100% !important; background:#FFFFFF !important;
+  border:1px solid var(--line) !important; border-radius:16px !important;
+  padding:20px 22px 22px 22px !important; box-shadow:0 3px 12px rgba(15,23,42,0.04) !important;
+  display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_bento_0 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_2 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_3 > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+  gap:12px !important;
+}
+.st-key-farmer_bento_foot_0,
+.st-key-farmer_bento_foot_1,
+.st-key-farmer_bento_foot_2,
+.st-key-farmer_bento_foot_3 {
+  margin-top:auto !important; padding-top:12px !important; border-top:1px solid #E2E8E4 !important;
+}
+.st-key-farmer_bento_foot_0 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_2 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_3 > [data-testid="stVerticalBlock"] {
+  gap:8px !important;
+}
+[data-testid="stPopoverBody"] {
+  min-width:280px !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button {
+  min-height:36px !important; padding:5px 12px !important; font-size:0.78rem !important;
+  border-radius:10px !important; background:#F8FAFC !important; color:#0F172A !important;
+  border:1px solid #CBD5E1 !important; box-shadow:0 1px 2px rgba(15,23,42,0.05) !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button p {
+  color:#0F172A !important; font-size:0.78rem !important; font-weight:700 !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover {
+  border-color:var(--leaf) !important; background:#F0FDF4 !important; color:var(--leaf-d) !important; filter:none !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p {
+  color:var(--leaf-d) !important;
+}
+.bento-footer-div {
+  border-top:1px solid #E2E8E4; padding-top:12px; margin-top:4px;
+}
+.est-pill {
+  display:inline-block; font-size:0.65rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em;
+  background:#F1F5F9; color:#475569; border:1px solid #E2E8E4; border-radius:999px; padding:1px 7px; margin-left:6px;
+}
+.st-key-farmer_reset_ml_btn button {
+  min-height:28px !important; padding:2px 10px !important; font-size:0.72rem !important; border-radius:999px !important;
+  background:#FEF3C7 !important; color:#92400E !important; border:1px solid #F59E0B !important; box-shadow:none !important;
+}
+.st-key-farmer_reset_ml_btn button p { color:#92400E !important; font-size:0.72rem !important; font-weight:800 !important; }
+.st-key-farmer_reset_ml_btn button:hover { background:#FDE68A !important; filter:none !important; }
 .bento-val { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.45rem; font-weight:700; color:var(--ink); line-height:1.15; }
 .rh-zone-wrap { margin:6px 0 4px; }
 .rh-zone-bar {
@@ -374,11 +504,6 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .impact-num { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.55rem,3.8vw,2.0rem); font-weight:700; color:var(--leaf); line-height:1.1; }
 .impact-lab { font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin-bottom:4px; }
 .impact-sub { font-size:0.8rem; color:#334155; margin-top:4px; }
-.deep-grid { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-top:6px; }
-.deep-card { display:block; background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.15rem; text-decoration:none !important; cursor:pointer; box-shadow:0 2px 0 var(--line); transition:transform .14s ease, box-shadow .14s ease, border-color .14s ease; }
-.deep-card:hover { transform:translateY(-2px); border-color:var(--leaf); box-shadow:0 5px 0 #CBD5E1; }
-.deep-title { font-size:0.95rem; font-weight:800; color:var(--ink); }
-.deep-desc { font-size:0.8rem; color:var(--muted); margin-top:3px; line-height:1.4; }
 
 .climate-banner { background:linear-gradient(135deg,var(--leaf-d) 0%,var(--leaf) 100%); color:#FFFFFF; border-radius:16px; padding:1.1rem 1.35rem; margin:0.9rem 0; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; box-shadow:0 8px 20px rgba(21,128,61,0.18); }
 .climate-banner strong { color:#FDE68A; }
@@ -391,8 +516,10 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 /* ---------- Responsive ---------- */
 @media (max-width:1024px) {
   .ag-navbar { gap:8px; padding:10px 12px; }
+  .bento-grid-4 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width:760px) {
+  .bento-grid-4 { grid-template-columns:1fr; }
   .ag-navbar { flex-direction:column; align-items:stretch; padding:12px 10px 10px; border-radius:15px; gap:8px; }
   #agNavTrack { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; scrollbar-width:none; display:flex; }
   #agNavTrack::-webkit-scrollbar { display:none; }
@@ -404,7 +531,7 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   .qa-btn, .cmd-trigger { padding:9px 12px; }
   .qa-panel { position:fixed; left:10px; right:10px; top:auto; bottom:12px; width:auto; }
   .farmer-card { padding:1.05rem 1.15rem; border-radius:16px; margin-bottom:10px; }
-  .impact-grid, .deep-grid { grid-template-columns:1fr; }
+  .impact-grid { grid-template-columns:1fr; }
   .grade-badge-lg { width:60px; height:60px; }
 }
 </style>
@@ -823,16 +950,6 @@ def render_kpi_card(
         f'<span class="kpi-icon" style="background:{icon_bg};">{icon}</span></div>'
         f'<div class="kpi-value">{value_html}</div>'
         f'<span class="kpi-badge {badge_cls}">{badge_text}</span></div>'
-    )
-
-
-def render_status_chip(*, icon: str, icon_bg: str, title: str, status: str, status_color: str, tip: str) -> str:
-    return (
-        f'<div class="chip-card">'
-        f'<div class="chip-ico" style="background:{icon_bg};">{icon}</div>'
-        f'<div><div class="chip-title">{title}</div>'
-        f'<div class="chip-status" style="color:{status_color};">{status}</div>'
-        f'<div class="chip-tip">{tip}</div></div></div>'
     )
 
 
