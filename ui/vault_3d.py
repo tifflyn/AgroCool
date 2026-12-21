@@ -79,20 +79,20 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .viewport:active { cursor: grabbing; }
 
   .hud {
-    position: absolute; top: 12px; left: 12px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.92);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #E2E8E4; border-radius: 14px;
-    padding: 9px 13px; box-shadow: 0 6px 18px rgba(15,23,42,0.08); min-width: 224px;
+    position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.84);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #E2E8E4; border-radius: 12px;
+    padding: 7px 11px; box-shadow: 0 4px 14px rgba(15,23,42,0.07); min-width: 204px;
   }
-  .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
-  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #475569; }
-  .led-strip { display: inline-flex; gap: 5px; align-items: center; }
-  .led { width: 9px; height: 9px; border-radius: 50%; }
-  .hud-main { display: flex; align-items: baseline; gap: 9px; font-family: 'JetBrains Mono', monospace; }
-  .hud-temp { font-size: 17px; font-weight: 700; color: #0284C7; }
-  .hud-rh { font-size: 11px; color: #334155; font-weight: 600; }
-  .hud-grade { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #FFFFFF; }
-  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; color: #334155; margin-top: 3px; }
-  .hud-sub.dim { color: #64748B; font-size: 9.5px; margin-top: 2px; }
+  .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
+  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #475569; line-height: 1.2; }
+  .led-strip { display: inline-flex; gap: 4px; align-items: center; }
+  .led { width: 8px; height: 8px; border-radius: 50%; }
+  .hud-main { display: flex; align-items: baseline; gap: 8px; font-family: 'JetBrains Mono', monospace; line-height: 1.15; }
+  .hud-temp { font-size: 15.5px; font-weight: 700; color: #0284C7; }
+  .hud-rh { font-size: 10.5px; color: #334155; font-weight: 600; }
+  .hud-grade { font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; color: #FFFFFF; }
+  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.25; }
+  .hud-sub.dim { color: #64748B; font-size: 9px; margin-top: 1px; line-height: 1.2; }
 
   /* Consolidated bottom bar */
   .bottom-bar {
@@ -241,7 +241,7 @@ if (CFG.show_ambient === false) {
 } else {
   document.getElementById('pAmb').textContent = CFG.ambient_temp.toFixed(1) + '°C';
 }
-document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(1) + ' L/s';
+document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(2) + ' L/s';
 document.getElementById('pInsul').textContent = CFG.wall_insul_mm.toFixed(0) + ' mm insul';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
 document.getElementById('lProd').textContent = (100 - CFG.work_split_pct);
@@ -412,7 +412,7 @@ const PART_X = CORE_X_LEFT - 0.05;
 const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
-let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup;
+let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extWireGroup;
 let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
@@ -447,7 +447,7 @@ function init3D() {
     controls.enableZoom = false;
     controls.enablePan = false;
   }
-  controls.target.set(0, FOOT_H + BOX_H * 0.48, 0);
+  controls.target.set(0, FOOT_H + BOX_H * 0.48 + (isFarmerCompact ? 0 : 0.62), 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xf1e7d3, 0.96));
   const key = new THREE.DirectionalLight(0xfffdf8, 1.04);
@@ -625,30 +625,176 @@ function buildCrate() {
     live: 'Lid U = ' + CFG.u_lid.toFixed(2) + ' W/m²K'
   });
 
-  // Solar panel on lid
-  const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
-  const sFrame = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.46, 0.05, BOX_W * 0.54), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 }));
-  sFrame.position.set(-BOX_L * 0.18, lidT / 2 + 0.03, 0.05);
-  const sCells = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.43, 0.02, BOX_W * 0.50), new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.45, roughness: 0.18 }));
-  sCells.position.set(-BOX_L * 0.18, lidT / 2 + 0.06, 0.05);
-  solarGroup.add(sFrame, sCells);
-  tag(solarGroup, { title: CFG.box_mode === 'commercial' ? 'Solar + battery array' : '12 W solar panel', desc: 'Powers top axial intake fan(s) and external ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
+  if (CFG.box_mode === 'prototype') {
+    // --- 1. TWO SOLAR PANELS ON TOP OF LID (Prototype FKE layout) ---
+    const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
+    const panelW = BOX_L * 0.40;
+    const panelD = BOX_W * 0.62;
+    const solarFrameMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 });
+    const solarCellMat = new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.42, roughness: 0.18 });
+    [-BOX_L * 0.23, BOX_L * 0.23].forEach(px => {
+      const pFrame = new THREE.Mesh(new THREE.BoxGeometry(panelW, 0.042, panelD), solarFrameMat);
+      pFrame.position.set(px, lidT / 2 + 0.025, 0);
+      pFrame.castShadow = true;
+      const pCells = new THREE.Mesh(new THREE.BoxGeometry(panelW - 0.08, 0.018, panelD - 0.08), solarCellMat);
+      pCells.position.set(px, lidT / 2 + 0.052, 0);
+      solarGroup.add(pFrame, pCells);
+    });
+    tag(solarGroup, {
+      title: 'Solar Panels (×2)',
+      desc: 'Mounted on exterior top lid to harvest ambient sunlight and avoid shading issues.',
+      live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')'
+    });
 
-  // External ESP32 + voltage regulator + OLED mounted OUTSIDE on top of lid
-  const espGroup = new THREE.Group(); lidGroup.add(espGroup);
-  const elec = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.24, 0.15, BOX_W * 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
-  elec.position.set(BOX_L * 0.28, lidT / 2 + 0.08, BOX_W * 0.18);
-  const oled = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.11, 0.025, BOX_W * 0.11), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
-  oled.position.set(BOX_L * 0.26, lidT / 2 + 0.16, BOX_W * 0.19);
-  espGroup.add(elec, oled);
-  tag(espGroup, { title: 'External ESP32 + regulator & OLED (outside lid)', desc: 'Mounted outside on top of the insulated lid so electronics heat stays out of the produce chamber. Runs offline Ridge shelf-life inference every 15 min.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
+    // --- 2. TWO ENVIRONMENTAL SENSORS UNDERNEATH LID (Headspace, away from wet pad) ---
+    const underLidY = -(lidT / 2 + lidInsT);
+    const thSensor = new THREE.Group();
+    thSensor.position.set(-BOX_L * 0.26, underLidY - 0.045, -BOX_W * 0.14);
+    const thPcb = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.04, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.42 }));
+    const thDie = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, 0.08), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.3 }));
+    thDie.position.set(0, -0.03, 0);
+    thSensor.add(thPcb, thDie);
+    lidGroup.add(thSensor);
+    tag(thSensor, {
+      title: 'Temperature & Humidity Sensor',
+      desc: 'Mounted underneath the lid in the produce headspace, clearly away from the wet cellulose cooling pad.',
+      live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH'
+    });
 
-  const ledGroup = new THREE.Group(); lidGroup.add(ledGroup);
-  [{ dz: -0.14, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.14, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x8b8577, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.22 }));
-    m.position.set(BOX_L * 0.36, lidT / 2 + 0.17, BOX_W * 0.19 + s.dz); ledGroup.add(m);
-  });
-  tag(ledGroup, { title: 'Status LEDs (GPIO 25 / 26 / 27)', desc: 'Green = Grade A, yellow = B/C, red = C/D.', live: 'Showing Grade ' + CFG.grade });
+    const gasSensor = new THREE.Group();
+    gasSensor.position.set(-BOX_L * 0.11, underLidY - 0.045, BOX_W * 0.12);
+    const gasPcb = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.42 }));
+    const gasCap = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.11, 16), new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.78, roughness: 0.26 }));
+    gasCap.position.set(0, -0.072, 0);
+    const gasMeshBand = new THREE.Mesh(new THREE.CylinderGeometry(0.071, 0.071, 0.04, 16), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.65, roughness: 0.4 }));
+    gasMeshBand.position.set(0, -0.095, 0);
+    gasSensor.add(gasPcb, gasCap, gasMeshBand);
+    lidGroup.add(gasSensor);
+    tag(gasSensor, {
+      title: 'Gas Sensor',
+      desc: 'Mounted underneath the lid in the produce headspace to monitor volatile ripening gas without water exposure.',
+      live: CFG.gas_now.toFixed(0) + ' ppm'
+    });
+
+    // --- 3. EXTERNAL ELECTRICAL BOX MOUNTED OUTSIDE LEFT WALL (Mainboard + ESP32) ---
+    extBoxGroup = new THREE.Group();
+    const ebDepth = 0.40;
+    const ebHeight = 1.02;
+    const ebWidth = 1.24;
+    const ebBaseX = -BOX_L / 2 - ebDepth / 2 - 0.02;
+    const ebBaseY = FOOT_H + BOX_H * 0.55;
+    extBoxGroup.position.set(ebBaseX, ebBaseY, 0);
+    extBoxGroup.userData = { baseX: ebBaseX };
+    crateGroup.add(extBoxGroup);
+
+    const encBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.08 });
+    const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.45 });
+    const encCoverMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.26, roughness: 0.15, depthWrite: false });
+    // Backplate + 4 side walls of sealed enclosure
+    const ebBack = new THREE.Mesh(new THREE.BoxGeometry(0.05, ebHeight, ebWidth), encBodyMat);
+    ebBack.position.set(ebDepth / 2 - 0.025, 0, 0);
+    const ebTop = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, 0.05, ebWidth), encBodyMat);
+    ebTop.position.set(0, ebHeight / 2 - 0.025, 0);
+    const ebBot = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, 0.05, ebWidth), encBodyMat);
+    ebBot.position.set(0, -ebHeight / 2 + 0.025, 0);
+    const ebSideF = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, ebHeight, 0.05), encBodyMat);
+    ebSideF.position.set(0, 0, ebWidth / 2 - 0.025);
+    const ebSideB = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, ebHeight, 0.05), encBodyMat);
+    ebSideB.position.set(0, 0, -ebWidth / 2 + 0.025);
+    // Translucent inspection front cover (facing -X exterior)
+    const ebCover = new THREE.Mesh(new THREE.BoxGeometry(0.03, ebHeight - 0.06, ebWidth - 0.06), encCoverMat);
+    ebCover.position.set(-ebDepth / 2 + 0.015, 0, 0);
+    extBoxGroup.add(ebBack, ebTop, ebBot, ebSideF, ebSideB, ebCover);
+    // 4 corner bevel screws on exterior cover
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sy, sz]) => {
+      const scr = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 10), encTrimMat);
+      scr.rotation.z = Math.PI / 2;
+      scr.position.set(-ebDepth / 2 + 0.01, sy * (ebHeight / 2 - 0.09), sz * (ebWidth / 2 - 0.09));
+      extBoxGroup.add(scr);
+    });
+
+    // Internal Board 1: Dark-green Mainboard (power & control carrier PCB)
+    const mainboard = new THREE.Mesh(new THREE.BoxGeometry(0.04, ebHeight * 0.72, ebWidth * 0.44), new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 }));
+    mainboard.position.set(0.06, -0.02, -ebWidth * 0.21);
+    const mbHeader = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.14, 0.26), new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.35, metalness: 0.3 }));
+    mbHeader.position.set(0.02, 0.18, -ebWidth * 0.21);
+    extBoxGroup.add(mainboard, mbHeader);
+
+    // Internal Board 2: Compact black ESP32 module with metallic RF shield cap + status LEDs
+    const espPcb = new THREE.Mesh(new THREE.BoxGeometry(0.045, ebHeight * 0.58, ebWidth * 0.30), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.38 }));
+    espPcb.position.set(0.04, 0.0, ebWidth * 0.22);
+    const espRfCap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.22), new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.20 }));
+    espRfCap.position.set(-0.002, 0.09, ebWidth * 0.22);
+    extBoxGroup.add(espPcb, espRfCap);
+    [{ dz: -0.08, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.08, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x64748b, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.25 }));
+      m.position.set(-0.005, -0.17, ebWidth * 0.22 + s.dz);
+      extBoxGroup.add(m);
+    });
+
+    // Top grommet dots on electrical box
+    const gromMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
+    const gSolar = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
+    gSolar.position.set(0.02, ebHeight / 2 + 0.015, -0.22);
+    const gSens = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
+    gSens.position.set(0.02, ebHeight / 2 + 0.015, 0.22);
+    extBoxGroup.add(gSolar, gSens);
+
+    tag(extBoxGroup, {
+      title: 'External Electrical Box (Mainboard + ESP32)',
+      desc: 'Mounted outside the insulated crate to keep electronics heat and moisture separated from the produce chamber.',
+      live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left'
+    });
+
+    // --- 4. NEAT EXTERIOR CONDUIT / WIRES (Hidden cleanly during Exploded view) ---
+    extWireGroup = new THREE.Group();
+    crateGroup.add(extWireGroup);
+    const lidTopY = FOOT_H + BOX_H + 0.06 + lidT / 2;
+    const ebTopY = ebBaseY + ebHeight / 2 + 0.03;
+    const wireSolarCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-BOX_L * 0.43, lidTopY + 0.03, -0.22),
+      new THREE.Vector3(-BOX_L / 2 - 0.14, lidTopY - 0.02, -0.22),
+      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.26, -0.22),
+      new THREE.Vector3(ebBaseX + 0.02, ebTopY, -0.22)
+    ]);
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.020, 8, false), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 })));
+    const wireSensCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22),
+      new THREE.Vector3(-BOX_L / 2 - 0.16, FOOT_H + BOX_H - 0.18, 0.22),
+      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.22, 0.22),
+      new THREE.Vector3(ebBaseX + 0.02, ebTopY, 0.22)
+    ]);
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })));
+    // Sealed side-wall grommet for under-lid sensor cable
+    const wallGrom = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
+    wallGrom.rotation.z = Math.PI / 2;
+    wallGrom.position.set(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22);
+    extWireGroup.add(wallGrom);
+  } else {
+    // Commercial Wholesale Bin lid solar + controller (unchanged)
+    const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
+    const sFrame = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.46, 0.05, BOX_W * 0.54), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 }));
+    sFrame.position.set(-BOX_L * 0.18, lidT / 2 + 0.03, 0.05);
+    const sCells = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.43, 0.02, BOX_W * 0.50), new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.45, roughness: 0.18 }));
+    sCells.position.set(-BOX_L * 0.18, lidT / 2 + 0.06, 0.05);
+    solarGroup.add(sFrame, sCells);
+    tag(solarGroup, { title: 'Solar + battery array', desc: 'Powers top axial intake fan(s) and external ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
+
+    const espGroup = new THREE.Group(); lidGroup.add(espGroup);
+    const elec = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.24, 0.15, BOX_W * 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+    elec.position.set(BOX_L * 0.28, lidT / 2 + 0.08, BOX_W * 0.18);
+    const oled = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.11, 0.025, BOX_W * 0.11), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
+    oled.position.set(BOX_L * 0.26, lidT / 2 + 0.16, BOX_W * 0.19);
+    espGroup.add(elec, oled);
+    tag(espGroup, { title: 'External ESP32 + regulator & OLED (outside lid)', desc: 'Mounted outside on top of the insulated lid so electronics heat stays out of the produce chamber.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
+
+    const ledGroup = new THREE.Group(); lidGroup.add(ledGroup);
+    [{ dz: -0.14, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.14, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x8b8577, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.22 }));
+      m.position.set(BOX_L * 0.36, lidT / 2 + 0.17, BOX_W * 0.19 + s.dz); ledGroup.add(m);
+    });
+    tag(ledGroup, { title: 'Status LEDs (GPIO 25 / 26 / 27)', desc: 'Green = Grade A, yellow = B/C, red = C/D.', live: 'Showing Grade ' + CFG.grade });
+  }
 
   // ---------------- 4. M-CYCLE CORE + PARTITION + WATER RESERVOIR + TOP FAN ----------------
   mcycleGroup = new THREE.Group(); crateGroup.add(mcycleGroup);
@@ -988,16 +1134,18 @@ function buildCrate() {
     floorGroup.add(rail);
   });
 
-  // Sensors (AHT20 + MQ-135 on inner left wall)
-  const aht = new THREE.Group(); aht.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.14);
-  aht.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e })));
-  floorGroup.add(aht);
-  tag(aht, { title: 'AHT20 Temp & RH sensor', desc: 'I2C GPIO 21/22 inside produce cooling space.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
+  // Wall-mounted sensors for Commercial bin only (Prototype sensors are mounted underneath the lid)
+  if (CFG.box_mode !== 'prototype') {
+    const aht = new THREE.Group(); aht.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.14);
+    aht.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e })));
+    floorGroup.add(aht);
+    tag(aht, { title: 'Temperature & Humidity Sensor', desc: 'Inside produce cooling space.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
 
-  const mq = new THREE.Group(); mq.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.14);
-  mq.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })));
-  floorGroup.add(mq);
-  tag(mq, { title: 'MQ-135 volatile gas sensor', desc: 'Analog GPIO 34 headspace spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
+    const mq = new THREE.Group(); mq.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.14);
+    mq.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })));
+    floorGroup.add(mq);
+    tag(mq, { title: 'Gas Sensor', desc: 'Headspace volatile spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
+  }
 
   // Produce payload visual inside the cooling space (whole banana hands)
   const loadMode = CFG.produce_load_mode || 'full';
@@ -1245,14 +1393,26 @@ function getPortraitZoomMultiplier() {
 }
 function setCameraPreset(preset, instant) {
   const m = getPortraitZoomMultiplier();
+  const fm = isFarmerCompact ? m : m * 1.15;
+  const yOff = isFarmerCompact ? 0 : 0.62;
   const cy = FOOT_H + BOX_H * 0.48;
-  const endPos = new THREE.Vector3(7.1 * m, cy + 3.4 * m, 7.2 * m), endLook = new THREE.Vector3(0, cy, 0);
+  const endPos = new THREE.Vector3(7.1 * fm, cy + 3.4 * fm + (isFarmerCompact ? 0 : 0.25), 7.2 * fm);
+  const endLook = new THREE.Vector3(0, cy + yOff, 0);
   if (preset === 'mcycle') {
-    if (IS_SHORT) { endPos.set(6.2 * m, cy + 1.4 * m, 3.8 * m); endLook.set(PART_X + STACK_D * 0.4, cy + 0.25, 0); }
-    else { endPos.set(4.6 * m, cy + 1.2 * m, -3.4 * m); endLook.set(CORE_CENTER_X, cy + 0.2, CORE_Z_BACK + STACK_D / 2); }
+    if (IS_SHORT) {
+      endPos.set(6.2 * fm, cy + 1.4 * fm + (isFarmerCompact ? 0 : 0.2), 3.8 * fm);
+      endLook.set(PART_X + STACK_D * 0.4, cy + 0.25 + yOff * 0.75, 0);
+    } else {
+      endPos.set(4.6 * fm, cy + 1.2 * fm + (isFarmerCompact ? 0 : 0.2), -3.4 * fm);
+      endLook.set(CORE_CENTER_X, cy + 0.2 + yOff * 0.75, CORE_Z_BACK + STACK_D / 2);
+    }
+  } else if (preset === 'bottom') {
+    endPos.set(5.4 * fm, FLOOR_BASE_Y + 0.9 * fm + (isFarmerCompact ? 0 : 0.15), 4.4 * fm);
+    endLook.set(0, UNDERPLATE_Y + yOff * 0.65, 0.2);
+  } else if (preset === 'top') {
+    endPos.set(0.01, FOOT_H + BOX_H + 6.4 * fm, 0.35);
+    endLook.set(0, cy + yOff * 0.4, isFarmerCompact ? 0 : -0.35);
   }
-  else if (preset === 'bottom') { endPos.set(5.4 * m, FLOOR_BASE_Y + 0.9 * m, 4.4 * m); endLook.set(0, UNDERPLATE_Y, 0.2); }
-  else if (preset === 'top') { endPos.set(0.01, FOOT_H + BOX_H + 6.4 * m, 0.35); endLook.set(0, cy, 0); }
   if (instant) { camera.position.copy(endPos); controls.target.copy(endLook); controls.update(); }
   else { camAnim = { startPos: camera.position.clone(), endPos, startLook: controls.target.clone(), endLook, p: 0 }; }
   document.querySelectorAll('.cam-btn').forEach(b => { const a = b.dataset.cam === preset; b.classList.toggle('active', a); if (a) moveCamPill(b); });
@@ -1301,6 +1461,12 @@ function animate(ts) {
     if (IS_SHORT) { pg.position.x = pg.userData.baseX + currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.06); }
     else { pg.position.z = pg.userData.baseZ - currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.09); }
   });
+  if (extBoxGroup) {
+    extBoxGroup.position.x = extBoxGroup.userData.baseX - currentExplode * 0.45;
+  }
+  if (extWireGroup) {
+    extWireGroup.visible = currentExplode < 0.12 && showShell;
+  }
   if (shellGroup) shellGroup.visible = showShell;
   if (insulationGroup) insulationGroup.visible = showInsulation;
   if (lidInsulMesh) lidInsulMesh.visible = showInsulation && showShell;
@@ -1456,12 +1622,21 @@ async function replaceWithExactCadMeshes(cadData) {
       mcycleGroup.add(ch);
     });
 
-    // Align bananas & lid cleanly to the exact CAD dimensions (570 x 372 x 306 mm)
+    // Align bananas, lid & external electrical box cleanly to the exact CAD dimensions (570 x 372 x 306 mm)
     if (produceGroup) {
       produceGroup.position.y = 0.08;
     }
     if (lidGroup) {
       lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
+      if (lidGroup.parent !== shellGroup) shellGroup.add(lidGroup);
+    }
+    const cadShiftX = -(5.70 - BOX_L) / 2;
+    if (extBoxGroup) {
+      extBoxGroup.userData.baseX = extBoxGroup.userData.baseX + cadShiftX;
+      extBoxGroup.position.x = extBoxGroup.userData.baseX;
+    }
+    if (extWireGroup) {
+      extWireGroup.position.x = cadShiftX;
     }
     if (insulationGroup) {
       insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);

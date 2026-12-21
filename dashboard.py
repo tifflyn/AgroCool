@@ -15,7 +15,7 @@ import importlib
 import inspect
 import os
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -82,6 +82,7 @@ from ui.interactions import (
     TOMATO,
     animated_number_span,
     chart_container,
+    handle_action,
     inject_theme_css,
     render_action_bridge,
     render_kpi_card,
@@ -102,10 +103,19 @@ st.set_page_config(
 inject_theme_css()
 
 SRC_LIVE = "Live (Supabase)"
-SRC_JSON = "Sample JSON"
-SRC_CSV = "Sample CSV"
 SRC_UPLOAD = "Upload file"
-DATA_SOURCES = [SRC_LIVE, SRC_JSON, SRC_CSV, SRC_UPLOAD]
+DATA_SOURCES = [SRC_LIVE, SRC_UPLOAD]
+
+# Way 2 filter: legacy seeded demo batches hidden by default (kept intact in Supabase)
+LEGACY_SEEDED_BATCH_IDS = {
+    "B01_Cooled",
+    "B02_Cooled",
+    "B03_Cooled",
+    "B04_Ambient",
+    "B05_Ambient",
+    "LIVE_Crate01",
+}
+SUPABASE_ROW_LIMIT = 2000
 
 # Public read-only Supabase configuration (enforced read-only by Postgres RLS; override via st.secrets or env vars)
 DEFAULT_SUPABASE_URL = "https://dqsbyampdopmislvhqwf.supabase.co"
@@ -124,6 +134,11 @@ DEFAULT_STATE = {
     "farmer_pump_last_pulse_at": {},
     "farmer_water_refilled_at": {},
     "farmer_scrubber_replaced_at": {},
+    "farmer_grade_preview_on": False,
+    "farmer_grade_preview_rem_h": 64.0,
+    "show_legacy_seeded": False,
+    "live_auto_refresh": False,
+    "live_refresh_interval": "3s",
     "cam_preset": "iso",
     "exploded_3d": False,
     "heatwave": False,
@@ -155,6 +170,7 @@ DEFAULT_STATE = {
     "comm_underplate_h": 45,
     "comm_scrubber": True,
     # Shared ROI & OPEX defaults (Net BOM CAPEX excl. tools + 3-item consumables OPEX)
+    "custom_crop_presets": {},
     "roi_preset": "Banana (Pisang Berangan / Mas)",
     "roi_capex": 640.56,
     "roi_p_normal": 5.00,
@@ -178,13 +194,15 @@ for _k in (
     "farmer_crate_idx", "farmer_grade_filter", "farmer_intake_mode", "farmer_thermal_offset",
     "farmer_fan_override", "farmer_pump_override", "farmer_pump_last_pulse_sec", "farmer_pump_last_pulse_at",
     "farmer_water_refilled_at", "farmer_scrubber_replaced_at",
+    "farmer_grade_preview_on", "farmer_grade_preview_rem_h",
+    "show_legacy_seeded", "live_auto_refresh", "live_refresh_interval",
     "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
     "proto_work_split", "proto_fan_speed", "proto_n_wet",
     "proto_ml_auto", "proto_ml_eco_fan", "proto_manual_drip_ml_hr",
     "comm_n_fans", "comm_fan_model", "comm_fan_speed", "comm_insul_type", "comm_wall_insul_mm",
     "comm_lid_insul_mm", "comm_work_split", "comm_n_wet", "comm_pad_w", "comm_pad_l", "comm_gap_mm",
     "comm_underplate_h", "comm_scrubber",
-    "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
+    "custom_crop_presets", "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
     "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
     "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
     "roi_coir_cost", "roi_coir_life_mo",
@@ -217,11 +235,25 @@ GRADE_COLOR = {"A": LEAF, "B": "#D97706", "C": "#EA580C", "D": TOMATO}
 
 BANANA_KEY = "Banana (Pisang Berangan / Mas)"
 CROP_PRESETS = {
-    BANANA_KEY: {"price_rm_kg": 5.00, "fama_range": "RM 4.00–5.50/kg (fresh farm-gate / retail)", "batch_kg": 7.5, "batches_per_month": 8, "spoilage_ambient": 30, "spoilage_agrocool": 8, "distress_bonus": 1.00},
-    "Tomato (Tanah Tinggi / Lowland)": {"price_rm_kg": 4.50, "fama_range": "RM 2.50–5.00/kg (farm-gate)", "batch_kg": 6.0, "batches_per_month": 10, "spoilage_ambient": 35, "spoilage_agrocool": 10, "distress_bonus": 0.80},
-    "Red Chili (Cili Merah Kulai)": {"price_rm_kg": 9.00, "fama_range": "RM 7.00–11.00/kg (farm-gate)", "batch_kg": 5.0, "batches_per_month": 8, "spoilage_ambient": 28, "spoilage_agrocool": 8, "distress_bonus": 1.20},
-    "Mustard Greens (Sawi Hijau)": {"price_rm_kg": 3.50, "fama_range": "RM 2.00–4.00/kg (farm-gate)", "batch_kg": 4.0, "batches_per_month": 12, "spoilage_ambient": 40, "spoilage_agrocool": 12, "distress_bonus": 0.50},
+    BANANA_KEY: {
+        "price_rm_kg": 5.00,
+        "fama_range": "RM 4.00–5.50/kg (fresh farm-gate / retail)",
+        "batch_kg": 7.5,
+        "batches_per_month": 8,
+        "spoilage_ambient": 30,
+        "spoilage_agrocool": 8,
+        "distress_bonus": 1.00,
+    },
 }
+
+
+def get_all_crop_presets() -> dict[str, dict]:
+    """Return built-in Banana preset merged with any user-added custom crop presets."""
+    merged = dict(CROP_PRESETS)
+    custom = st.session_state.get("custom_crop_presets", {})
+    if isinstance(custom, dict):
+        merged.update(custom)
+    return merged
 
 
 def compute_roi_metrics(
@@ -507,7 +539,7 @@ def fetch_supabase_readings(url: str, key: str) -> pd.DataFrame:
         params={
             "select": "*",
             "order": "created_at.asc",
-            "limit": "2000",
+            "limit": str(SUPABASE_ROW_LIMIT),
         },
         headers={"apikey": key},
         timeout=6,
@@ -515,7 +547,7 @@ def fetch_supabase_readings(url: str, key: str) -> pd.DataFrame:
     resp.raise_for_status()
     rows = resp.json()
     if not rows:
-        raise ValueError("No rows in public.readings yet.")
+        return pd.DataFrame(columns=["BatchID", *FEATURE_COLUMNS, "Remaining_Hours", "Created_At", "Crate_ID"])
     raw = pd.DataFrame(rows).rename(columns={
         "batch_id": "BatchID",
         "temp": "Temp",
@@ -527,8 +559,108 @@ def fetch_supabase_readings(url: str, key: str) -> pd.DataFrame:
         "crate_id": "Crate_ID",
     })
     for col in FEATURE_COLUMNS + ["Remaining_Hours"]:
-        raw[col] = pd.to_numeric(raw[col], errors="coerce")
+        if col in raw.columns:
+            raw[col] = pd.to_numeric(raw[col], errors="coerce")
+        else:
+            raw[col] = np.nan
     return raw.dropna(subset=["BatchID"] + FEATURE_COLUMNS).reset_index(drop=True)
+
+
+def fetch_supabase_marker(url: str, key: str, *, include_legacy: bool = False) -> tuple[str, int]:
+    """Lightweight 1-row PostgREST marker query used by smart auto-refresh to avoid blind reruns."""
+    params = {
+        "select": "id,created_at,batch_id",
+        "order": "created_at.desc,id.desc",
+        "limit": "1",
+    }
+    if not include_legacy:
+        legacy_csv = ",".join(sorted(LEGACY_SEEDED_BATCH_IDS))
+        params["batch_id"] = f"not.in.({legacy_csv})"
+    resp = requests.get(
+        f"{url}/rest/v1/readings",
+        params=params,
+        headers={"apikey": key, "Prefer": "count=exact"},
+        timeout=4,
+    )
+    resp.raise_for_status()
+    rows = resp.json()
+    total_cnt = 0
+    content_range = resp.headers.get("content-range", "")
+    if "/" in content_range:
+        tail = content_range.split("/")[-1].strip()
+        if tail.isdigit():
+            total_cnt = int(tail)
+    if not rows:
+        return ("empty", total_cnt)
+    top = rows[0]
+    return (f"{top.get('id', '')}|{top.get('created_at', '')}|{top.get('batch_id', '')}", total_cnt)
+
+
+def build_local_preview_dataset() -> pd.DataFrame:
+    """In-memory local placeholder dataset (1 Cooled + 1 Ambient Control) used only when Supabase has 0 real trial rows."""
+    now = datetime.now()
+    rows: list[dict] = []
+    # B01_AgroCool (crate-01, Cooled Pisang Berangan): starts Grade A (~90 h), cools steadily ~23–25 °C / 85–88% RH
+    cooled_pts = [
+        (0.0, 24.8, 85.2, 130.0, 0.0, 90.0),
+        (3.0, 24.3, 85.8, 136.0, 73.5, 87.5),
+        (6.0, 23.9, 86.4, 142.0, 146.0, 85.0),
+        (9.0, 23.6, 86.9, 148.0, 217.0, 82.5),
+        (12.0, 23.5, 87.2, 154.0, 287.5, 80.0),
+        (15.0, 23.7, 87.5, 160.0, 358.5, 77.5),
+        (18.0, 23.6, 87.7, 166.0, 429.5, 75.0),
+        (21.0, 23.4, 87.9, 172.0, 500.0, 72.5),
+        (24.0, 23.5, 88.0, 178.0, 570.5, 70.0),
+        (27.0, 23.6, 87.8, 184.0, 641.0, 67.5),
+        (30.0, 23.5, 87.6, 190.0, 711.5, 65.0),
+        (33.0, 23.4, 87.4, 196.0, 782.0, 62.5),
+    ]
+    for hrs, t_c, rh, gas, th, rem in cooled_pts:
+        ts = (now - timedelta(hours=33.0 - hrs)).isoformat(timespec="seconds")
+        rows.append({
+            "BatchID": "B01_AgroCool",
+            "Crate_ID": "crate-01",
+            "Temp": t_c,
+            "RH": rh,
+            "Gas": gas,
+            "Thermal_Hours": th,
+            "Remaining_Hours": rem,
+            "Created_At": ts,
+            "solar_charging": None,
+            "battery_pct": None,
+            "battery_v": None,
+        })
+    # B02_Ambient (crate-02, Uncooled Ambient Control): warmer ~31–33 °C / 65–70% RH, declines faster from ~42 h -> Grade D
+    ambient_pts = [
+        (0.0, 31.2, 69.5, 165.0, 0.0, 42.0),
+        (3.0, 31.6, 68.8, 192.0, 94.0, 38.0),
+        (6.0, 32.1, 67.9, 222.0, 190.0, 34.0),
+        (9.0, 32.6, 66.8, 254.0, 287.5, 30.0),
+        (12.0, 32.9, 65.9, 288.0, 386.0, 26.0),
+        (15.0, 33.0, 65.2, 322.0, 485.0, 22.0),
+        (18.0, 32.7, 66.0, 358.0, 583.5, 18.0),
+        (21.0, 32.3, 66.8, 394.0, 681.0, 14.5),
+        (24.0, 32.5, 66.2, 430.0, 778.5, 11.0),
+        (27.0, 32.8, 65.6, 466.0, 876.5, 8.0),
+        (30.0, 33.0, 65.1, 502.0, 975.5, 5.5),
+        (33.0, 32.6, 65.8, 536.0, 1074.0, 3.5),
+    ]
+    for hrs, t_c, rh, gas, th, rem in ambient_pts:
+        ts = (now - timedelta(hours=33.0 - hrs)).isoformat(timespec="seconds")
+        rows.append({
+            "BatchID": "B02_Ambient",
+            "Crate_ID": "crate-02",
+            "Temp": t_c,
+            "RH": rh,
+            "Gas": gas,
+            "Thermal_Hours": th,
+            "Remaining_Hours": rem,
+            "Created_At": ts,
+            "solar_charging": None,
+            "battery_pct": None,
+            "battery_v": None,
+        })
+    return pd.DataFrame(rows)
 
 
 @st.cache_data
@@ -538,6 +670,19 @@ def load_repo_dataset(file_path_str: str) -> pd.DataFrame:
 
 @st.cache_data
 def fit_ridge_weights(df: pd.DataFrame) -> dict:
+    if df.empty or "BatchID" not in df.columns:
+        return {
+            "bias": 0.0,
+            "w_temp": 0.0,
+            "w_rh": 0.0,
+            "w_gas": 0.0,
+            "w_thermal": 0.0,
+            "x_mean": {"Temp": 25.0, "RH": 85.0, "Gas": 200.0, "Thermal_Hours": 0.0},
+            "mae": 0.0,
+            "r2": 0.0,
+            "validation_mode": "empty",
+            "n_batches": 0,
+        }
     labeled = df.dropna(subset=FEATURE_COLUMNS + ["Remaining_Hours"]).reset_index(drop=True)
     if len(labeled) < 4 or labeled["BatchID"].nunique() < 2:
         fallback_path = DATA_DIR / "sample_trial.json"
@@ -594,18 +739,37 @@ def classify_grade(rem_hours: float) -> str:
 
 
 def get_active_dataset(uploaded_file=None) -> tuple[pd.DataFrame, str]:
-    src = st.session_state.data_source
+    src = st.session_state.get("data_source", SRC_LIVE)
+    if src not in DATA_SOURCES:
+        src = SRC_LIVE
+        st.session_state.data_source = SRC_LIVE
+    show_legacy = bool(st.session_state.get("show_legacy_seeded", False))
+    st.session_state._is_preview_data = False
+    st.session_state._sb_row_cap_hit = False
+
     if src == SRC_LIVE:
         sb_url, sb_key = _get_supabase_config()
         try:
-            live_df = fetch_supabase_readings(sb_url, sb_key)
+            raw_df = fetch_supabase_readings(sb_url, sb_key)
             st.session_state._sb_online = True
-            return live_df, "Supabase (public.readings)"
-        except Exception:  # noqa: BLE001
+            st.session_state._sb_error = ""
+            st.session_state._sb_row_cap_hit = len(raw_df) >= SUPABASE_ROW_LIMIT
+            if not show_legacy and not raw_df.empty:
+                live_df = raw_df[~raw_df["BatchID"].astype(str).isin(LEGACY_SEEDED_BATCH_IDS)].reset_index(drop=True)
+            else:
+                live_df = raw_df
+            if not live_df.empty:
+                return live_df, "Supabase (public.readings)"
+            # Zero non-legacy rows yet: automatically serve local placeholder preview until ESP32 uploads begin
+            st.session_state._is_preview_data = True
+            return build_local_preview_dataset(), "Preview Data (Local Placeholder)"
+        except Exception as exc:  # noqa: BLE001
             st.session_state._sb_online = False
-            fallback = DATA_DIR / "sample_trial.json"
-            return load_repo_dataset(str(fallback)), "data/sample_trial.json (offline fallback)"
+            st.session_state._sb_error = str(exc)
+            return pd.DataFrame(), "Supabase (offline)"
+
     st.session_state._sb_online = False
+    st.session_state._sb_error = ""
     if src == SRC_UPLOAD:
         if uploaded_file is not None:
             suffix = Path(uploaded_file.name).suffix
@@ -619,28 +783,23 @@ def get_active_dataset(uploaded_file=None) -> tuple[pd.DataFrame, str]:
                 st.error(f"Could not load uploaded file: {exc}")
             finally:
                 tmp_path.unlink(missing_ok=True)
-        if "_up_df" in st.session_state:
-            return st.session_state._up_df, st.session_state._up_name
-    path = DATA_DIR / ("sample_trial.csv" if src == SRC_CSV else "sample_trial.json")
-    if not path.exists():
-        path = DATA_DIR / "sample_trial.json"
-    return load_repo_dataset(str(path)), f"data/{path.name}"
-
-
-CONTROL_BATCH_KEYWORDS = (
-    "indoor", "hightemperature", "high_temp", "hightemp",
-    "ambient", "dorm", "room", "car", "control", "uncooled",
-)
+        if "_up_df" in st.session_state and not st.session_state._up_df.empty:
+            up_df = st.session_state._up_df
+            if not show_legacy:
+                up_df = up_df[~up_df["BatchID"].astype(str).isin(LEGACY_SEEDED_BATCH_IDS)].reset_index(drop=True)
+            return up_df, st.session_state._up_name
+        return pd.DataFrame(), "No file uploaded"
+    return pd.DataFrame(), "No data loaded"
 
 
 def is_control_batch(batch_id) -> bool:
-    """Return True for control/comparison batches (e.g., B02_Indoor, B03_HighTemperature)."""
+    """Return True for control/ambient batches (batch_id contains 'ambient' or 'control', case-insensitive)."""
     low = str(batch_id).lower()
-    return any(kw in low for kw in CONTROL_BATCH_KEYWORDS)
+    return ("ambient" in low) or ("control" in low)
 
 
 def is_cooled_batch(batch_id) -> bool:
-    """Return True for cooled AgroCool vault batches (e.g., B01_AgroCool, LIVE*, DEMO_Grade*)."""
+    """Return True for cooled AgroCool vault batches (all non-control batches, e.g., B01_AgroCool)."""
     return not is_control_batch(batch_id)
 
 
@@ -648,28 +807,26 @@ def format_batch_label(batch_id) -> str:
     """Human-readable label for dropdowns, legends, and summary tables."""
     bid = str(batch_id)
     low = bid.lower()
-    if any(k in low for k in ("indoor", "dorm", "room")):
-        return f"{bid} (Indoor Control)"
-    if any(k in low for k in ("hightemperature", "high_temp", "hightemp", "car")):
-        return f"{bid} (High Temperature Control)"
-    if is_control_batch(bid):
+    if "ambient" in low:
+        return f"{bid} (Ambient Control)"
+    if "control" in low:
         return f"{bid} (Control)"
     return bid
 
 
 def batch_group_label(batch_id) -> str:
     low = str(batch_id).lower()
-    if any(k in low for k in ("indoor", "dorm", "room")):
-        return "Indoor Control"
-    if any(k in low for k in ("hightemperature", "high_temp", "hightemp", "car")):
-        return "High Temperature Control"
-    if is_control_batch(batch_id):
+    if "ambient" in low:
+        return "Ambient Control"
+    if "control" in low:
         return "Control"
     return "Cooled Vault"
 
 
 def summarize_batch_counts(df: pd.DataFrame) -> tuple[int, int, int]:
     """Return (n_total, n_cooled, n_control) unique batches from the active dataset."""
+    if df.empty or "BatchID" not in df.columns:
+        return 0, 0, 0
     uniq = list(df["BatchID"].unique())
     n_cooled = sum(1 for b in uniq if is_cooled_batch(b))
     n_control = len(uniq) - n_cooled
@@ -688,6 +845,10 @@ def _sort_batches(raw_batches: list) -> list:
 
 
 def batch_step_controls(df: pd.DataFrame, col_batch, col_step, weights: dict | None = None) -> tuple[object, int, int]:
+    if df.empty or "BatchID" not in df.columns:
+        col_batch.selectbox("Crate / Batch", ["No batches available"], disabled=True, key="sel_batch_empty")
+        col_step.caption("Load live data or upload a trial file to scrub readings.")
+        return None, 0, 0
     batches = _sort_batches(list(df["BatchID"].unique()))
     prev_batch = st.session_state.get("_last_batch_seen")
     if st.session_state.get("sel_batch") not in batches:
@@ -752,15 +913,35 @@ def build_context(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx
     }
 
 
-def estimate_vs_open_crate(weights: dict, ctx: dict) -> tuple[float, float, float]:
-    """Model estimate for an identical crate left open at outside conditions."""
+def estimate_vs_open_crate(
+    weights: dict,
+    ctx: dict,
+    *,
+    sim: BoxSimulationResult | None = None,
+    cfg: BoxSimulationConfig | None = None,
+) -> tuple[float, float, float, str]:
+    """Compare cooled AgroCool performance against an identical open crate at ambient conditions."""
+    amb_t = float(sim.t_amb_c if sim is not None else ctx["ambient"])
+    cooled_t = float(sim.t_chamber_c if sim is not None else ctx["temp"])
+    cooled_rh = float(sim.rh_chamber_pct if sim is not None else ctx["rh"])
+    cooled_gas = float(sim.eff_gas_ppm if sim is not None else ctx["gas"])
+
     elapsed_h = ctx["thermal"] / max(ctx["temp"], 1.0)
-    open_hours = predict_hours(weights, ctx["ambient"], OPEN_CRATE_RH, ctx["gas"], ctx["ambient"] * elapsed_h)
-    gain_h = max(0.0, ctx["pred_rem"] - open_hours)
-    cooler = max(0.0, ctx["ambient"] - ctx["temp"])
-    p = CROP_PRESETS[BANANA_KEY]
-    saved_kg_yr = p["batch_kg"] * p["batches_per_month"] * 12 * (p["spoilage_ambient"] - p["spoilage_agrocool"]) / 100.0
-    return cooler, gain_h, saved_kg_yr
+    cooled_hours = predict_hours(weights, cooled_t, cooled_rh, cooled_gas, cooled_t * elapsed_h)
+    open_hours = predict_hours(weights, amb_t, OPEN_CRATE_RH, ctx["gas"], amb_t * elapsed_h)
+    gain_h = max(0.0, cooled_hours - open_hours)
+    cooler = max(0.0, amb_t - cooled_t)
+
+    # Dynamic annual food saved scaled by active ROI batch parameters & achieved cooling delta
+    batch_kg = float(cfg.produce_kg if cfg is not None else st.session_state.get("roi_batch_kg", 7.5))
+    batches_mo = float(st.session_state.get("roi_batches_mo", 8))
+    spoil_amb = float(st.session_state.get("roi_spoil_amb", 30)) / 100.0
+    spoil_cool = float(st.session_state.get("roi_spoil_cool", 8)) / 100.0
+    cooling_factor = min(1.25, max(0.0, cooler / 5.5))
+    saved_kg_yr = max(0.0, batch_kg * batches_mo * 12.0 * max(0.0, spoil_amb - spoil_cool) * cooling_factor)
+
+    basis = f"Simulated AgroCool ({cooled_t:.1f} °C) vs {amb_t:.1f} °C outside (open-crate baseline)"
+    return cooler, gain_h, saved_kg_yr, basis
 
 
 def grade_countdown(pred_rem: float, grade: str) -> tuple[str | None, float]:
@@ -836,9 +1017,9 @@ def render_3d(ctx: dict, height: int, produce_kg: float = 7.5, viewer_mode: str 
 
 FARMER_CRATE_SPECS = [
     ("Crate 01", "Pisang Berangan", 7.5, BANANA_KEY, "A", 66.0),
-    ("Crate 02", "Tomato", 6.0, "Tomato (Tanah Tinggi / Lowland)", "B", 34.0),
-    ("Crate 03", "Kulai Chilli", 5.0, "Red Chili (Cili Merah Kulai)", "C", 15.0),
-    ("Crate 04", "Sawi Hijau", 4.0, "Mustard Greens (Sawi Hijau)", "D", 4.0),
+    ("Crate 02", "Pisang Berangan", 7.5, BANANA_KEY, "B", 34.0),
+    ("Crate 03", "Pisang Berangan", 7.5, BANANA_KEY, "C", 15.0),
+    ("Crate 04", "Pisang Berangan", 7.5, BANANA_KEY, "D", 4.0),
 ]
 
 
@@ -876,26 +1057,162 @@ def _pick_farmer_crates(df: pd.DataFrame, weights: dict) -> list[dict]:
     return picked
 
 
-def render_impact_strip(weights: dict, ctx: dict) -> None:
-    cooler, gain_h, saved_kg = estimate_vs_open_crate(weights, ctx)
-    badge = f'<span class="impact-badge">🔥 Johor heatwave · {ctx["ambient"]:.0f} °C outside</span>' if st.session_state.heatwave else ""
+def render_impact_strip(
+    weights: dict,
+    ctx: dict,
+    *,
+    sim: BoxSimulationResult | None = None,
+    cfg: BoxSimulationConfig | None = None,
+) -> None:
+    cooler, gain_h, saved_kg, basis = estimate_vs_open_crate(weights, ctx, sim=sim, cfg=cfg)
+    amb_disp = float(sim.t_amb_c if sim is not None else ctx["ambient"])
+    badge = f'<span class="impact-badge">🔥 Johor heatwave · {amb_disp:.0f} °C outside</span>' if st.session_state.heatwave else ""
     cls = "awake-card" if animate_now else ""
     tiles = [
-        ("🌡️ Cooler by", animated_number_span(cooler, decimals=1, suffix=" °C", animate_now=animate_now), f"vs {ctx['ambient']:.0f} °C outside"),
-        ("⏳ Extra shelf life", animated_number_span(gain_h, decimals=0, prefix="+", suffix=" h", animate_now=animate_now), "vs an open crate (model estimate)"),
-        ("🍌 Food saved", animated_number_span(saved_kg, decimals=0, suffix=" kg/yr", animate_now=animate_now), "Banana preset · FAMA price range"),
+        ("🌡️ Cooler by", animated_number_span(cooler, decimals=1, suffix=" °C", animate_now=animate_now), f"vs {amb_disp:.1f} °C outside"),
+        ("⏳ Extra shelf life", animated_number_span(gain_h, decimals=1, prefix="+", suffix=" h", animate_now=animate_now), "Edge-AI model · cooled vs open crate"),
+        ("🍌 Food saved", animated_number_span(saved_kg, decimals=0, suffix=" kg/yr", animate_now=animate_now), f"{(cfg.produce_kg if cfg is not None else 7.5):.1f} kg/batch · scaled by cooling delta"),
     ]
     tiles_html = "".join(
         f'<div class="impact-tile accent-top {cls}" style="animation-delay:{i * 60}ms;"><div class="impact-lab">{lab}</div><div class="impact-num">{num}</div><div class="impact-sub">{sub}</div></div>'
         for i, (lab, num, sub) in enumerate(tiles)
     )
     st.markdown(
-        f'<div class="impact-head"><div class="impact-title">AgroCool vs an open crate</div>{badge}</div><div class="impact-grid">{tiles_html}</div>',
+        f'<div class="impact-head"><div class="impact-title">AgroCool vs an open crate</div>{badge}</div>'
+        f'<div style="font-size:0.75rem; color:var(--muted); margin:-4px 0 10px 0;">Basis: {basis}</div>'
+        f'<div class="impact-grid">{tiles_html}</div>',
         unsafe_allow_html=True,
     )
 
 
+def _set_grade_preview(rem_hours: float) -> None:
+    st.session_state.farmer_grade_preview_on = True
+    st.session_state.farmer_grade_preview_rem_h = float(rem_hours)
+
+
+def _exit_grade_preview() -> None:
+    st.session_state.farmer_grade_preview_on = False
+
+
+def render_preview_data_banner() -> None:
+    """Display unmistakable amber banner whenever local placeholder data is active."""
+    if not st.session_state.get("_is_preview_data"):
+        return
+    st.markdown(
+        '<div style="background:#FFFBEB; border:1px solid #F59E0B; border-left:5px solid #D97706; '
+        'border-radius:12px; padding:10px 14px; margin:0 0 12px 0; display:flex; align-items:center; '
+        'justify-content:space-between; flex-wrap:wrap; gap:8px; box-shadow:0 2px 8px rgba(217,119,6,0.08);">'
+        '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">'
+        '<span style="background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:999px; '
+        'padding:2px 10px; font-size:0.72rem; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">'
+        'Preview Data (Not Live)</span>'
+        '<span style="font-size:0.84rem; color:#78350F; font-weight:600;">'
+        'No real trial rows found in Supabase yet. Displaying local placeholder data for UI testing — '
+        'automatically switches to live data once ESP32 uploads begin.</span>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def _run_live_marker_check(interval_label: str) -> None:
+    """Lightweight marker poll inside @st.fragment: reruns full app ONLY when a new row arrives."""
+    sb_url, sb_key = _get_supabase_config()
+    include_legacy = bool(st.session_state.get("show_legacy_seeded", False))
+    now_str = datetime.now().strftime("%H:%M:%S")
+    try:
+        new_marker = fetch_supabase_marker(sb_url, sb_key, include_legacy=include_legacy)
+        st.session_state._live_last_checked = now_str
+        prev_marker = st.session_state.get("_live_marker")
+        if prev_marker is None:
+            st.session_state._live_marker = new_marker
+        elif new_marker != prev_marker:
+            st.session_state._live_marker = new_marker
+            st.session_state._live_new_row_toast = True
+            fetch_supabase_readings.clear()
+            st.rerun(scope="app")
+        st.caption(f"Live check ({interval_label}) · Last checked {now_str}")
+    except Exception:  # noqa: BLE001
+        st.caption(f"Live check ({interval_label}) · Retrying… ({now_str})")
+
+
+if hasattr(st, "fragment"):
+    @st.fragment(run_every=3)
+    def _live_poller_3s() -> None:
+        _run_live_marker_check("3s")
+
+    @st.fragment(run_every=15)
+    def _live_poller_15s() -> None:
+        _run_live_marker_check("15s")
+
+    @st.fragment(run_every=30)
+    def _live_poller_30s() -> None:
+        _run_live_marker_check("30s")
+else:
+    def _live_poller_3s() -> None:
+        st.caption("Auto-refresh requires Streamlit ≥ 1.37 (`@st.fragment`). Use manual Refresh.")
+
+    def _live_poller_15s() -> None:
+        _live_poller_3s()
+
+    def _live_poller_30s() -> None:
+        _live_poller_3s()
+
+
+def render_live_refresh_controls(*, key_prefix: str, paused_reason: str | None = None) -> None:
+    """Render compact inline Auto-refresh toggle, 3s/15s/30s selector, manual Refresh button & flicker-free poller."""
+    if st.session_state.pop("_live_new_row_toast", False):
+        st.toast("New reading received from Supabase — view updated.", icon="🟢")
+
+    if st.session_state.get("data_source") != SRC_LIVE:
+        return
+
+    c_tog, c_int, c_btn, c_stat = st.columns([1.05, 0.85, 0.72, 2.38], gap="small", vertical_alignment="center")
+    auto_on = c_tog.toggle(
+        "Auto-refresh",
+        key="live_auto_refresh",
+        help="Checks Supabase every 3s/15s/30s using a 1-row marker query. Updates the page only when a new reading arrives (no flicker).",
+    )
+    interval = c_int.selectbox(
+        "Interval",
+        ["3s", "15s", "30s"],
+        key="live_refresh_interval",
+        label_visibility="collapsed",
+        disabled=not auto_on,
+    )
+    if c_btn.button("Refresh", key=f"{key_prefix}_manual_refresh", use_container_width=True):
+        fetch_supabase_readings.clear()
+        st.session_state.pop("_live_marker", None)
+        st.session_state._live_last_checked = datetime.now().strftime("%H:%M:%S")
+        st.rerun()
+
+    with c_stat:
+        if auto_on and paused_reason:
+            st.caption(f"Auto-refresh paused ({paused_reason})")
+        elif auto_on:
+            if interval == "3s":
+                _live_poller_3s()
+            elif interval == "15s":
+                _live_poller_15s()
+            else:
+                _live_poller_30s()
+        else:
+            last_chk = st.session_state.get("_live_last_checked", "")
+            cap_note = f" · Safety cap ({SUPABASE_ROW_LIMIT} rows) reached" if st.session_state.get("_sb_row_cap_hit") else ""
+            if last_chk:
+                st.caption(f"Auto-refresh off · Last checked {last_chk}{cap_note}")
+            else:
+                st.caption(f"Auto-refresh off · Turn ON for 3s live pitch updates{cap_note}")
+
+
 def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
+    if df.empty or "BatchID" not in df.columns:
+        if st.session_state.get("data_source") == SRC_UPLOAD:
+            st.info("No trial file uploaded yet. Switch to Management Mode → **Upload file** to load a `.csv`/`.json` log, or switch Dataset back to **Live (Supabase)**.")
+        else:
+            err = st.session_state.get("_sb_error", "")
+            detail = f" ({err})" if err else ""
+            st.warning(f"Could not fetch live Supabase readings{detail}. Click **Refresh** or switch to Management Mode → **Upload file**.")
+        return
     _, n_cooled, n_control = summarize_batch_counts(df)
     crates = _pick_farmer_crates(df, weights)
     if not crates:
@@ -940,13 +1257,17 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         active_idx = visible_crates[0]["orig_idx"]
         st.session_state.farmer_crate_idx = active_idx
 
-    sb_status = (
-        f'🟢 Live Supabase · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
-        if st.session_state.data_source == SRC_LIVE and st.session_state.get("_sb_online")
-        else f'🟠 Offline trial · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
-    )
+    is_preview_data = bool(st.session_state.get("_is_preview_data"))
+    if is_preview_data:
+        sb_status = f'🟠 Preview Data (Not Live) · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
+    elif st.session_state.data_source == SRC_LIVE and st.session_state.get("_sb_online"):
+        sb_status = f'🟢 Live Supabase · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
+    else:
+        sb_status = f'🟠 Uploaded trial · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
 
-    # --- Top Row: Grade Filter Pills + Horizontal Scrollable Strip (Urgent-First) ---
+    render_preview_data_banner()
+
+    # --- Top Row: Grade Filter Pills + Grade Preview + Start New Batch ---
     pill_styles = {
         "A": ("#DCFCE7", "#166534"),
         "B": ("#FEF3C7", "#92400E"),
@@ -974,7 +1295,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             f'</div>'
         )
 
-    bar_l, bar_r = st.columns([4.2, 1.15], gap="small", vertical_alignment="center")
+    bar_l, bar_prev, bar_r = st.columns([3.2, 1.05, 1.15], gap="small", vertical_alignment="center")
     with bar_l:
         st.markdown(
             f'<div class="crate-filter-bar" style="margin-bottom:0;">'
@@ -984,6 +1305,32 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             unsafe_allow_html=True,
         )
     active_crate = crates[active_idx]
+    preview_on = bool(st.session_state.get("farmer_grade_preview_on", False))
+    with bar_prev:
+        prev_lbl = "Grade Preview · On" if preview_on else "Grade Preview"
+        with st.popover(prev_lbl, use_container_width=True):
+            st.toggle(
+                "Enable Grade Preview",
+                key="farmer_grade_preview_on",
+                help="Walk through Grades A, B, C, and D for judge demos without modifying live data.",
+            )
+            cur_prev_on = bool(st.session_state.get("farmer_grade_preview_on", False))
+            st.slider(
+                "Remaining shelf-life hours",
+                min_value=0.0,
+                max_value=80.0,
+                step=0.5,
+                key="farmer_grade_preview_rem_h",
+                disabled=not cur_prev_on,
+                help="Grade A ≥ 48 h · Grade B 24–48 h · Grade C 8–24 h · Grade D < 8 h",
+            )
+            q1, q2, q3, q4 = st.columns(4, gap="small")
+            q1.button("A", key="gp_jump_a", use_container_width=True, on_click=_set_grade_preview, args=(64.0,), help="Grade A · Fresh (64 h)")
+            q2.button("B", key="gp_jump_b", use_container_width=True, on_click=_set_grade_preview, args=(34.0,), help="Grade B · Sell Soon (34 h)")
+            q3.button("C", key="gp_jump_c", use_container_width=True, on_click=_set_grade_preview, args=(14.0,), help="Grade C · Urgent (14 h)")
+            q4.button("D", key="gp_jump_d", use_container_width=True, on_click=_set_grade_preview, args=(4.0,), help="Grade D · Spoiling (4 h)")
+            st.caption("Walkthrough simulation only — does not change live Supabase readings or crate controls.")
+
     with bar_r:
         with st.popover("+ Start New Batch", use_container_width=True):
             st.markdown(f"**{active_crate['crate_id']} · {active_crate['crop_short']} ({active_crate['weight_kg']:.1f} kg)**")
@@ -1009,6 +1356,11 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     st.session_state.farmer_intake_mode[active_idx] = None
                     st.session_state.farmer_thermal_offset[active_idx] = 0.0
                     st.rerun()
+
+    render_live_refresh_controls(
+        key_prefix="farmer",
+        paused_reason="Grade Preview active" if preview_on else None,
+    )
 
     st.markdown(f'<div class="crate-strip">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
@@ -1036,8 +1388,16 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     ctx_live["water_pct"] = water_pct
     ctx_live["scrubber_pct"] = scrubber_pct
 
-    grade = ctx["grade"]
-    preset = CROP_PRESETS[sel["preset_key"]]
+    # Apply Grade Preview override ONLY to displayed Farmer snapshot metrics when enabled
+    if preview_on:
+        disp_rem = float(st.session_state.get("farmer_grade_preview_rem_h", 64.0))
+        grade = classify_grade(disp_rem)
+        ctx_live["pred_rem"] = disp_rem
+        ctx_live["grade"] = grade
+    else:
+        disp_rem = float(ctx["pred_rem"])
+        grade = ctx["grade"]
+    preset = get_all_crop_presets().get(sel["preset_key"], CROP_PRESETS[BANANA_KEY])
     farmer_roi = compute_roi_metrics(
         produce_kg_per_batch=sel["weight_kg"],
         batches_per_month=int(st.session_state.roi_batches_mo),
@@ -1085,8 +1445,8 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
 
     with hero_r:
         anim = "awake-card" if animate_now else ""
-        hours_html = animated_number_span(ctx["pred_rem"], decimals=1, suffix=" hrs", animate_now=animate_now)
-        nxt, hrs_to_next = grade_countdown(ctx["pred_rem"], grade)
+        hours_html = animated_number_span(disp_rem, decimals=1, suffix=" hrs", animate_now=animate_now)
+        nxt, hrs_to_next = grade_countdown(disp_rem, grade)
         countdown = (
             f'<div class="countdown-pill" style="margin-top:0;">⏳ Drops to Grade {nxt} in ~{hrs_to_next:.0f} h</div>'
             if nxt else '<div class="countdown-pill urgent" style="margin-top:0;">🚨 Urgent — sell or process today</div>'
@@ -1109,6 +1469,10 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             ctrl_badge_html = f'<span class="intake-badge day-old" style="margin-top:0;">Manual Backup Active · Fan {fan_txt} · {pump_txt}</span>'
         else:
             ctrl_badge_html = '<span class="intake-badge fresh" style="margin-top:0;">Control: ML Auto</span>'
+        preview_badge_html = (
+            '<span class="intake-badge day-old" style="margin-top:0;">Grade Preview Active</span>'
+            if preview_on else ""
+        )
 
         # Compact A -> B -> C -> D horizontal status indicator bar
         grade_steps_html = "".join(
@@ -1124,23 +1488,31 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 f'<div style="height:4px; border-radius:4px; background:{GRADE_COLOR[grade]}; margin:0 0 2px 0;"></div>',
                 unsafe_allow_html=True,
             )
-            if is_manual:
-                dh_l, dh_r = st.columns([0.78, 0.22], vertical_alignment="center")
+            if preview_on or is_manual:
+                dh_l, dh_r = st.columns([0.76, 0.24], vertical_alignment="center")
                 dh_l.markdown(
                     f'<div style="display:flex; flex-wrap:wrap; align-items:center; gap:6px;">'
                     f'<span class="farmer-eyebrow" style="margin-bottom:0; margin-right:6px;">Primary decision · {sel["crate_id"].upper()}</span>'
                     f'<span class="led-pill" style="margin-top:0;"><span class="led-dot" style="background:{led_col};"></span>{led_lbl}</span>'
-                    f'{ctrl_badge_html}{intake_badge_html}</div>',
+                    f'{preview_badge_html}{ctrl_badge_html}{intake_badge_html}</div>',
                     unsafe_allow_html=True,
                 )
                 with dh_r:
                     with st.container(key="farmer_reset_ml_btn"):
-                        if st.button("Reset to ML Auto", key=f"reset_ml_auto_top_{active_idx}", use_container_width=True):
-                            st.session_state.farmer_fan_override[active_idx] = "Auto"
-                            st.session_state.farmer_pump_override[active_idx] = "Auto"
-                            st.session_state.farmer_pump_last_pulse_sec[active_idx] = 0
-                            st.session_state.farmer_pump_last_pulse_at[active_idx] = None
-                            st.rerun()
+                        if preview_on:
+                            st.button(
+                                "Exit Preview",
+                                key="exit_grade_preview_top",
+                                use_container_width=True,
+                                on_click=_exit_grade_preview,
+                            )
+                        elif is_manual:
+                            if st.button("Reset to ML Auto", key=f"reset_ml_auto_top_{active_idx}", use_container_width=True):
+                                st.session_state.farmer_fan_override[active_idx] = "Auto"
+                                st.session_state.farmer_pump_override[active_idx] = "Auto"
+                                st.session_state.farmer_pump_last_pulse_sec[active_idx] = 0
+                                st.session_state.farmer_pump_last_pulse_at[active_idx] = None
+                                st.rerun()
             else:
                 st.markdown(
                     f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
@@ -1156,7 +1528,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:18px; flex-wrap:wrap; margin:4px 0 14px 0;">'
                 f'<div>'
                 f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:clamp(2.6rem,4.4vw,3.5rem); font-weight:800; color:{GRADE_COLOR[grade]}; letter-spacing:-0.03em; line-height:1.02;">{hours_html}</div>'
-                f'<div style="font-size:1.0rem; color:#334155; margin-top:6px;">About <strong>{ctx["pred_rem"] / 24.0:.1f} days</strong> of Grade-A shelf life left.</div>'
+                f'<div style="font-size:1.0rem; color:#334155; margin-top:6px;">About <strong>{disp_rem / 24.0:.1f} days</strong> of Grade-A shelf life left.</div>'
                 f'</div>'
                 f'<div style="width:104px; height:104px; border-radius:50%; background:{GRADE_COLOR[grade]}; color:#FFFFFF; display:flex; flex-direction:column; align-items:center; justify-content:center; box-shadow:0 10px 22px rgba(15,23,42,0.18); flex-shrink:0;">'
                 f'<span style="font-size:0.68rem; font-weight:800; letter-spacing:0.1em; opacity:0.92;">GRADE</span>'
@@ -1419,8 +1791,14 @@ _SVG = {
 }
 
 
-def _render_physics_kpis(sim: BoxSimulationResult, weights: dict, ctx: dict) -> tuple[float, str, float]:
-    """Render the 4 live physics-coupled KPI cards (including passive scrubber freshness factor)."""
+def _render_physics_kpis(
+    sim: BoxSimulationResult,
+    weights: dict,
+    ctx: dict,
+    *,
+    drip_ml_hr: float | None = None,
+) -> tuple[float, str, float]:
+    """Render the 4 plain-English physics-coupled KPI cards with technical details in '?' tooltips."""
     elapsed_h = ctx["thermal"] / max(ctx["temp"], 1.0)
     sim_thermal = sim.t_chamber_c * elapsed_h
     sim_rem = predict_hours(weights, sim.t_chamber_c, sim.rh_chamber_pct, sim.eff_gas_ppm, sim_thermal)
@@ -1429,45 +1807,120 @@ def _render_physics_kpis(sim: BoxSimulationResult, weights: dict, ctx: dict) -> 
     sim_grade = classify_grade(sim_rem)
     t_cls = "badge-green" if sim.t_chamber_c <= 26.5 else ("badge-amber" if sim.t_chamber_c <= 29.0 else "badge-red")
     rh_ok = 80.0 <= sim.rh_chamber_pct <= 92.0
-    scrub_tag = f" · Passive -{sim.scrubber_gas_reduction_pct:.0f}% gas (+{scrub_gain_h:.1f} h)" if sim.scrubber_gas_reduction_pct > 0 else " · Scrubber OFF"
+    disp_drip = float(sim.evap_ml_hr if drip_ml_hr is None else drip_ml_hr)
+
+    # Card 1: PREDICTED BOX TEMP
+    cool_drop_box = max(0.0, sim.t_amb_c - sim.t_chamber_c)
+    box_badge = (
+        f"↓ {cool_drop_box:.1f} °C cooler than {sim.t_amb_c:.0f} °C outside"
+        if sim.t_chamber_c <= sim.t_amb_c
+        else f"↑ {sim.t_chamber_c - sim.t_amb_c:.1f} °C above {sim.t_amb_c:.0f} °C outside"
+    )
+    tip_box = (
+        f"Modeled steady-state chamber air temperature under the Simulate Weather ambient assumption "
+        f"({sim.t_amb_c:.1f} °C / {sim.rh_amb_pct:.0f}% RH). Distinct from raw live ESP32 sensor readings."
+    )
+
+    # Card 2: COLD AIR FROM COOLER + mini horizontal cooling-range scale bar
+    drop_sup = max(0.0, sim.t_amb_c - sim.t_supply_c)
+    past_wb = sim.t_wb_c - sim.t_supply_c
+    if past_wb > 0.05:
+        sup_badge = f"↓ {drop_sup:.1f} °C drop · {past_wb:.1f} °C past fan limit"
+    else:
+        sup_badge = f"↓ {drop_sup:.1f} °C drop · Normal evaporative cooling range"
+
+    span = max(0.5, sim.t_amb_c - sim.t_dp_c)
+    wb_pct = min(90.0, max(10.0, ((sim.t_amb_c - sim.t_wb_c) / span) * 100.0))
+    sup_pct = min(98.0, max(2.0, ((sim.t_amb_c - sim.t_supply_c) / span) * 100.0))
+    dot_col = "#15803D" if past_wb > 0.05 else "#0284C7"
+    cooling_bar_html = (
+        f'<div class="cool-scale-wrap">'
+        f'<div class="cool-scale-bar">'
+        f'<div class="cool-scale-wb" style="left:{wb_pct:.1f}%;" title="Normal cooler limit (Wet-bulb {sim.t_wb_c:.1f}°C)"></div>'
+        f'<div class="cool-scale-dot" style="left:{sup_pct:.1f}%; background:{dot_col};" title="Cooler out ({sim.t_supply_c:.1f}°C)"></div>'
+        f'</div>'
+        f'<div class="cool-scale-labels">'
+        f'<span>Out {sim.t_amb_c:.0f}°</span>'
+        f'<span>Normal {sim.t_wb_c:.1f}°</span>'
+        f'<span style="color:{dot_col};">Cooler {sim.t_supply_c:.1f}°</span>'
+        f'<span>Limit {sim.t_dp_c:.1f}°</span>'
+        f'</div></div>'
+    )
+    tip_sup = (
+        f"Wet-bulb (WB {sim.t_wb_c:.1f}°C): lowest temp a normal evaporative fan reaches. "
+        f"Dew-point (DP {sim.t_dp_c:.1f}°C): physical condensation limit without a compressor. "
+        f"ε_wb = {sim.eps_wb * 100:.0f}% means ({sim.t_amb_c:.1f}−{sim.t_supply_c:.1f})/({sim.t_amb_c:.1f}−{sim.t_wb_c:.1f}) — theoretical 1-D steady-state upper bound."
+    )
+
+    # Card 3: HUMIDITY & FRESHNESS
+    scrub_sub = (
+        f'Gas absorber adds <strong>+{scrub_gain_h:.1f} h</strong> (est. −{sim.scrubber_gas_reduction_pct:.0f}% ethylene)'
+        if sim.scrubber_gas_reduction_pct > 0
+        else "Gas absorber disabled (0% ethylene reduction)"
+    )
+    tip_rh = (
+        f"Edge-AI Ridge shelf-life prediction using simulated chamber temp ({sim.t_chamber_c:.1f}°C), RH ({sim.rh_chamber_pct:.1f}%), "
+        f"and passive KMnO₄ scrubber ethylene reduction ({ctx['gas']:.0f}→{sim.eff_gas_ppm:.0f} ppm)."
+    )
+
+    # Card 4: COOLING & CONSUMABLES
+    cons_pills_html = (
+        f'<div class="kpi-pill-row">'
+        f'<span class="kpi-badge badge-aqua">Tank {ctx["water_pct"]}% est.</span>'
+        f'<span class="kpi-badge badge-purple">Absorber {ctx["scrubber_pct"]}% est.</span>'
+        f'</div>'
+    )
+    tip_cool = (
+        f"Net sensible cooling delivered to the produce chamber: ṁ_prod · c_p · (T_box − T_supply) = {sim.q_cooling_w:.1f} W "
+        f"(balances conduction + respiration + fan heat; distinct from total latent evaporation). "
+        f"Tank & Absorber % are usage-rate estimates resettable in Farmer Mode → Maintenance."
+    )
+
     cards = [
         render_kpi_card(
-            label="Simulated chamber temp",
+            label="Predicted box temp",
             value_html=f"{sim.t_chamber_c:.1f} °C",
-            badge_text=f"{sim.delta_t_vs_amb_c:+.1f} °C vs {sim.t_amb_c:.0f} °C outside",
+            badge_text=box_badge,
             badge_cls=t_cls,
             icon=_SVG["thermometer"],
             icon_bg="#E0F2FE",
+            tooltip=tip_box,
+            subtitle_html="Simulated air temperature around produce",
             animate_now=False,
             stagger_idx=0,
         ),
         render_kpi_card(
-            label="M-Cycle supply air",
+            label="Cold air from cooler",
             value_html=f"{sim.t_supply_c:.1f} °C",
-            badge_text=f"ε_wb {sim.eps_wb * 100:.0f}% · WB {sim.t_wb_c:.1f}° / DP {sim.t_dp_c:.1f}°",
+            badge_text=sup_badge,
             badge_cls="badge-aqua",
             icon=_SVG["wind"],
             icon_bg="#E0F2FE",
+            tooltip=tip_sup,
+            extra_html=cooling_bar_html,
             animate_now=False,
             stagger_idx=1,
         ),
         render_kpi_card(
-            label="Chamber RH & Edge-AI",
-            value_html=f"{sim.rh_chamber_pct:.1f}%",
-            badge_text=f"Grade {sim_grade} · {sim_rem:.1f} h{scrub_tag}",
+            label="Humidity & freshness",
+            value_html=f"{sim.rh_chamber_pct:.1f}% RH",
+            badge_text=f"Grade {sim_grade} · {sim_rem:.1f} h left",
             badge_cls="badge-green" if (rh_ok and sim_grade == "A") else "badge-amber",
             icon=_SVG["leaf"],
             icon_bg="#DCFCE7",
+            tooltip=tip_rh,
+            subtitle_html=scrub_sub,
             animate_now=False,
             stagger_idx=2,
         ),
         render_kpi_card(
-            label="Cooling power & water",
-            value_html=f"{sim.q_cooling_w:.1f} W",
-            badge_text=f"Est. Tank {ctx['water_pct']}% · Scrubber {ctx['scrubber_pct']}% · {sim.evap_ml_hr:.0f} mL/h",
-            badge_cls="badge-purple",
+            label="Cooling & consumables",
+            value_html=f'{sim.q_cooling_w:.1f} W<span class="kpi-value-tag">net cooling</span>',
+            badge_html=cons_pills_html,
             icon=_SVG["droplet"],
             icon_bg="#FAE8FF",
+            tooltip=tip_cool,
+            subtitle_html=f"Pump feed: <strong>{disp_drip:.1f} mL/h</strong> (unified model)",
             animate_now=False,
             stagger_idx=3,
         ),
@@ -1477,75 +1930,112 @@ def _render_physics_kpis(sim: BoxSimulationResult, weights: dict, ctx: dict) -> 
 
 
 def _render_heat_balance_table(cfg: BoxSimulationConfig, sim: BoxSimulationResult, scrub_gain_h: float = 0.0) -> None:
-    """Display transparent wall-by-wall U-values, heat gains, passive scrubber & hydraulic diagnostics."""
+    """Display transparent wall-by-wall U-values, heat gains, passive scrubber & hydraulic diagnostics in a word-wrapping HTML table."""
     n_plates = cfg.n_wet_channels + cfg.n_dry_channels + 1
+    is_proto = cfg.insulation_mode == "prototype_composite"
     rows = [
-        {
-            "Component": "4 Side walls (insulated)",
-            "Spec": (
+        (
+            "4 Side walls (insulated)",
+            (
                 f"{cfg.xpe_foil_mm:.0f} mm XPE + {cfg.coir_mm:.0f} mm coir + {cfg.coroplast_mm:.0f} mm coroplast = {cfg.wall_insul_mm:.0f} mm"
-                if cfg.insulation_mode == "prototype_composite"
+                if is_proto
                 else f"{cfg.wall_insul_mm:.0f} mm wall insulation (k={cfg.wall_insul_k:.3f} W/m·K)"
             ),
-            "U-value (W/m²·K)": round(sim.u_side_wm2k, 3),
-            "UA (W/K)": round(sim.ua_sides_wk, 3),
-            "Heat load (W)": round(sim.q_sides_w, 2),
-        },
-        {
-            "Component": "Bottom floor (insulated)",
-            "Spec": (
-                f"{cfg.wall_insul_mm:.0f} mm composite + {cfg.xpe_foil_mm:.0f} mm XPE foil"
-                if cfg.insulation_mode == "prototype_composite"
-                else f"{cfg.wall_insul_mm:.0f} mm floor insulation"
+            f"{sim.u_side_wm2k:.3f}",
+            f"{sim.ua_sides_wk:.3f}",
+            f"{sim.q_sides_w:.2f}",
+            False,
+        ),
+        (
+            "Bottom floor (insulated)",
+            (
+                f"{cfg.wall_insul_mm:.0f} mm composite — same stack as side walls"
+                if is_proto
+                else f"{cfg.wall_insul_mm:.0f} mm floor insulation — same stack as side walls"
             ),
-            "U-value (W/m²·K)": round(sim.u_bottom_wm2k, 3),
-            "UA (W/K)": round(sim.ua_bottom_wk, 3),
-            "Heat load (W)": round(sim.q_bottom_w, 2),
-        },
-        {
-            "Component": "Top lid",
-            "Spec": f"{cfg.lid_hdpe_mm:.0f} mm HDPE + {cfg.lid_insul_mm:.0f} mm lid insulation",
-            "U-value (W/m²·K)": round(sim.u_lid_wm2k, 3),
-            "UA (W/K)": round(sim.ua_lid_wk, 3),
-            "Heat load (W)": round(sim.q_lid_w, 2),
-        },
-        {
-            "Component": f"Produce respiration ({cfg.produce_kg:.0f} kg)",
-            "Spec": f"Q10 = {cfg.q10_resp:.1f} Arrhenius scaling at {sim.t_chamber_c:.1f} °C",
-            "U-value (W/m²·K)": None,
-            "UA (W/K)": None,
-            "Heat load (W)": round(sim.q_resp_w, 2),
-        },
-        {
-            "Component": "Fans & external electronics",
-            "Spec": f"{cfg.n_fans} × {cfg.fan_model} ({sim.total_fan_watts:.1f} W) · ESP32/regulator outside lid (~{cfg.electronics_watts:.2f} W internal sensors)",
-            "U-value (W/m²·K)": None,
-            "UA (W/K)": None,
-            "Heat load (W)": round(sim.q_elec_w, 2),
-        },
-        {
-            "Component": "Passive KMnO₄ scrubber (no fan)",
-            "Spec": (
-                f"Passive mesh cartridge · -{sim.scrubber_gas_reduction_pct:.0f}% VOC/ethylene ({cfg.baseline_gas_ppm:.0f}→{sim.eff_gas_ppm:.0f} ppm, +{scrub_gain_h:.1f} h shelf life)"
+            f"{sim.u_bottom_wm2k:.3f}",
+            f"{sim.ua_bottom_wk:.3f}",
+            f"{sim.q_bottom_w:.2f}",
+            False,
+        ),
+        (
+            "Top lid",
+            f"{cfg.lid_hdpe_mm:.0f} mm HDPE + {cfg.lid_insul_mm:.0f} mm {'XPE foil' if is_proto else 'lid insulation'}",
+            f"{sim.u_lid_wm2k:.3f}",
+            f"{sim.ua_lid_wk:.3f}",
+            f"{sim.q_lid_w:.2f}",
+            False,
+        ),
+        (
+            f"Produce respiration ({cfg.produce_kg:.1f} kg)",
+            f"Q10 = {cfg.q10_resp:.1f} Arrhenius scaling at {sim.t_chamber_c:.1f} °C",
+            "—",
+            "—",
+            f"{sim.q_resp_w:.2f}",
+            False,
+        ),
+        (
+            "Fans & external electronics",
+            f"{cfg.n_fans} × {cfg.fan_model} ({sim.total_fan_watts:.1f} W) · ESP32/regulator outside lid (~{cfg.electronics_watts:.2f} W internal sensors)",
+            "—",
+            "—",
+            f"{sim.q_elec_w:.2f}",
+            False,
+        ),
+        (
+            "Passive KMnO₄ scrubber (no fan)",
+            (
+                f"Passive mesh cartridge · −{sim.scrubber_gas_reduction_pct:.0f}% VOC/ethylene ({cfg.baseline_gas_ppm:.0f}→{sim.eff_gas_ppm:.0f} ppm, +{scrub_gain_h:.1f} h shelf life)"
                 if sim.scrubber_mode == "passive"
                 else "Scrubber disabled (0% gas reduction)"
             ),
-            "U-value (W/m²·K)": None,
-            "UA (W/K)": None,
-            "Heat load (W)": 0.0,
-        },
-        {
-            "Component": "TOTAL COOLING LOAD = M-CYCLE COOLING",
-            "Spec": (
+            "—",
+            "—",
+            "0.00",
+            False,
+        ),
+        (
+            "TOTAL COOLING LOAD = M-CYCLE COOLING",
+            (
                 f"{n_plates}×{cfg.plate_thick_mm:.1f} mm Al ({cfg.n_wet_channels}W/{cfg.n_dry_channels}D, {cfg.channel_gap_mm:.1f} mm gap, depth {sim.mcycle_stack_depth_mm:.1f} mm, {sim.total_wetted_area_m2:.2f} m² wet) · "
                 f"V̇={sim.v_total_ls:.2f} L/s · ΔP={sim.dp_system_pa:.1f} Pa"
             ),
-            "U-value (W/m²·K)": None,
-            "UA (W/K)": round(sim.ua_total_wk, 3),
-            "Heat load (W)": round(sim.q_total_load_w, 2),
-        },
+            "—",
+            f"{sim.ua_total_wk:.3f}",
+            f"{sim.q_total_load_w:.2f}",
+            True,
+        ),
     ]
-    st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+    tr_html = []
+    for idx, (comp, spec, u_val, ua_val, q_val, is_tot) in enumerate(rows):
+        row_bg = "#F0FDF4" if is_tot else ("#FFFFFF" if idx % 2 == 0 else "#F8FAFC")
+        fw = "800" if is_tot else "600"
+        border_top = "2px solid #86EFAC" if is_tot else "1px solid #E2E8E4"
+        tr_html.append(
+            f'<tr style="background:{row_bg}; border-top:{border_top};">'
+            f'<td style="padding:10px 12px; font-weight:{fw}; color:#0F172A; white-space:normal; width:24%;">{comp}</td>'
+            f'<td style="padding:10px 12px; color:#334155; white-space:normal; word-wrap:break-word; line-height:1.42; width:46%;">{spec}</td>'
+            f'<td style="padding:10px 12px; text-align:right; font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; color:#334155; white-space:nowrap;">{u_val}</td>'
+            f'<td style="padding:10px 12px; text-align:right; font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; color:#334155; white-space:nowrap;">{ua_val}</td>'
+            f'<td style="padding:10px 12px; text-align:right; font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-weight:{fw}; color:#0F172A; white-space:nowrap;">{q_val}</td>'
+            f'</tr>'
+        )
+
+    st.markdown(
+        '<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; overflow-x:auto; box-shadow:0 2px 10px rgba(15,23,42,0.03);">'
+        '<table style="width:100%; border-collapse:collapse; font-size:0.82rem; text-align:left;">'
+        '<thead><tr style="background:#F1F5F3; border-bottom:1px solid #E2E8E4;">'
+        '<th style="padding:10px 12px; font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Component</th>'
+        '<th style="padding:10px 12px; font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Spec</th>'
+        '<th style="padding:10px 12px; text-align:right; font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; white-space:nowrap;">U-value (W/m²·K)</th>'
+        '<th style="padding:10px 12px; text-align:right; font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; white-space:nowrap;">UA (W/K)</th>'
+        '<th style="padding:10px 12px; text-align:right; font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; white-space:nowrap;">Heat load (W)</th>'
+        '</tr></thead>'
+        f'<tbody>{"".join(tr_html)}</tbody>'
+        '</table></div>',
+        unsafe_allow_html=True,
+    )
 
 
 def _render_split_sweep_chart(sweep_rows: list[dict[str, float]], sim: BoxSimulationResult, title: str, key_suffix: str) -> None:
@@ -1559,7 +2049,14 @@ def _render_split_sweep_chart(sweep_rows: list[dict[str, float]], sim: BoxSimula
     for r_mark, lbl in ((25, "W:P 1:3"), (33, "W:P 1:2"), (50, "1:1"), (67, "P:W 1:2")):
         fig.add_vline(x=r_mark, line_dash="dot", line_color="#CBD5E1", line_width=1, annotation_text=lbl, annotation_position="bottom", annotation_yshift=8, annotation_font=dict(size=9, color="#64748B"))
     fig.add_trace(go.Scatter(x=[best_row["r_pct"]], y=[best_row["t_chamber_c"]], mode="markers", name=f"Optimal r={int(best_row['r_pct'])}%", marker=dict(size=12, color=MANGO, symbol="star", line=dict(color="#0F172A", width=1))))
-    style_plotly(fig, title, "Working air split r (%)", "Temperature (°C)", height=340, right_margin=96)
+    style_plotly(
+        fig,
+        f"{title}<br><sup style='color:#475569;font-weight:500'>Lower green line = colder box. Past the ★ star, too little cold air enters the box so it warms back up.</sup>",
+        "Working air split r (%)",
+        "Temperature (°C)",
+        height=355,
+        right_margin=96,
+    )
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key=f"split_sweep_{key_suffix}")
 
 
@@ -1569,16 +2066,31 @@ def _render_axial_profile_chart(sim: BoxSimulationResult, key_suffix: str) -> No
     fig.add_trace(go.Scatter(x=sim.x_mm, y=sim.t_wet_profile, mode="lines", name="Wet working channel (bottom→top)", line=dict(color="#E11D48", width=2.5)))
     fig.add_trace(go.Scatter(x=sim.x_mm, y=sim.t_surf_profile, mode="lines", name="Wet cellulose pad surface", line=dict(color=LEAF, width=2, dash="dot")))
     fig.add_hline(y=sim.t_wb_c, line_dash="dot", line_color="#94A3B8", annotation_text=f"WB {sim.t_wb_c:.1f} °C", annotation_position="top right", annotation_font=dict(size=10, color="#64748B"))
-    style_plotly(fig, "1-D counterflow axial temperature profile", "Distance down plate (mm · 0=top fan, max=bottom plenum)", "Temperature (°C)", height=340, right_margin=96)
+    style_plotly(
+        fig,
+        "1-D counterflow axial temperature profile<br><sup style='color:#475569;font-weight:500'>Hot outside air drops down the dry tube (blue), pre-cooled by exhaust air rising back up the wet pad (red).</sup>",
+        "Distance down plate (mm · 0=top fan, max=bottom plenum)",
+        "Temperature (°C)",
+        height=355,
+        right_margin=96,
+    )
     st.plotly_chart(fig, width="stretch", config={"displayModeBar": False}, key=f"axial_prof_{key_suffix}")
 
 
-def _render_ml_machine_monitor(cfg: BoxSimulationConfig, sim: BoxSimulationResult, weights: dict) -> None:
-    """Render live ML-adjusted peristaltic pump dosing, cotton-thread drip rate, 5V pulse & fan telemetry."""
+def _render_ml_machine_monitor(
+    cfg: BoxSimulationConfig,
+    sim: BoxSimulationResult,
+    weights: dict,
+    *,
+    drip_ml_hr: float | None = None,
+    ml_auto: bool = True,
+    drip_r2: float | None = None,
+) -> None:
+    """Render unified live ML-adjusted peristaltic pump dosing, cotton-thread drip rate, 5V pulse & fan telemetry."""
     is_proto = cfg.insulation_mode == "prototype_composite"
-    n_threads = 20 if is_proto else 40
-    valve_ref_ml_hr = 55.0 if is_proto else 220.0
-    dosing_ml_hr = max(0.1, float(sim.evap_ml_hr))
+    n_threads = max(2, int(cfg.n_wet_channels) * 2) if is_proto else 40
+    valve_ref_ml_hr = 55.3 if is_proto else 220.0
+    dosing_ml_hr = max(0.1, float(sim.evap_ml_hr if drip_ml_hr is None else drip_ml_hr))
     vs_valve_pct = ((dosing_ml_hr - valve_ref_ml_hr) / valve_ref_ml_hr) * 100.0
 
     # Standard 20 drops/mL (0.05 mL/drop) across cotton wicking threads
@@ -1589,28 +2101,53 @@ def _render_ml_machine_monitor(cfg: BoxSimulationConfig, sim: BoxSimulationResul
     # 5V peristaltic pump @ 0.8 mL/s over a 5-min (300 s) control window
     ml_per_5min = dosing_ml_hr / 12.0
     pulse_s = ml_per_5min / 0.8
-    duty_pct = (pulse_s / 300.0) * 100.0
+    duty_pct = min(100.0, (pulse_s / 300.0) * 100.0)
     avg_pump_w = 1.5 * (duty_pct / 100.0)
 
     fan_v_rail = 5.0 if is_proto else 12.0
     fan_v_now = fan_v_rail * (float(cfg.fan_speed_pct) / 100.0)
-    tank_h = min(float(sim.tank_runtime_hr), 999.0)
+    tank_h = min((cfg.reservoir_liters * 1000.0) / max(dosing_ml_hr, 0.5), 999.0)
 
+    if ml_auto:
+        drip_badge = (
+            f"ML Auto · ↓ {abs(vs_valve_pct):.0f}% vs {valve_ref_ml_hr:.0f} mL/h valve"
+            if vs_valve_pct < 0
+            else f"ML Auto · {vs_valve_pct:+.0f}% vs {valve_ref_ml_hr:.0f} mL/h valve"
+        )
+        drip_badge_cls = "badge-green"
+    else:
+        drip_badge = "Manual fixed dosing"
+        drip_badge_cls = "badge-amber"
+
+    r2_note = (
+        f"Model fit (synthetic/sim): Dosing R² = {drip_r2:.3f} · Shelf-life R² = {weights['r2']:.3f}"
+        if drip_r2 is not None
+        else f"Model fit (synthetic/sim): Shelf-life R² = {weights['r2']:.3f}"
+    )
+
+    num_style = (
+        "font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; "
+        "font-size:1.42rem; font-weight:700; color:var(--ink); margin:4px 0; white-space:nowrap;"
+    )
     st.markdown(
-        f'<div style="background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.25rem; margin:0.65rem 0 0.85rem; box-shadow:0 3px 12px rgba(15,23,42,0.04);">'
+        f'<div style="background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.25rem 0.85rem; margin:0.65rem 0 0.85rem; box-shadow:0 3px 12px rgba(15,23,42,0.04);">'
         f'<div style="display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:16px;">'
-        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Peristaltic pump dosing</div>'
-        f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:1.55rem; font-weight:700; color:var(--ink); margin:4px 0;">{dosing_ml_hr:.1f} mL/h</div>'
-        f'<span class="kpi-badge badge-green">↑ ML Auto · {vs_valve_pct:+.0f}% vs {valve_ref_ml_hr:.0f} mL/h valve</span></div>'
-        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Drip rate ({n_threads} cotton threads)</div>'
-        f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:1.55rem; font-weight:700; color:var(--ink); margin:4px 0;">{drops_per_min:.1f} drops/min</div>'
-        f'<span class="kpi-badge badge-slate">↑ {per_thread_min:.2f}/thread (1 / {sec_per_drop:.0f}s)</span></div>'
-        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">5V pump pulse (0.8 mL/s)</div>'
-        f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:1.55rem; font-weight:700; color:var(--ink); margin:4px 0;">{pulse_s:.1f} s / 5 min</div>'
-        f'<span class="kpi-badge badge-slate">↑ Duty {duty_pct:.1f}% · {avg_pump_w:.3f} W avg</span></div>'
-        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Fan speed &amp; tank runtime</div>'
-        f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:1.55rem; font-weight:700; color:var(--ink); margin:4px 0;">{cfg.fan_speed_pct:.0f}% · {tank_h:.0f} h</div>'
-        f'<span class="kpi-badge badge-green">↑ {fan_v_now:.2f} V · ML R²={weights["r2"]:.3f}</span></div>'
+        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Water pump flow</div>'
+        f'<div style="{num_style}">{dosing_ml_hr:.1f} mL/h</div>'
+        f'<span class="kpi-badge {drip_badge_cls}">{drip_badge}</span></div>'
+        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Drip speed ({n_threads} threads)</div>'
+        f'<div style="{num_style}">{drops_per_min:.1f} drops/min</div>'
+        f'<span class="kpi-badge badge-slate">{per_thread_min:.2f}/thread · 1 drop / {sec_per_drop:.0f}s</span></div>'
+        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Pump ON cycle</div>'
+        f'<div style="{num_style}">{pulse_s:.1f} s / 5 min</div>'
+        f'<span class="kpi-badge badge-slate">Duty {duty_pct:.1f}% · {avg_pump_w:.3f} W avg</span></div>'
+        f'<div><div style="font-size:0.75rem; font-weight:700; color:var(--muted);">Fan speed · Tank runtime</div>'
+        f'<div style="{num_style}">{cfg.fan_speed_pct:.0f}% · {tank_h:.0f} h</div>'
+        f'<span class="kpi-badge {"badge-green" if ml_auto else "badge-slate"}">{fan_v_now:.2f} V eff. · ~{cfg.reservoir_liters:.1f} L tank est.</span></div>'
+        f'</div>'
+        f'<div style="font-size:0.71rem; color:var(--muted); margin-top:10px; padding-top:7px; border-top:1px solid #F1F5F3; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;">'
+        f'<span>Unified M-Cycle &amp; pump model ({sim.evap_ml_hr:.1f} mL/h core evaporation)</span>'
+        f'<span style="font-family:\'JetBrains Mono\',monospace;">{r2_note}</span>'
         f'</div></div>',
         unsafe_allow_html=True,
     )
@@ -1651,78 +2188,32 @@ def _render_management_subtabs(
         st.markdown('<div class="sec-title" style="margin-top:0.2rem;">Composite insulation &amp; thermal energy balance</div>', unsafe_allow_html=True)
         _render_heat_balance_table(cfg, sim, scrub_gain_h)
         st.write("")
-        render_impact_strip(weights, ctx)
+        render_impact_strip(weights, ctx, sim=sim, cfg=cfg)
 
 
 def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> None:
     amb_t = float(st.session_state.ambient_ref)
     amb_rh = float(st.session_state.ambient_rh)
+    prod_kg, load_mode, load_badge = 7.5, "full", f"{ctx['batch']} (7.5 kg)"
 
-    with st.container(border=True):
-        # ML Digital Twin Auto-Control Bar (5V peristaltic pump dosing + optional 55–65% eco-fan trim)
-        ml_c1, ml_c2, ml_c3 = st.columns([1.45, 1.25, 1.15], vertical_alignment="bottom")
-        ml_auto = ml_c1.toggle(
-            "ML Digital Twin Auto-Drip (5V peristaltic pump)",
-            key="proto_ml_auto",
-            help="Live-adjusts 5V peristaltic pump dosing (1.20× evap across 20 boiled cotton threads) as you drag ambient temperature and humidity — preventing night-time leaking and afternoon dry-out.",
-        )
-        ml_eco_fan = ml_c2.toggle(
-            "ML Eco-Fan Trim (55–65% PWM)",
-            key="proto_ml_eco_fan",
-            disabled=not ml_auto,
-            help="Optional: trims fan down to 55% during cool nights or light load (-31% fan power, only +0.03 °C) while holding 65% peak cooling in hot afternoons.",
-        )
-        if ml_auto:
-            ml_c3.caption("🤖 **Digital Twin active** · Drag Temp/RH above to watch pump & fan auto-adjust")
-        else:
-            ml_c3.slider(
-                "Manual pump drip rate (mL/h)",
-                5.0,
-                100.0,
-                step=1.0,
-                key="proto_manual_drip_ml_hr",
-                help="Fixed manual peristaltic dosing rate to compare against ML Auto-Drip.",
-            )
+    # Read current engineering control state (updated immediately on rerun from expander widgets below)
+    ml_auto = bool(st.session_state.get("proto_ml_auto", True))
+    ml_eco_fan = bool(st.session_state.get("proto_ml_eco_fan", True))
+    eco_fan_active = bool(ml_auto and ml_eco_fan)
+    r_pct = int(st.session_state.get("proto_work_split", 30))
+    manual_fan_val = int(st.session_state.get("proto_fan_speed", 65))
+    manual_drip_val = float(st.session_state.get("proto_manual_drip_ml_hr", 35.0))
 
-        prod_kg, load_mode, load_badge = 7.5, "full", f"{ctx['batch']} (7.5 kg)"
-        c2, c3 = st.columns([1.2, 1.1], gap="medium")
-        r_pct = c2.slider("Working air split r (%)", 20, 75, step=1, key="proto_work_split")
-        c2.caption(_ratio_caption(int(r_pct)))
-
-        # Compute ML Digital Twin predictions (live from ambient T, RH & produce load)
-        n_threads_est = max(2, int(st.session_state.get("proto_n_wet", 10)) * 2)
-        eco_fan_active = bool(ml_auto and ml_eco_fan)
-        manual_fan_val = c3.slider(
-            "Top fan speed (%)",
-            20,
-            100,
-            step=5,
-            key="proto_fan_speed",
-            disabled=eco_fan_active,
-        )
-        ml_ctrl = predict_ml_control(
-            amb_t,
-            amb_rh,
-            prod_kg,
-            eco_fan_trim=eco_fan_active,
-            manual_fan_pct=float(manual_fan_val),
-            n_threads=n_threads_est,
-        )
-        fan_spd = float(ml_ctrl["fan_speed_pct"]) if eco_fan_active else float(manual_fan_val)
-        if eco_fan_active:
-            c3.caption(
-                f"ML Eco-Fan: **{fan_spd:.0f}%** (`{ml_ctrl['v_eff']:.2f} V` · `-{ml_ctrl['fan_saved_vs_100_pct']:.0f}%` watts vs 5V)"
-            )
-        else:
-            c3.caption(f"1 × 8025 5V axial fan · `{5.0 * fan_spd / 100.0:.2f} V` eff. · top-to-bottom flow")
-
-        st.markdown(
-            '<div style="background:#F8FAFC; border:1px solid var(--line); border-radius:10px; padding:9px 12px; margin:8px 0 10px 0; font-size:0.78rem; color:var(--muted);">'
-            '<strong style="color:var(--ink);">Prototype Hardware Specifications (Locked):</strong> '
-            '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber'
-            '</div>',
-            unsafe_allow_html=True,
-        )
+    n_threads_est = 20
+    ml_ctrl = predict_ml_control(
+        amb_t,
+        amb_rh,
+        prod_kg,
+        eco_fan_trim=eco_fan_active,
+        manual_fan_pct=float(manual_fan_val),
+        n_threads=n_threads_est,
+    )
+    fan_spd = float(ml_ctrl["fan_speed_pct"]) if eco_fan_active else float(manual_fan_val)
 
     cfg = make_prototype_config(
         ambient_temp_c=amb_t,
@@ -1750,70 +2241,23 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
     sweep_rows = run_cached_split_sweep(cfg.__dict__)
     fan_spec = FAN_PRESETS[cfg.fan_model]
 
-    # Live peristaltic pump dosing telemetry (ML Auto-Drip vs Manual fixed rate)
-    n_threads_live = max(2, cfg.n_wet_channels * 2)
+    # Single unified peristaltic pump dosing value (shared by 3D HUD, KPI card & kept lower ML strip)
     if ml_auto:
-        # Scale ML prediction proportionally if core channels/gap differ from the 10W/10D baseline
         base_ml_drip = float(ml_ctrl["drip_rate_ml_hr"])
         phys_target_drip = 1.20 * sim.evap_ml_hr
         is_default_geom = (cfg.n_wet_channels == 10 and cfg.n_dry_channels == 10 and abs(cfg.channel_gap_mm - 3.0) < 0.05 and int(r_pct) == 30)
         eff_drip = base_ml_drip if is_default_geom else max(3.0, round(phys_target_drip, 1))
     else:
-        eff_drip = float(st.session_state.proto_manual_drip_ml_hr)
+        eff_drip = manual_drip_val
 
     eff_dpm = round((eff_drip / 60.0) / 0.05, 1)
-    eff_dpm_thread = eff_dpm / max(1, n_threads_live)
-    eff_sec_drop = 60.0 / max(eff_dpm_thread, 0.01)
-    eff_pulse = round((eff_drip / 12.0) / 0.80, 1)  # 5V mini peristaltic pump @ 0.80 mL/s
-    eff_duty_pct = min(100.0, 100.0 * eff_pulse / 300.0)
-    eff_pump_w = 1.50 * (eff_duty_pct / 100.0)
-    eff_water_saved = max(0.0, 100.0 * (1.0 - eff_drip / 55.3))
+    eff_pulse = round((eff_drip / 12.0) / 0.80, 1)
     eff_tank_hr = (cfg.reservoir_liters * 1000.0) / max(eff_drip, 0.5)
 
-    with st.container(border=True):
-        m1, m2, m3, m4 = st.columns(4)
-        r2_str = f"ML R²={ml_ctrl['drip_r2']:.3f}" if ml_auto else "Manual mode"
-        drip_delta = f"ML Auto · -{eff_water_saved:.0f}% vs 55 mL/h valve" if ml_auto else "Manual fixed dosing"
-        m1.metric(
-            "Peristaltic pump dosing",
-            f"{eff_drip:.1f} mL/h",
-            delta=drip_delta,
-            delta_color="normal" if ml_auto else "off",
-        )
-        m2.metric(
-            f"Drip rate ({n_threads_live} cotton threads)",
-            f"{eff_dpm:.1f} drops/min",
-            delta=f"{eff_dpm_thread:.2f}/thread (1 / {eff_sec_drop:.0f}s)",
-            delta_color="off",
-        )
-        m3.metric(
-            "5V pump pulse (0.8 mL/s)",
-            f"{eff_pulse:.1f} s / 5 min",
-            delta=f"Duty {eff_duty_pct:.1f}% · {eff_pump_w:.3f} W avg",
-            delta_color="off",
-        )
-        m4.metric(
-            "Fan speed & tank runtime",
-            f"{fan_spd:.0f}% · {min(eff_tank_hr, 999):.0f} h",
-            delta=f"{5.0 * fan_spd / 100.0:.2f} V · {r2_str}",
-            delta_color="normal" if ml_auto else "off",
-        )
-
-    if not ml_auto:
-        if eff_drip < 1.05 * sim.evap_ml_hr:
-            st.warning(
-                f"Manual dosing (**{eff_drip:.1f} mL/h**) is below the required wetting rate (**{1.20 * sim.evap_ml_hr:.1f} mL/h** for `{sim.evap_ml_hr:.1f} mL/h` evap). Lower cellulose edges risk drying out — turn on **ML Auto-Drip** to compensate automatically.",
-                title="Cellulose dry-out risk (manual drip too low)",
-            )
-        elif eff_drip > 1.45 * sim.evap_ml_hr:
-            st.warning(
-                f"Manual dosing (**{eff_drip:.1f} mL/h**) exceeds evaporation (**{sim.evap_ml_hr:.1f} mL/h**) by **+{eff_drip - sim.evap_ml_hr:.1f} mL/h** — excess water will drip out the bottom of the wet channels. Turn on **ML Auto-Drip** to eliminate leaking and save water.",
-                title="Excess drip / night-leaking risk (manual drip too high)",
-            )
-
+    # 1. Above the fold: 3D Bio-vault viewer + 4 live KPI cards
     col3d, colk = st.columns([2.25, 1], gap="medium")
     with colk:
-        sim_rem, sim_grade, scrub_gain_h = _render_physics_kpis(sim, weights, ctx)
+        sim_rem, sim_grade, scrub_gain_h = _render_physics_kpis(sim, weights, ctx, drip_ml_hr=eff_drip)
     with col3d:
         render_vault_3d(
             temp_now=sim.t_chamber_c,
@@ -1883,19 +2327,143 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
             pump_pulse_sec_5min=eff_pulse,
         )
 
-    _render_ml_machine_monitor(cfg, sim, weights)
+    # 2. Single kept ML control output strip (always visible, outside any collapsed expander)
+    _render_ml_machine_monitor(
+        cfg,
+        sim,
+        weights,
+        drip_ml_hr=eff_drip,
+        ml_auto=ml_auto,
+        drip_r2=float(ml_ctrl["drip_r2"]),
+    )
+
+    if not ml_auto:
+        if eff_drip < 1.05 * sim.evap_ml_hr:
+            st.warning(
+                f"Manual dosing (**{eff_drip:.1f} mL/h**) is below the required wetting rate (**{1.20 * sim.evap_ml_hr:.1f} mL/h** for `{sim.evap_ml_hr:.1f} mL/h` evap). Lower cellulose edges risk drying out — turn on **ML Auto-Drip** to compensate automatically.",
+                title="Cellulose dry-out risk (manual drip too low)",
+            )
+        elif eff_drip > 1.45 * sim.evap_ml_hr:
+            st.warning(
+                f"Manual dosing (**{eff_drip:.1f} mL/h**) exceeds evaporation (**{sim.evap_ml_hr:.1f} mL/h**) by **+{eff_drip - sim.evap_ml_hr:.1f} mL/h** — excess water will drip out the bottom of the wet channels. Turn on **ML Auto-Drip** to eliminate leaking and save water.",
+                title="Excess drip / night-leaking risk (manual drip too high)",
+            )
+
+    # 3. Collapsible 3-row M-Cycle Engineering Controls expander
+    with st.expander("M-Cycle Engineering Controls", expanded=False):
+        with st.container(key="mcycle_eng_card"):
+            # Row 1 — Header & Toggles (fixed alignment on one clean line)
+            h_left, h_tog1, h_tog2 = st.columns([1.35, 1.35, 1.15], vertical_alignment="center")
+            pill_cls = "badge-green" if ml_auto else "badge-amber"
+            pill_txt = "ML Auto Simulation" if ml_auto else "Manual Override"
+            h_left.markdown(
+                f'<div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">'
+                f'<span style="font-size:0.72rem; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:var(--muted);">M-CYCLE &amp; ACTUATOR MODEL</span>'
+                f'<span class="kpi-badge {pill_cls}" style="margin-top:0;">{pill_txt}</span>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            h_tog1.toggle(
+                "ML Digital Twin Auto-Drip (5V peristaltic pump)",
+                key="proto_ml_auto",
+                help="Live-adjusts 5V peristaltic pump dosing (1.20× evap across 20 boiled cotton threads) from ambient conditions — preventing night-time leaking and afternoon dry-out.",
+            )
+            h_tog2.toggle(
+                "ML Eco-Fan Trim (55–65% PWM)",
+                key="proto_ml_eco_fan",
+                disabled=not ml_auto,
+                help="Trims fan down to 55% during cool nights or light load (-31% fan power) while holding 65% peak cooling in hot afternoons.",
+            )
+            st.caption("Adjust ambient conditions via **Simulate Weather** above to watch pump & fan auto-adjust.")
+
+            # Row 2 — Always-Visible 3-Column Slider Grid (non-jumping, explicit min/max bounds)
+            s1, s2, s3 = st.columns(3, gap="medium")
+            with s1:
+                st.slider(
+                    "Working Air Split r (%)",
+                    min_value=20,
+                    max_value=75,
+                    step=1,
+                    key="proto_work_split",
+                    help=_ratio_caption(int(r_pct)),
+                )
+                st.caption(f"{r_pct}% wet exhaust · {100 - r_pct}% cooled crate air · Range 20–75%")
+            with s2:
+                if eco_fan_active:
+                    st.slider(
+                        "Top Fan Speed (%)",
+                        min_value=20,
+                        max_value=100,
+                        value=int(round(fan_spd)),
+                        step=5,
+                        disabled=True,
+                        key="proto_fan_speed_auto_disp",
+                        help="Managed automatically by ML Eco-Fan Trim. Turn off Eco-Fan Trim to edit manually.",
+                    )
+                    st.caption(f"Auto: **{fan_spd:.0f}% · {ml_ctrl['v_eff']:.2f} V** (-{ml_ctrl['fan_saved_vs_100_pct']:.0f}% W vs 5V) · Range 20–100%")
+                else:
+                    st.slider(
+                        "Top Fan Speed (%)",
+                        min_value=20,
+                        max_value=100,
+                        step=5,
+                        key="proto_fan_speed",
+                        help="Manual PWM fan duty cycle for the 1 × 8025 5V top axial fan.",
+                    )
+                    st.caption(f"Manual: **{fan_spd:.0f}% · {5.0 * fan_spd / 100.0:.2f} V** eff. · Range 20–100%")
+            with s3:
+                if ml_auto:
+                    st.slider(
+                        "Pump Drip Rate (mL/h)",
+                        min_value=5.0,
+                        max_value=100.0,
+                        value=float(min(100.0, max(5.0, round(eff_drip, 1)))),
+                        step=1.0,
+                        disabled=True,
+                        key="proto_drip_auto_disp",
+                        help="Managed automatically by ML Digital Twin Auto-Drip. Turn off Auto-Drip to set a fixed manual dosing rate.",
+                    )
+                    st.caption(f"Auto: **{eff_drip:.1f} mL/h** (1.20× evap) · Range 5–100 mL/h")
+                else:
+                    st.slider(
+                        "Pump Drip Rate (mL/h)",
+                        min_value=5.0,
+                        max_value=100.0,
+                        step=1.0,
+                        key="proto_manual_drip_ml_hr",
+                        help="Fixed manual peristaltic dosing rate to compare against ML Auto-Drip.",
+                    )
+                    st.caption(f"Manual: **{eff_drip:.1f} mL/h** fixed dosing · Range 5–100 mL/h")
+
+            # Row 3 — Locked Hardware Specs Footer
+            st.markdown(
+                '<div style="border-top:1px solid var(--line); margin-top:10px; padding-top:12px;">'
+                '<div style="background:#F8FAFC; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:0.78rem; color:var(--muted);">'
+                '<strong style="color:var(--ink);">Prototype Hardware Specifications (Locked):</strong> '
+                '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber'
+                '</div></div>',
+                unsafe_allow_html=True,
+            )
 
     best_pt = min(sweep_rows, key=lambda x: x["t_chamber_c"])
+    best_r = int(best_pt["r_pct"])
+    past_wb_banner = sim.t_wb_c - sim.t_supply_c
+    wb_phrase = (
+        f"**{past_wb_banner:.1f} °C** colder than a standard water cooler; ideal `ε_wb ≈ {best_pt['eps_wb_pct']:.0f}%`"
+        if past_wb_banner > 0.05
+        else f"within normal evaporative cooling range; ideal `ε_wb ≈ {best_pt['eps_wb_pct']:.0f}%`"
+    )
     if sim.vel_dry_ms > 1.2:
         st.info(
-            f"Air velocity in the {cfg.n_dry_channels} dry channels is **{sim.vel_dry_ms:.2f} m/s** (`V̇ = {sim.v_total_ls:.1f} L/s`, `ε_wb = {sim.eps_wb*100:.0f}%`). "
-            f"Lowering PWM fan speed to **50–70%** pushes supply air below wet-bulb (**{sim.t_wb_c:.1f} °C**). "
-            f"Lowest chamber temp at current speed occurs around **r = {int(best_pt['r_pct'])}%** (**{best_pt['t_chamber_c']:.1f} °C**).",
+            f"Airflow in the {cfg.n_dry_channels} dry channels is fast (**{sim.vel_dry_ms:.2f} m/s**, `V̇ = {sim.v_total_ls:.1f} L/s`). "
+            f"Lowering fan speed to **50–70%** cools supply air below the normal evaporative limit (**{sim.t_wb_c:.1f} °C**). "
+            f"Optimal split at current speed is **`r = {best_r}%`** wet exhaust / **`{100 - best_r}%`** cooled air (box **{best_pt['t_chamber_c']:.1f} °C**).",
             title="Prototype M-Cycle insight",
         )
     else:
         st.success(
-            f"Sub-wet-bulb / high-efficiency operating point! Optimal air split at current fan speed is **r = {int(best_pt['r_pct'])}%** working air (chamber **{best_pt['t_chamber_c']:.1f} °C**, supply **{sim.t_supply_c:.1f} °C**, `ε_wb = {best_pt['eps_wb_pct']:.0f}%`).",
+            f"Optimal split at current fan speed is **`r = {best_r}%`** wet exhaust / **`{100 - best_r}%`** cooled air — "
+            f"box stays at **`{best_pt['t_chamber_c']:.1f} °C`**, cold air exits at **`{sim.t_supply_c:.1f} °C`** ({wb_phrase}).",
             title="Prototype operating point",
         )
 
@@ -1905,29 +2473,21 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
 def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> None:
     amb_t = float(st.session_state.ambient_ref)
     amb_rh = float(st.session_state.ambient_rh)
+    prod_kg, load_mode, load_badge = 140.0, "full", "480 L Bin (140 kg)"
 
-    with st.container(border=True):
-        prod_kg, load_mode, load_badge = 140.0, "full", "480 L Bin (140 kg)"
-        r1c2, r1c3, r1c4 = st.columns([1.0, 1.35, 1.25], gap="medium")
-        n_fans = r1c2.slider("Number of top fans", 1, 8, step=1, key="comm_n_fans")
-        fan_model = r1c3.selectbox("Fan model", list(FAN_PRESETS.keys()), key="comm_fan_model")
-        r_pct = r1c4.slider("Working air split r (%)", 20, 75, step=1, key="comm_work_split")
-        r1c4.caption(_ratio_caption(int(r_pct)))
-
-        r2c1, r2c2, r2c3, r2c4 = st.columns([1.35, 1.1, 1.1, 1.0], gap="medium")
-        insul_type = r2c1.selectbox("Insulation material", list(INSULATION_PRESETS.keys()), key="comm_insul_type")
-        wall_mm = r2c2.slider("Wall & floor insulation (mm)", 15, 80, step=5, key="comm_wall_insul_mm")
-        lid_mm = r2c3.slider("Lid insulation (mm)", 5, 60, step=5, key="comm_lid_insul_mm")
-        fan_spd = r2c4.slider("Fan speed (%)", 20, 100, step=5, key="comm_fan_speed")
-
-        with st.expander("⚙️ Commercial M-Cycle core sizing (480 L bin · 1,200×800×680 mm Euro-pallet)"):
-            m1, m2, m3, m4, m5 = st.columns(5, vertical_alignment="bottom")
-            n_wet = m1.slider("Wet channels (W)", 4, 18, step=1, key="comm_n_wet")
-            pad_w = m2.number_input("Core width (mm)", 250, 950, step=20, key="comm_pad_w")
-            pad_l = m3.number_input("Plate length (mm)", 220, 520, step=20, key="comm_pad_l")
-            gap_mm = m4.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="comm_gap_mm")
-            under_h = m5.number_input("Porous floor height (mm)", 25, 80, step=5, key="comm_underplate_h")
-            scrub_on = st.toggle("Passive KMnO₄ scrubber (no fan, commercial cartridge)", key="comm_scrubber")
+    n_fans = int(st.session_state.get("comm_n_fans", 4))
+    fan_model = str(st.session_state.get("comm_fan_model", list(FAN_PRESETS.keys())[0]))
+    r_pct = int(st.session_state.get("comm_work_split", 30))
+    insul_type = str(st.session_state.get("comm_insul_type", list(INSULATION_PRESETS.keys())[0]))
+    wall_mm = int(st.session_state.get("comm_wall_insul_mm", 40))
+    lid_mm = int(st.session_state.get("comm_lid_insul_mm", 30))
+    fan_spd = int(st.session_state.get("comm_fan_speed", 75))
+    n_wet = int(st.session_state.get("comm_n_wet", 10))
+    pad_w = int(st.session_state.get("comm_pad_w", 600))
+    pad_l = int(st.session_state.get("comm_pad_l", 360))
+    gap_mm = float(st.session_state.get("comm_gap_mm", 4.5))
+    under_h = int(st.session_state.get("comm_underplate_h", 40))
+    scrub_on = bool(st.session_state.get("comm_scrubber", True))
 
     insul_k = float(INSULATION_PRESETS[insul_type]["k_eff"])
     cfg = make_commercial_config(
@@ -1958,10 +2518,11 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
     sweep_rows = run_cached_split_sweep(cfg.__dict__)
     fan_counts, insul_list, z_mat = run_cached_comm_grid(cfg.__dict__)
     fan_spec = FAN_PRESETS[cfg.fan_model]
+    comm_drip = max(5.0, round(1.20 * sim.evap_ml_hr, 1))
 
     col3d, colk = st.columns([2.25, 1], gap="medium")
     with colk:
-        sim_rem, sim_grade, scrub_gain_h = _render_physics_kpis(sim, weights, ctx)
+        sim_rem, sim_grade, scrub_gain_h = _render_physics_kpis(sim, weights, ctx, drip_ml_hr=comm_drip)
     with col3d:
         render_vault_3d(
             temp_now=sim.t_chamber_c,
@@ -2017,7 +2578,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
             dp_pa=sim.dp_system_pa,
             eps_wb_pct=sim.eps_wb * 100.0,
             evap_ml_hr=sim.evap_ml_hr,
-            tank_runtime_hr=sim.tank_runtime_hr,
+            tank_runtime_hr=(cfg.reservoir_liters * 1000.0) / max(comm_drip, 0.5),
             reservoir_l=cfg.reservoir_liters,
             u_side=sim.u_side_wm2k,
             u_lid=sim.u_lid_wm2k,
@@ -2028,7 +2589,29 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
             ui_mode="management",
         )
 
-    _render_ml_machine_monitor(cfg, sim, weights)
+    _render_ml_machine_monitor(cfg, sim, weights, drip_ml_hr=comm_drip, ml_auto=True)
+
+    with st.expander("M-Cycle Engineering Controls", expanded=False):
+        r1c2, r1c3, r1c4 = st.columns([1.0, 1.35, 1.25], gap="medium")
+        r1c2.slider("Number of top fans", 1, 8, step=1, key="comm_n_fans")
+        r1c3.selectbox("Fan model", list(FAN_PRESETS.keys()), key="comm_fan_model")
+        r1c4.slider("Working Air Split r (%)", 20, 75, step=1, key="comm_work_split", help=_ratio_caption(int(r_pct)))
+        r1c4.caption(f"{r_pct}% wet exhaust · {100 - r_pct}% cooled crate air · Range 20–75%")
+
+        r2c1, r2c2, r2c3, r2c4 = st.columns([1.35, 1.1, 1.1, 1.0], gap="medium")
+        r2c1.selectbox("Insulation material", list(INSULATION_PRESETS.keys()), key="comm_insul_type")
+        r2c2.slider("Wall & floor insulation (mm)", 15, 80, step=5, key="comm_wall_insul_mm")
+        r2c3.slider("Lid insulation (mm)", 5, 60, step=5, key="comm_lid_insul_mm")
+        r2c4.slider("Fan speed (%)", 20, 100, step=5, key="comm_fan_speed")
+
+        st.markdown('<div style="border-top:1px solid var(--line); margin:10px 0 8px; padding-top:8px; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);">Commercial M-Cycle core sizing (480 L bin · 1,200×800×680 mm Euro-pallet)</div>', unsafe_allow_html=True)
+        m1, m2, m3, m4, m5 = st.columns(5, vertical_alignment="bottom")
+        m1.slider("Wet channels (W)", 4, 18, step=1, key="comm_n_wet")
+        m2.number_input("Core width (mm)", 250, 950, step=20, key="comm_pad_w")
+        m3.number_input("Plate length (mm)", 220, 520, step=20, key="comm_pad_l")
+        m4.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="comm_gap_mm")
+        m5.number_input("Porous floor height (mm)", 25, 80, step=5, key="comm_underplate_h")
+        st.toggle("Passive KMnO₄ scrubber (no fan, commercial cartridge)", key="comm_scrubber")
 
     # Identify best (fans, insulation) cell in the 2D sweep
     best_t, best_f, best_ins = 999.0, n_fans, wall_mm
@@ -2087,13 +2670,14 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
     ))
     style_plotly(
         fig_w,
-        "Linear SHAP attribution by sensor<br><sup style='color:#475569;font-weight:500'>Linear SHAP waterfall: starts from the dataset average, showing how much each sensor adds or subtracts relative to typical storage.</sup>",
+        "",
         "",
         "Predicted remaining hours (h)",
-        height=370,
+        height=355,
         legend=False,
-        right_margin=32,
+        right_margin=28,
     )
+    fig_w.update_layout(margin=dict(t=24, b=64, l=52, r=28))
     fig_w.update_yaxes(range=[0, max_y * 1.18])
 
     batch_df = df[df["BatchID"] == ctx["batch"]].reset_index(drop=True)
@@ -2108,23 +2692,53 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
     for y, txt in ((48, "Grade A<br>≥ 48 h"), (24, "Grade B<br>≥ 24 h")):
         fig_m.add_hline(y=y, line_dash="dot", line_color="#CBD5E1", line_width=1)
         fig_m.add_annotation(xref="paper", x=1, yref="y", y=y, text=txt, showarrow=False, xanchor="left", xshift=6, font=dict(size=10, color="#64748B"))
-    style_plotly(fig_m, f"Model vs measured · {ctx['batch']}", "Reading #", "Remaining hours (h)", height=360, right_margin=96)
+    style_plotly(fig_m, "", "Reading #", "Remaining hours (h)", height=355, right_margin=96)
+    fig_m.update_layout(margin=dict(t=46, b=52, l=52, r=96))
+
+    if st.session_state.get("_is_preview_data"):
+        src_cue = "Preview Data (Not Live)"
+    elif st.session_state.get("data_source") == SRC_LIVE:
+        src_cue = "Live (Supabase)"
+    else:
+        src_cue = str(st.session_state.get("_up_name", "Uploaded file"))
 
     c1, c2 = st.columns(2, gap="medium")
     with c1:
+        st.markdown(
+            '<div style="font-size:0.96rem; font-weight:800; color:#0F172A; margin-top:8px;">Linear SHAP attribution by sensor</div>'
+            '<div style="font-size:0.78rem; color:#475569; line-height:1.4; min-height:2.2rem; margin:2px 0 4px;">'
+            'Starts from the dataset average and shows how many hours each sensor adds or subtracts relative to a typical reading.</div>',
+            unsafe_allow_html=True,
+        )
         with chart_container(f"{key_prefix}_why_waterfall", animate_now):
             st.plotly_chart(fig_w, width="stretch", config={"displayModeBar": False}, key=f"{key_prefix}_waterfall_chart")
+        st.caption("Individual bar values are rounded to 0.1 h and may differ by ±0.1 h from the exact total.")
     with c2:
+        st.markdown(
+            f'<div style="font-size:0.96rem; font-weight:800; color:#0F172A; margin-top:8px;">Model vs measured · {ctx["batch"]}</div>'
+            f'<div style="font-size:0.78rem; color:#475569; line-height:1.4; min-height:2.2rem; margin:2px 0 4px;">'
+            f'Source: <strong>{src_cue}</strong> · Vertical dashed line marks the active reading checkpoint.</div>',
+            unsafe_allow_html=True,
+        )
         with chart_container(f"{key_prefix}_why_model", animate_now):
             st.plotly_chart(fig_m, width="stretch", config={"displayModeBar": False}, key=f"{key_prefix}_model_chart")
-    st.caption(
-        f"Bars show how much this reading is above or below the average reading in the trial data. "
-        f"The model is typically off by about ±{weights['mae']:.1f} h on batches it has not seen."
-    )
+        st.caption(
+            f"The model is typically off by about ±{weights['mae']:.1f} h on batches it has not seen."
+        )
 
 
 def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int) -> None:
+    if df.empty or batch is None:
+        return
     ctx = build_context(df, weights, batch, step_idx, max_idx)
+    if is_control_batch(batch):
+        st.markdown(
+            '<div style="display:inline-flex; align-items:center; gap:8px; background:#F1F5F9; border:1px solid #CBD5E1; '
+            'color:#334155; border-radius:999px; padding:4px 12px; font-size:0.76rem; font-weight:700; margin-bottom:8px;">'
+            '<span>Viewing Control Batch</span><span style="color:#94A3B8;">·</span>'
+            '<span>Showing Simulated AgroCool Comparison</span></div>',
+            unsafe_allow_html=True,
+        )
 
     tab_proto, tab_comm = st.tabs([
         "Current Prototype (470 × 330 × 300 mm)",
@@ -2137,6 +2751,14 @@ def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx:
 
 
 def render_trends_view(df: pd.DataFrame, weights: dict, sel_batch=None) -> None:
+    if df.empty or "BatchID" not in df.columns:
+        return
+    with st.expander("Batch filter options", expanded=False):
+        st.toggle(
+            "Show legacy seeded batches",
+            key="show_legacy_seeded",
+            help="Include legacy seeded/test batches (B01_Cooled–B05_Ambient, LIVE_Crate01) from Supabase.",
+        )
     crates = _pick_farmer_crates(df, weights)
     batch_to_crates: dict[str, list[str]] = {}
     for item in crates:
@@ -2171,7 +2793,7 @@ def render_trends_view(df: pd.DataFrame, weights: dict, sel_batch=None) -> None:
         fig_t = build("Temp")
         fig_t.add_hrect(y0=22, y1=26, fillcolor="rgba(31,122,77,0.09)", line_width=0)
         fig_t.add_annotation(xref="paper", x=1, yref="y", y=24, text="Target<br>22–26 °C", showarrow=False, xanchor="left", xshift=6, font=dict(size=10, color=LEAF))
-        style_plotly(fig_t, "Chamber temperature: AgroCool vs Indoor & High Temperature controls", "Reading checkpoint", "Temperature (°C)", right_margin=96)
+        style_plotly(fig_t, "Chamber temperature: AgroCool vs Ambient control", "Reading checkpoint", "Temperature (°C)", right_margin=96)
         with chart_container("trend_temp", animate_now):
             st.plotly_chart(fig_t, width="stretch", config={"displayModeBar": False})
     with c_right:
@@ -2196,7 +2818,8 @@ def render_trends_view(df: pd.DataFrame, weights: dict, sel_batch=None) -> None:
 
 
 def _on_roi_preset_change() -> None:
-    p = CROP_PRESETS[st.session_state.roi_preset]
+    presets = get_all_crop_presets()
+    p = presets.get(st.session_state.get("roi_preset"), CROP_PRESETS[BANANA_KEY])
     st.session_state.roi_p_normal = float(p["price_rm_kg"])
     st.session_state.roi_batch_kg = float(p["batch_kg"])
     st.session_state.roi_batches_mo = int(p["batches_per_month"])
@@ -2214,53 +2837,144 @@ def _render_roi_kpi_card_with_help(
     btn_key: str,
     metrics: dict,
 ) -> None:
-    with st.container(border=True):
-        h_l, h_r = st.columns([0.84, 0.16], vertical_alignment="top")
-        h_l.markdown(f'<div class="kpi-label" style="margin-top:4px;">{label}</div>', unsafe_allow_html=True)
+    with st.container(border=True, key=f"roi_kpi_card_{btn_key}"):
+        h_l, h_r = st.columns([0.84, 0.16], vertical_alignment="center")
+        h_l.markdown(f'<div class="kpi-label" style="white-space:nowrap;">{label}</div>', unsafe_allow_html=True)
         if h_r.button("?", key=btn_key, help="View formula & calculation breakdown"):
             show_mgmt_roi_dialog(metrics, label)
         st.markdown(
-            f'<div class="kpi-value" style="margin-top:2px;">{value_text}</div>'
-            f'<span class="kpi-badge {badge_cls}">{badge_text}</span>',
+            f'<div class="kpi-value" style="margin-top:4px;">{value_text}</div>'
+            f'<div style="margin-top:10px;"><span class="kpi-badge {badge_cls}" style="margin-top:0;">{badge_text}</span></div>',
             unsafe_allow_html=True,
         )
 
 
 def render_roi_view() -> None:
+    all_presets = get_all_crop_presets()
+    if st.session_state.get("roi_preset") not in all_presets:
+        st.session_state.roi_preset = BANANA_KEY
+
     left, right = st.columns([1.05, 1.55], gap="large")
     with left:
-        st.markdown('<div class="sec-title" style="margin-top:0;">Malaysian farm & crop assumptions</div>', unsafe_allow_html=True)
-        preset_name = st.selectbox("Malaysian crop preset", list(CROP_PRESETS.keys()), key="roi_preset", on_change=_on_roi_preset_change)
-        preset = CROP_PRESETS[preset_name]
-        st.caption(f"FAMA reference range: **{preset['fama_range']}**")
-        p1, p2 = st.columns(2)
-        crate_cost = p1.number_input("Manufacturing CAPEX (RM)", 150.0, 2000.0, step=25.0, key="roi_capex")
-        p_normal = p2.number_input("Normal market price P_normal (RM/kg)", 1.0, 30.0, step=0.20, key="roi_p_normal")
+        st.markdown('<div class="sec-title" style="margin-top:0;">Malaysian farm &amp; crop assumptions</div>', unsafe_allow_html=True)
+
+        # Row 1: Crop preset + "+ Add Crop" popover aligned with selectbox
+        pr_l, pr_r = st.columns([0.72, 0.28], gap="small", vertical_alignment="bottom")
+        preset_name = pr_l.selectbox(
+            "Crop preset",
+            list(all_presets.keys()),
+            key="roi_preset",
+            on_change=_on_roi_preset_change,
+        )
+        with pr_r:
+            with st.container(key="roi_add_crop_btn"):
+                with st.popover("+ Add Crop", use_container_width=True):
+                    st.markdown("**Add Custom Crop Preset**")
+                    c_name = st.text_input("Crop name", placeholder="e.g., Papaya (Eksotika)", key="cc_name")
+                    cc1, cc2 = st.columns(2, gap="small")
+                    c_price = cc1.number_input("Market price (RM/kg)", 0.50, 50.0, value=4.50, step=0.20, key="cc_price")
+                    c_kg = cc2.number_input("Produce / batch (kg)", 1.0, 50.0, value=7.5, step=0.5, key="cc_kg")
+                    cc3, cc4 = st.columns(2, gap="small")
+                    c_s0 = cc3.number_input("No-cooling loss (%)", 5, 80, value=30, step=1, key="cc_s0")
+                    c_s1 = cc4.number_input("AgroCool loss (%)", 0, 50, value=8, step=1, key="cc_s1")
+                    c_disc = st.number_input("Distress discount (RM/kg)", 0.0, 20.0, value=1.00, step=0.10, key="cc_disc")
+                    c_note = st.text_input("Price note / source (optional)", placeholder="e.g., FAMA farm-gate RM 3.50–5.00/kg", key="cc_note")
+                    if st.button("Save Crop", key="cc_save_btn", use_container_width=True):
+                        clean_name = c_name.strip()
+                        if not clean_name:
+                            st.warning("Enter a crop name first.")
+                        elif clean_name == BANANA_KEY:
+                            st.warning("Built-in Banana preset is protected. Choose a different name.")
+                        else:
+                            new_spec = {
+                                "price_rm_kg": float(c_price),
+                                "fama_range": c_note.strip() or f"Custom user preset (RM {c_price:.2f}/kg)",
+                                "batch_kg": float(c_kg),
+                                "batches_per_month": int(st.session_state.get("roi_batches_mo", 8)),
+                                "spoilage_ambient": int(c_s0),
+                                "spoilage_agrocool": int(c_s1),
+                                "distress_bonus": float(min(c_disc, c_price)),
+                            }
+                            custom_map = dict(st.session_state.get("custom_crop_presets", {}))
+                            custom_map[clean_name] = new_spec
+                            st.session_state.custom_crop_presets = custom_map
+                            st.session_state.roi_preset = clean_name
+                            st.session_state.roi_p_normal = new_spec["price_rm_kg"]
+                            st.session_state.roi_batch_kg = new_spec["batch_kg"]
+                            st.session_state.roi_spoil_amb = new_spec["spoilage_ambient"]
+                            st.session_state.roi_spoil_cool = new_spec["spoilage_agrocool"]
+                            st.session_state.roi_distress_bonus = new_spec["distress_bonus"]
+                            st.toast(f"Saved custom crop: {clean_name}")
+                            st.rerun()
+
+                    custom_keys = [k for k in st.session_state.get("custom_crop_presets", {}) if k != BANANA_KEY]
+                    if custom_keys:
+                        st.markdown('<div style="border-top:1px solid #E2E8E4; margin:8px 0 6px; padding-top:8px; font-size:0.75rem; font-weight:700; color:#475569;">Manage custom crops</div>', unsafe_allow_html=True)
+                        del_l, del_r = st.columns([0.68, 0.32], gap="small", vertical_alignment="bottom")
+                        del_target = del_l.selectbox("Remove", custom_keys, key="cc_del_select", label_visibility="collapsed")
+                        if del_r.button("Delete", key="cc_del_btn", use_container_width=True):
+                            custom_map = dict(st.session_state.get("custom_crop_presets", {}))
+                            custom_map.pop(del_target, None)
+                            st.session_state.custom_crop_presets = custom_map
+                            if st.session_state.get("roi_preset") == del_target:
+                                st.session_state.roi_preset = BANANA_KEY
+                                _on_roi_preset_change()
+                            st.toast(f"Deleted custom crop: {del_target}")
+                            st.rerun()
+
+        preset = all_presets.get(preset_name, CROP_PRESETS[BANANA_KEY])
+        st.caption(f"FAMA reference: **{preset['fama_range']}**")
+
+        # Row 2: Equal-height 2-col number inputs (1-line labels)
+        p1, p2 = st.columns(2, gap="small")
+        crate_cost = p1.number_input(
+            "CAPEX (RM)", 150.0, 2000.0, step=25.0, key="roi_capex",
+            help="Net prototype build cost excluding reusable tools (default RM 640.56).",
+        )
+        p_normal = p2.number_input(
+            "Market price (RM/kg)", 1.0, 30.0, step=0.20, key="roi_p_normal",
+            help="Normal fresh market selling price P_normal (RM/kg).",
+        )
+
+        # Row 3: ONLY 2 visible sliders
         batch_kg = st.slider("Produce per batch (kg)", 2.5, 35.0, step=0.5, key="roi_batch_kg")
         batches_mo = st.slider("Batches per month", 2, 24, step=1, key="roi_batches_mo")
-        s1, s2 = st.columns(2)
-        spoil_amb = s1.slider("Spoilage: no cooling (%)", 10, 60, step=1, key="roi_spoil_amb")
-        spoil_cool = s2.slider("Spoilage: AgroCool (%)", 0, 30, step=1, key="roi_spoil_cool")
+
+        # Row 4: Crisp 2-col spoilage number inputs (1-line labels)
+        s1, s2 = st.columns(2, gap="small")
+        spoil_amb = s1.number_input("No-cooling loss (%)", 5, 80, step=1, key="roi_spoil_amb")
+        spoil_cool = s2.number_input("AgroCool loss (%)", 0, 50, step=1, key="roi_spoil_cool")
+
+        # Clamp distress bonus before rendering collapsed expanders
         max_b = max(0.1, float(p_normal))
         if float(st.session_state.roi_distress_bonus) > max_b:
             st.session_state.roi_distress_bonus = max_b
-        distress_bonus = st.slider(
-            "Distress-sale discount avoided B (RM/kg)", 0.0, min(5.0, max_b), step=0.10, key="roi_distress_bonus",
-            help="Derived distressed price P_distress = max(0, P_normal − B). Avoids double-counting saved produce.",
-        )
-        st.caption(f"Derived baseline distressed price: **`P_distress = RM {max(0.0, p_normal - distress_bonus):.2f}/kg`**")
+        p_distress_preview = max(0.0, float(p_normal) - float(st.session_state.roi_distress_bonus))
 
-        with st.expander("Maintenance / OPEX (Consumables)", expanded=True):
-            o1, o2 = st.columns(2)
-            kmno4_cost = o1.number_input("KMnO₄ scrubber refill (RM)", 0.0, 50.0, step=0.50, key="roi_kmno4_cost")
+        kmno4_mo_prev = (float(st.session_state.roi_kmno4_cost) / max(1, int(st.session_state.roi_kmno4_life))) * int(batches_mo)
+        cell_mo_prev = float(st.session_state.roi_cellulose_cost) / max(1, int(st.session_state.roi_cellulose_life_mo))
+        coir_mo_prev = float(st.session_state.roi_coir_cost) / max(1, int(st.session_state.roi_coir_life_mo))
+        opex_mo_preview = kmno4_mo_prev + cell_mo_prev + coir_mo_prev
+
+        # Row 5: Collapsed secondary expanders with live summary headers
+        with st.expander(f"Pricing & distress-sale · P_distress RM {p_distress_preview:.2f}/kg", expanded=False):
+            distress_bonus = st.number_input(
+                "Distress discount B (RM/kg)", 0.0, min(10.0, max_b), step=0.10, key="roi_distress_bonus",
+                help="Rushed/distress-sale discount avoided when produce stays Grade A. Derived baseline price: P_distress = max(0, P_normal − B).",
+            )
+            st.caption(f"Derived distressed baseline: **`P_distress = RM {max(0.0, float(p_normal) - float(distress_bonus)):.2f}/kg`** (`P_normal − B`).")
+
+        with st.expander(f"Maintenance / OPEX · RM {opex_mo_preview:.2f}/mo", expanded=False):
+            o1, o2 = st.columns(2, gap="small")
+            kmno4_cost = o1.number_input("KMnO₄ refill (RM)", 0.0, 50.0, step=0.50, key="roi_kmno4_cost")
             kmno4_life = o2.number_input("KMnO₄ life (batches)", 1, 30, step=1, key="roi_kmno4_life")
-            o3, o4 = st.columns(2)
-            cellulose_cost = o3.number_input("Cellulose wicking pad (RM)", 0.0, 100.0, step=0.50, key="roi_cellulose_cost")
-            cellulose_life_mo = o4.slider("Cellulose pad life (months)", 1, 12, step=1, key="roi_cellulose_life_mo")
-            o5, o6 = st.columns(2)
-            coir_cost = o5.number_input("Coconut coir pad (RM)", 0.0, 100.0, step=0.50, key="roi_coir_cost")
-            coir_life_mo = o6.slider("Coir pad life (months)", 12, 24, step=1, key="roi_coir_life_mo")
-            st.caption("Electricity: **RM 0** (off-grid 12W solar lid) · Water: **negligible** (< RM 0.10/mo).")
+            o3, o4 = st.columns(2, gap="small")
+            cellulose_cost = o3.number_input("Cellulose pad (RM)", 0.0, 100.0, step=0.50, key="roi_cellulose_cost")
+            cellulose_life_mo = o4.number_input("Cellulose life (mo)", 1, 24, step=1, key="roi_cellulose_life_mo")
+            o5, o6 = st.columns(2, gap="small")
+            coir_cost = o5.number_input("Coconut coir (RM)", 0.0, 100.0, step=0.50, key="roi_coir_cost")
+            coir_life_mo = o6.number_input("Coir life (mo)", 1, 36, step=1, key="roi_coir_life_mo")
+            st.caption("Electricity: **RM 0** (off-grid solar lid) · Water: **negligible** (< RM 0.10/mo).")
 
     m = compute_roi_metrics(
         produce_kg_per_batch=float(batch_kg),
@@ -2282,27 +2996,27 @@ def render_roi_view() -> None:
         r1, r2, r3 = st.columns(3, gap="small")
         with r1:
             _render_roi_kpi_card_with_help(
-                label="Unit Build Cost (CAPEX)",
+                label="UNIT CAPEX",
                 value_text=f"RM {m['capex']:,.2f}",
-                badge_text="Net BOM excl. tools · editable",
+                badge_text="Net BOM · editable",
                 badge_cls="badge-slate",
                 btn_key="roi_help_mgmt_capex",
                 metrics=m,
             )
         with r2:
             _render_roi_kpi_card_with_help(
-                label="Maintenance Fee (OPEX)",
+                label="MONTHLY OPEX",
                 value_text=f"RM {m['opex_mo']:,.2f}/mo",
-                badge_text=f"RM {m['opex_yr']:,.2f}/yr · RM {m['opex_per_batch']:.2f}/batch",
+                badge_text=f"RM {m['opex_yr']:,.0f}/yr · RM {m['opex_per_batch']:.2f}/batch",
                 badge_cls="badge-amber",
                 btn_key="roi_help_mgmt_opex",
                 metrics=m,
             )
         with r3:
             _render_roi_kpi_card_with_help(
-                label="1-Yr Net Profit",
+                label="1-YR NET PROFIT",
                 value_text=f"RM {m['net_profit_1yr']:,.2f}",
-                badge_text=f"Net RM {m['net_benefit_mo']:,.2f}/mo − CAPEX",
+                badge_text=f"RM {m['net_benefit_mo']:,.2f}/mo net − CAPEX",
                 badge_cls="badge-green" if m["net_profit_1yr"] >= 0 else "badge-red",
                 btn_key="roi_help_mgmt_profit",
                 metrics=m,
@@ -2311,7 +3025,7 @@ def render_roi_view() -> None:
         r4, r5 = st.columns(2, gap="small")
         with r4:
             _render_roi_kpi_card_with_help(
-                label="1-Yr ROI",
+                label="1-YR ROI",
                 value_text=f"{m['roi_1yr_pct']:.1f}%",
                 badge_text="Annual return on CAPEX",
                 badge_cls="badge-aqua" if m["roi_1yr_pct"] >= 0 else "badge-red",
@@ -2321,7 +3035,7 @@ def render_roi_view() -> None:
         with r5:
             payback_str = f"{m['payback_months']:.1f} mo" if m["payback_months"] is not None else "N/A"
             _render_roi_kpi_card_with_help(
-                label="Payback Period",
+                label="PAYBACK PERIOD",
                 value_text=payback_str,
                 badge_text="Time to recover CAPEX",
                 badge_cls="badge-purple" if m["payback_months"] is not None else "badge-red",
@@ -2345,13 +3059,26 @@ def render_roi_view() -> None:
         fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", annotation_text="Break-even", annotation_position="top left", annotation_font=dict(size=10, color="#475569"))
         if m["payback_months"] is not None and 0.0 < m["payback_months"] <= 12.0:
             fig.add_vline(
-                x=m["payback_months"], line_dash="dot", line_color=MANGO, line_width=1.5,
-                annotation_text=f"Payback {m['payback_months']:.1f} mo", annotation_position="bottom right",
+                x=m["payback_months"], line_dash="dot", line_color=MANGO, line_width=1.6,
+                annotation_text=f"Payback {m['payback_months']:.1f} mo",
+                annotation_position="bottom right",
+                annotation_yshift=14,
+                annotation_bgcolor="rgba(255,255,255,0.92)",
+                annotation_bordercolor="#FDE68A",
+                annotation_borderwidth=1,
+                annotation_borderpad=4,
                 annotation_font=dict(size=10, color="#92400E"),
             )
-        style_plotly(fig, "12-month farmer cashflow & break-even (net of OPEX)", "Month", "Cumulative net profit (RM)", height=330, legend=False, right_margin=32)
-        with chart_container("roi_cash", animate_now):
-            st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
+        style_plotly(fig, "", "Month", "Cumulative net profit (RM)", height=315, legend=False, right_margin=28)
+        fig.update_layout(margin=dict(t=22, b=46, l=54, r=28))
+        with st.container(border=True, key="roi_cash_card"):
+            st.markdown(
+                '<div style="font-size:0.96rem; font-weight:800; color:#0F172A; margin-bottom:2px;">12-month farmer cashflow &amp; break-even (net of OPEX)</div>'
+                '<div style="font-size:0.76rem; color:#475569; margin-bottom:4px;">Starts at −CAPEX in Month 0 and climbs by monthly net benefit after consumables OPEX.</div>',
+                unsafe_allow_html=True,
+            )
+            with chart_container("roi_cash", animate_now):
+                st.plotly_chart(fig, width="stretch", config={"displayModeBar": False})
 
     with st.expander("Data sources & methodology (Malaysian crop presets & climate impact)"):
         st.markdown(
@@ -2362,69 +3089,265 @@ def render_roi_view() -> None:
 
 
 def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> None:
+    if df.empty or weights.get("validation_mode") == "empty":
+        st.warning("No dataset loaded yet. Switch to **Overview & 3D Vault** to sync live Supabase data or upload a `.csv` / `.json` trial file.")
+        return
     is_small_trial = weights.get("validation_mode") == "small_trial"
+    is_preview = bool(st.session_state.get("_is_preview_data"))
+
+    # Single source of truth for exported Ridge weights (formula, plain-English strip & C++ block)
+    exported_w = {
+        "BIAS": float(weights["bias"]),
+        "W_TEMP": float(weights["w_temp"]),
+        "W_RH": float(weights["w_rh"]),
+        "W_GAS": float(weights["w_gas"]),
+        "W_THERMAL": float(weights["w_thermal"]),
+    }
+
     c1, c2 = st.columns(2, gap="large")
     with c1:
         st.markdown('<div class="sec-title" style="margin-top:0;">Exportable ESP32 Ridge regression weights</div>', unsafe_allow_html=True)
-        if is_small_trial:
-            st.caption(
-                f"Real-World Validation Mode (<4 batches): cross-batch `GroupShuffleSplit` activates automatically once 4+ batches are collected · "
-                f"trained on `{source_label}` ({len(df)} rows, {df['BatchID'].nunique()} batches)."
-            )
+
+        if is_preview:
+            src_pill = '<span class="kpi-badge badge-amber" style="margin-top:0;">Preview Data · Not Real Trial</span>'
+        elif st.session_state.get("data_source") == SRC_LIVE:
+            src_pill = '<span class="kpi-badge badge-green" style="margin-top:0;">Live Trial Data</span>'
         else:
-            st.caption(f"Leakage-free `GroupShuffleSplit` by `BatchID` + `StandardScaler`, trained on `{source_label}` ({len(df)} rows, {df['BatchID'].nunique()} batches).")
-        w1, w2 = st.columns(2)
-        w1.markdown(render_kpi_card(label="In-sample MAE" if is_small_trial else "Unseen-batch MAE",
-                                    value_html=animated_number_span(weights["mae"], decimals=2, suffix=" hrs", animate_now=animate_now),
-                                    badge_text="In-sample fit (<4 batches)" if is_small_trial else "Mean absolute error",
-                                    badge_cls="badge-amber" if is_small_trial else "badge-green",
-                                    icon=_SVG["target"], icon_bg="#FEF3C7" if is_small_trial else "#DCFCE7",
-                                    animate_now=animate_now, stagger_idx=0), unsafe_allow_html=True)
-        w2.markdown(render_kpi_card(label="In-sample R²" if is_small_trial else "Unseen-batch R²",
-                                    value_html=animated_number_span(weights["r2"], decimals=3, animate_now=animate_now),
-                                    badge_text="In-sample variance" if is_small_trial else "Explained variance",
-                                    badge_cls="badge-amber" if is_small_trial else "badge-aqua",
-                                    icon=_SVG["cpu"], icon_bg="#FEF3C7" if is_small_trial else "#E0F2FE",
-                                    animate_now=animate_now, stagger_idx=1), unsafe_allow_html=True)
-        st.code(
-            "// Paste into firmware/src/main.cpp (raw-space unscaled weights)\n"
-            f"const float BIAS      = {weights['bias']:.4f}f;\n"
-            f"const float W_TEMP    = {weights['w_temp']:.4f}f;\n"
-            f"const float W_RH      = {weights['w_rh']:.4f}f;\n"
-            f"const float W_GAS     = {weights['w_gas']:.4f}f;\n"
-            f"const float W_THERMAL = {weights['w_thermal']:.4f}f;",
-            language="cpp",
+            src_pill = f'<span class="kpi-badge badge-aqua" style="margin-top:0;">Uploaded Trial · {source_label}</span>'
+
+        st.markdown(
+            f'<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:2px 0 6px 0;">'
+            f'{src_pill}'
+            f'<span style="font-size:0.76rem; color:#475569; font-weight:600;">{len(df)} rows · {df["BatchID"].nunique()} batches</span>'
+            f'</div>',
+            unsafe_allow_html=True,
         )
+        if is_small_trial:
+            st.caption("In-sample fit only (<4 batches). Cross-batch `GroupShuffleSplit` activates automatically once 4+ real batches are collected.")
+        else:
+            st.caption("Leakage-free `GroupShuffleSplit` by `BatchID` + `StandardScaler` validation.")
+
+        mae_tip = (
+            "In-sample Mean Absolute Error on the current training rows. Small or synthetic placeholder datasets have low noise, "
+            "so real unseen-batch MAE will be higher once 4+ field trials are collected."
+            if is_small_trial
+            else "Mean Absolute Error on held-out batches unseen during Ridge training."
+        )
+        r2_tip = (
+            "In-sample R² on <4 batches. Small or smooth placeholder trajectories naturally yield inflated R² (e.g., ~0.99); "
+            "cross-batch R² activates automatically at 4+ batches."
+            if is_small_trial
+            else "Explained variance (R²) measured on held-out unseen batches via GroupShuffleSplit."
+        )
+
+        w1, w2 = st.columns(2, gap="small")
+        w1.markdown(
+            render_kpi_card(
+                label="In-sample MAE" if is_small_trial else "Unseen-batch MAE",
+                value_html=animated_number_span(weights["mae"], decimals=2, suffix=" hrs", animate_now=animate_now),
+                badge_text="In-sample fit (<4 batches)" if is_small_trial else "Mean absolute error",
+                badge_cls="badge-amber" if is_small_trial else "badge-green",
+                icon=_SVG["target"],
+                icon_bg="#FEF3C7" if is_small_trial else "#DCFCE7",
+                tooltip=mae_tip,
+                animate_now=animate_now,
+                stagger_idx=0,
+            ),
+            unsafe_allow_html=True,
+        )
+        w2.markdown(
+            render_kpi_card(
+                label="In-sample R²" if is_small_trial else "Unseen-batch R²",
+                value_html=animated_number_span(weights["r2"], decimals=3, animate_now=animate_now),
+                badge_text="In-sample variance" if is_small_trial else "Explained variance",
+                badge_cls="badge-amber" if is_small_trial else "badge-aqua",
+                icon=_SVG["cpu"],
+                icon_bg="#FEF3C7" if is_small_trial else "#E0F2FE",
+                tooltip=r2_tip,
+                animate_now=animate_now,
+                stagger_idx=1,
+            ),
+            unsafe_allow_html=True,
+        )
+
+        # Always-visible Live Formula Card (4 decimal places, dynamic +/- signs)
+        def _latex_term(val: float, sym: str) -> str:
+            sign = "+" if val >= 0 else "-"
+            return f" {sign} {abs(val):.4f}\\,{sym}"
+
+        def _fmt_signed(val: float, decimals: int = 2) -> str:
+            sign = "+" if val >= 0 else "−"
+            return f"{sign}{abs(val):.{decimals}f}"
+
+        latex_eq = (
+            rf"\text{{Remaining Hours}} = {exported_w['BIAS']:.4f}"
+            + _latex_term(exported_w["W_TEMP"], "T")
+            + _latex_term(exported_w["W_RH"], "RH")
+            + _latex_term(exported_w["W_GAS"], r"\text{Gas}")
+            + _latex_term(exported_w["W_THERMAL"], r"\text{ThermalHours}")
+        )
+
+        with st.container(border=True, key="hw_formula_card"):
+            st.markdown(
+                '<div style="font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#475569; margin-bottom:2px;">'
+                'Shelf-life prediction formula (Ridge model)</div>',
+                unsafe_allow_html=True,
+            )
+            st.latex(latex_eq)
+            st.markdown(
+                f'<div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:9px 12px; '
+                f'font-size:0.76rem; color:#334155; line-height:1.5;">'
+                f'<strong>{_fmt_signed(exported_w["W_TEMP"], 2)} h</strong> per +1 °C · '
+                f'<strong>{_fmt_signed(exported_w["W_RH"], 2)} h</strong> per +1% RH '
+                f'<span style="color:#64748B;">(within safe humidity bounds)</span> · '
+                f'<strong>{_fmt_signed(exported_w["W_GAS"] * 100.0, 2)} h</strong> per +100 ppm gas · '
+                f'<strong>{_fmt_signed(exported_w["W_THERMAL"] * 100.0, 2)} h</strong> per +100 thermal-hrs'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+
+        # Collapsed C++ Firmware Expander directly below the formula card
+        with st.expander("Developer: Copy C++ Firmware Weights (main.cpp)", expanded=False):
+            st.code(
+                "// Raw-space unscaled weights for firmware/src/main.cpp\n"
+                f"const float BIAS      = {exported_w['BIAS']:.4f}f;\n"
+                f"const float W_TEMP    = {exported_w['W_TEMP']:.4f}f;\n"
+                f"const float W_RH      = {exported_w['W_RH']:.4f}f;\n"
+                f"const float W_GAS     = {exported_w['W_GAS']:.4f}f;\n"
+                f"const float W_THERMAL = {exported_w['W_THERMAL']:.4f}f;",
+                language="cpp",
+            )
+
     with c2:
-        st.markdown('<div class="sec-title" style="margin-top:0;">ESP32 Dev Module pinout & edge loop</div>', unsafe_allow_html=True)
-        pinout = pd.DataFrame([
-            {"Component": "AHT20 (temp & RH)", "Interface": "I2C 3.3V", "ESP32 pin": "GPIO 21 (SDA), 22 (SCL)", "Role": "Chamber microclimate"},
-            {"Component": "MQ-135 (spoilage gas)", "Interface": "Analog ADC", "ESP32 pin": "GPIO 34 (1k + 2k divider)", "Role": "Volatile headspace gas"},
-            {"Component": "SSD1306 OLED 128x64", "Interface": "I2C 0x3C", "ESP32 pin": "GPIO 21 (SDA), 22 (SCL)", "Role": "Offline grade & hours"},
-            {"Component": "Status LEDs G / Y / R", "Interface": "Digital out", "ESP32 pin": "GPIO 25, 26, 27 (220 Ω)", "Role": "Instant Grade A–D"},
-            {"Component": "Internal NVS flash", "Interface": "Preferences.h", "ESP32 pin": "On-chip", "Role": "Persists thermalHours"},
-        ])
-        st.dataframe(pinout, width="stretch", hide_index=True)
-        st.info("Inference runs locally on the ESP32 every 15 minutes, with no Wi-Fi or cloud needed.")
+        st.markdown('<div class="sec-title" style="margin-top:0;">ESP32 Dev Module pinout &amp; edge loop</div>', unsafe_allow_html=True)
+        pinout_rows = [
+            ("AHT20 (temp & RH)", "I²C 3.3V", "GPIO 21 (SDA), 22 (SCL)", "Chamber microclimate"),
+            ("MQ-135 (spoilage gas)", "Analog ADC", "GPIO 34 (5V → 1 kΩ + 2 kΩ divider)", "Volatile headspace gas"),
+            ("SSD1306 OLED 128×64", "I²C 0x3C", "GPIO 21 (SDA), 22 (SCL)", "Offline grade & hours"),
+            ("Status LEDs G / Y / R", "Digital out", "GPIO 25, 26, 27 (220 Ω)", "Grade A: G (≥48h) · B: Y · C: Y+R · D: R (<8h)"),
+            ("Internal NVS flash", "Preferences.h", "On-chip", "Persists cumulative thermalHours"),
+        ]
+        pin_tr = []
+        for idx, (comp, iface, pin, role) in enumerate(pinout_rows):
+            bg = "#FFFFFF" if idx % 2 == 0 else "#F8FAFC"
+            pin_tr.append(
+                f'<tr style="background:{bg}; border-top:1px solid #E2E8E4;">'
+                f'<td style="padding:10px 12px; font-weight:700; color:#0F172A; white-space:normal;">{comp}</td>'
+                f'<td style="padding:10px 12px; color:#334155; white-space:nowrap;">{iface}</td>'
+                f'<td style="padding:10px 12px; font-family:\'JetBrains Mono\',monospace; font-size:0.75rem; color:#334155; white-space:normal; word-wrap:break-word;">{pin}</td>'
+                f'<td style="padding:10px 12px; color:#334155; white-space:normal; word-wrap:break-word; line-height:1.4;">{role}</td>'
+                f'</tr>'
+            )
+        st.markdown(
+            '<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; overflow-x:auto; box-shadow:0 2px 10px rgba(15,23,42,0.03); margin-bottom:10px;">'
+            '<table style="width:100%; border-collapse:collapse; font-size:0.80rem; text-align:left;">'
+            '<thead><tr style="background:#F1F5F3; border-bottom:1px solid #E2E8E4;">'
+            '<th style="padding:10px 12px; font-size:0.70rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Component</th>'
+            '<th style="padding:10px 12px; font-size:0.70rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Interface</th>'
+            '<th style="padding:10px 12px; font-size:0.70rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">ESP32 pin</th>'
+            '<th style="padding:10px 12px; font-size:0.70rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Role</th>'
+            '</tr></thead>'
+            f'<tbody>{"".join(pin_tr)}</tbody>'
+            '</table></div>',
+            unsafe_allow_html=True,
+        )
+        st.caption("Actuator (fan PWM, 5V peristaltic pump) & solar voltage-divider pin mappings: confirm against final prototype wiring once `firmware/src/main.cpp` is committed.")
+        st.info(
+            "Local Ridge inference runs on the ESP32 every **15 minutes** with no Wi-Fi or cloud required; "
+            "when Wi-Fi/hotspot is available, readings POST to Supabase on the same **15-minute** cadence (per `README.md`)."
+        )
+
+
+def _apply_weather_preset(temp_c: float, rh_pct: float) -> None:
+    st.session_state.ambient_ref = float(temp_c)
+    st.session_state.ambient_rh = float(rh_pct)
+    st.session_state.heatwave = float(temp_c) >= 36.0
 
 
 # ============================================================================
 # 5. MANAGEMENT INPUT STRIP + ROUTER
 # ============================================================================
 def render_input_strip() -> tuple[pd.DataFrame, str, object, int, int]:
+    if st.session_state.get("data_source") not in DATA_SOURCES:
+        st.session_state.data_source = SRC_LIVE
     with st.container(key="inputstrip"):
-        c1, c2, c3, c4, c5 = st.columns([1.15, 1.1, 1.35, 0.9, 0.9], gap="medium")
+        c1, c2, c3, c4, c5 = st.columns([1.10, 1.20, 1.35, 1.15, 0.55], gap="small", vertical_alignment="bottom")
         src = c1.selectbox("Dataset", DATA_SOURCES, key="data_source")
         uploaded = c1.file_uploader("Trial log (.csv / .json)", type=["csv", "json"], key="trial_upload") if src == SRC_UPLOAD else None
         df, label = get_active_dataset(uploaded)
         batch, step_idx, max_idx = batch_step_controls(df, c2, c3, weights=fit_ridge_weights(df))
-        c4.number_input("Outside temp (°C)", 25.0, 42.0, step=0.5, key="ambient_ref")
-        c5.number_input("Outside RH (%)", 40.0, 95.0, step=1.0, key="ambient_rh")
+
+        amb_t = float(st.session_state.ambient_ref)
+        amb_rh = float(st.session_state.ambient_rh)
+        with c4:
+            with st.popover(f"Simulate Weather · {amb_t:.0f}°C / {amb_rh:.0f}%", use_container_width=True):
+                st.markdown(
+                    '<span style="display:inline-block; background:#DCFCE7; color:#166534; border:1px solid #86EFAC; '
+                    'border-radius:999px; padding:2px 9px; font-size:0.70rem; font-weight:800; letter-spacing:0.03em; margin-bottom:2px;">'
+                    'M-Cycle What-If Simulation</span>',
+                    unsafe_allow_html=True,
+                )
+                st.caption("Assumed ambient air entering the cooler — used for M-Cycle physics modeling only (does not edit live Supabase readings).")
+                st.button(
+                    "Typical Afternoon (33°C / 65%)",
+                    key="weather_preset_typical",
+                    use_container_width=True,
+                    on_click=_apply_weather_preset,
+                    args=(33.0, 65.0),
+                )
+                st.button(
+                    "Peak Heatwave (37°C / 55%)",
+                    key="weather_preset_heatwave",
+                    use_container_width=True,
+                    on_click=_apply_weather_preset,
+                    args=(37.0, 55.0),
+                )
+                st.button(
+                    "Rainy / High Humidity (27°C / 90%)",
+                    key="weather_preset_rainy",
+                    use_container_width=True,
+                    on_click=_apply_weather_preset,
+                    args=(27.0, 90.0),
+                )
+                w1, w2 = st.columns(2, gap="small")
+                w1.number_input("Outside temp (°C)", 25.0, 42.0, step=0.5, key="ambient_ref")
+                w2.number_input("Outside RH (%)", 40.0, 95.0, step=1.0, key="ambient_rh")
+        with c5:
+            with st.container(key="mgmt_reset_btn"):
+                st.button(
+                    "↺ Reset",
+                    key="mgmt_reset_demo_btn",
+                    use_container_width=True,
+                    help="Reset demo state (default batch, 33 °C ambient, Overview)",
+                    on_click=handle_action,
+                    args=("reset_demo",),
+                )
+
         n_total, n_cooled, n_control = summarize_batch_counts(df)
-        conn_icon = "🟢" if (src == SRC_LIVE and st.session_state.get("_sb_online")) else "🟠"
-        st.caption(
-            f"{conn_icon} **{label}** · All **{n_total}** batches (**{n_cooled}** cooled + **{n_control}** control) · **{len(df)}** readings"
-        )
+        if src == SRC_LIVE:
+            if st.session_state.get("_is_preview_data"):
+                st.caption(
+                    f"🟠 **Preview Data (Not Live)** · All **{n_total}** batches (**{n_cooled}** cooled + **{n_control}** control) · **{len(df)}** readings"
+                )
+            elif st.session_state.get("_sb_online") and not df.empty:
+                st.caption(
+                    f"🟢 **{label}** · All **{n_total}** batches (**{n_cooled}** cooled + **{n_control}** control) · **{len(df)}** readings"
+                )
+            else:
+                err = st.session_state.get("_sb_error", "")
+                detail = f" ({err})" if err else ""
+                st.warning(
+                    f"Unable to load live Supabase readings{detail}. Click **Refresh** below, or switch **Dataset** to **Upload file**."
+                )
+            render_live_refresh_controls(key_prefix="mgmt")
+        else:
+            if not df.empty:
+                st.caption(
+                    f"📁 **{label}** · All **{n_total}** batches (**{n_cooled}** cooled + **{n_control}** control) · **{len(df)}** readings"
+                )
+            else:
+                st.info("Upload a `.csv` or `.json` trial file above to inspect batches, charts, and Edge-AI telemetry.")
+    render_preview_data_banner()
     return df, label, batch, step_idx, max_idx
 
 

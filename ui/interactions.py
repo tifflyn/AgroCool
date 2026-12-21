@@ -7,7 +7,7 @@ tactile elevation, and role-aware top navigation.
 
 Navigation never reloads the page. Navbar links / Quick Actions / the Ctrl+K palette click hidden
 Streamlit buttons (the "action bridge"), so the websocket session, uploaded data and animation
-guards are preserved.
+guards are psreserved.
 """
 
 from __future__ import annotations
@@ -111,6 +111,13 @@ def handle_action(name: str) -> None:
         ss.farmer_pump_last_pulse_at = {}
         ss.farmer_water_refilled_at = {}
         ss.farmer_scrubber_replaced_at = {}
+        ss.farmer_grade_preview_on = False
+        ss.farmer_grade_preview_rem_h = 64.0
+        ss.show_legacy_seeded = False
+        ss.live_auto_refresh = False
+        ss.live_refresh_interval = "3s"
+        ss.pop("_live_marker", None)
+        ss.pop("_live_last_checked", None)
         for _rk in (
             "roi_preset", "roi_capex", "roi_p_normal", "roi_batch_kg", "roi_batches_mo",
             "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
@@ -300,12 +307,54 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 .led-pill { display:inline-flex; align-items:center; gap:7px; background:#F1F5F3; border:1px solid var(--line); padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:0.72rem; font-weight:600; color:#334155; margin-top:8px; }
 .led-dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
 
-.kpi-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.95rem 1.1rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); margin-bottom:10px; }
-.kpi-top { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem; }
-.kpi-label { font-size:0.72rem; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
-.kpi-icon { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:0.95rem; }
-.kpi-value { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.3rem,3.4vw,1.6rem); font-weight:700; color:var(--ink); line-height:1.15; }
-.kpi-badge { display:inline-block; margin-top:0.4rem; padding:3px 9px; border-radius:999px; font-size:0.72rem; font-weight:700; }
+.kpi-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:0.88rem 1.05rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); margin-bottom:10px; position:relative; }
+.kpi-top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:0.3rem; }
+.kpi-top-right { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.kpi-label { font-size:0.71rem; font-weight:800; color:var(--muted); text-transform:uppercase; letter-spacing:.06em; }
+.kpi-icon { width:28px; height:28px; border-radius:9px; display:flex; align-items:center; justify-content:center; font-size:0.9rem; }
+.kpi-value { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.25rem,3vw,1.52rem); font-weight:700; color:var(--ink); line-height:1.15; }
+.kpi-value-tag { font-family:'Plus Jakarta Sans',sans-serif; font-size:0.74rem; font-weight:600; color:var(--muted); margin-left:6px; }
+.kpi-badge { display:inline-block; margin-top:0.36rem; padding:3px 9px; border-radius:999px; font-size:0.71rem; font-weight:700; }
+.kpi-pill-row { display:flex; flex-wrap:wrap; gap:6px; margin-top:0.36rem; }
+.kpi-pill-row .kpi-badge { margin-top:0; }
+.kpi-sub { font-size:0.73rem; color:var(--muted); margin-top:5px; line-height:1.35; }
+.kpi-tip {
+  position:relative; display:inline-flex; align-items:center; justify-content:center;
+  width:20px; height:20px; border-radius:999px; background:#F8FAFC; border:1px solid #CBD5E1;
+  color:#475569; font-size:0.68rem; font-weight:800; cursor:help; outline:none; user-select:none;
+  transition:border-color .14s ease, color .14s ease, background .14s ease;
+}
+.kpi-tip:hover, .kpi-tip:focus { border-color:var(--leaf); color:var(--leaf-d); background:#F0FDF4; }
+.kpi-tip::after {
+  content:attr(data-tip); position:absolute; right:0; top:calc(100% + 7px); width:245px;
+  background:#0F172A; color:#F8FAFC; font-family:'Plus Jakarta Sans',sans-serif; font-size:0.72rem;
+  font-weight:500; line-height:1.42; padding:8px 10px; border-radius:10px;
+  box-shadow:0 10px 26px rgba(15,23,42,0.24); opacity:0; visibility:hidden; pointer-events:none;
+  transform:translateY(-3px); transition:opacity .15s ease, transform .15s ease, visibility .15s;
+  z-index:1200; white-space:normal; text-align:left;
+}
+.kpi-tip:hover::after, .kpi-tip:focus::after { opacity:1; visibility:visible; transform:translateY(0); }
+
+/* Mini horizontal cooling-range bar inside COLD AIR FROM COOLER KPI card */
+.cool-scale-wrap { margin-top:8px; }
+.cool-scale-bar {
+  position:relative; height:8px; border-radius:999px;
+  background:linear-gradient(90deg, #FDE68A 0%, #7DD3FC 65%, #15803D 100%);
+  overflow:visible;
+}
+.cool-scale-wb {
+  position:absolute; top:-2px; bottom:-2px; width:2px; background:#475569; border-radius:2px;
+  transform:translateX(-50%);
+}
+.cool-scale-dot {
+  position:absolute; top:50%; width:13px; height:13px; border-radius:50%;
+  background:#0284C7; border:2px solid #FFFFFF; box-shadow:0 1px 4px rgba(15,23,42,0.35);
+  transform:translate(-50%, -50%);
+}
+.cool-scale-labels {
+  display:flex; justify-content:space-between; font-size:0.64rem; font-weight:700;
+  color:var(--muted); margin-top:4px; gap:4px;
+}
 .badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#E0F2FE; color:#0369A1; }
 .badge-amber { background:#FEF3C7; color:#92400E; } .badge-red { background:#FEE2E2; color:#B91C1C; }
 .badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#FAE8FF; color:#86198F; }
@@ -456,19 +505,52 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
 [data-testid="stPopoverBody"] {
   min-width:280px !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button {
-  min-height:36px !important; padding:5px 12px !important; font-size:0.78rem !important;
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button,
+.st-key-inputstrip [data-testid="stPopover"] > button,
+.st-key-roi_add_crop_btn [data-testid="stPopover"] > button,
+.st-key-mgmt_reset_btn button {
+  min-height:38px !important; padding:5px 12px !important; font-size:0.78rem !important;
   border-radius:10px !important; background:#F8FAFC !important; color:#0F172A !important;
   border:1px solid #CBD5E1 !important; box-shadow:0 1px 2px rgba(15,23,42,0.05) !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button p {
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button p,
+.st-key-inputstrip [data-testid="stPopover"] > button p,
+.st-key-roi_add_crop_btn [data-testid="stPopover"] > button p,
+.st-key-mgmt_reset_btn button p {
   color:#0F172A !important; font-size:0.78rem !important; font-weight:700 !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover {
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover,
+.st-key-inputstrip [data-testid="stPopover"] > button:hover,
+.st-key-roi_add_crop_btn [data-testid="stPopover"] > button:hover,
+.st-key-mgmt_reset_btn button:hover {
   border-color:var(--leaf) !important; background:#F0FDF4 !important; color:var(--leaf-d) !important; filter:none !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p {
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p,
+.st-key-inputstrip [data-testid="stPopover"] > button:hover p,
+.st-key-roi_add_crop_btn [data-testid="stPopover"] > button:hover p,
+.st-key-mgmt_reset_btn button:hover p {
   color:var(--leaf-d) !important;
+}
+/* Uniform generous padding & balanced rhythm on all 5 Management ROI KPI cards and cashflow card */
+[class*="st-key-roi_kpi_card_"] {
+  background:#FFFFFF !important; border:1px solid var(--line) !important; border-radius:16px !important;
+  padding:18px 20px 20px 20px !important; min-height:128px !important;
+  box-shadow:0 3px 12px rgba(15,23,42,0.04) !important;
+}
+[class*="st-key-roi_kpi_card_"] > [data-testid="stVerticalBlock"] {
+  gap:4px !important;
+}
+.st-key-roi_cash_card,
+.st-key-hw_formula_card {
+  background:#FFFFFF !important; border:1px solid var(--line) !important; border-radius:16px !important;
+  padding:18px 20px 18px 20px !important; box-shadow:0 3px 12px rgba(15,23,42,0.04) !important;
+}
+.st-key-mcycle_eng_card {
+  padding:4px 2px 6px 2px !important;
+}
+.st-key-mcycle_eng_card [data-testid="stCheckbox"],
+.st-key-mcycle_eng_card [data-testid="stToggle"] {
+  background:transparent !important; border:none !important; box-shadow:none !important; padding:0 !important;
 }
 .bento-footer-div {
   border-top:1px solid #E2E8E4; padding-top:12px; margin-top:4px;
@@ -853,27 +935,12 @@ CONTROLLER_JS = r"""
 def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: bool) -> None:
     is_mgmt = view_mode == "management"
     nav_track_html = ""
-    qa_html = ""
     if is_mgmt:
         nav_links = "".join(
             f'<button type="button" class="nav-item {"active" if key == active_nav else ""}" data-ag-action="nav_{key}">{label}</button>'
             for key, label in NAV_ITEMS
         )
         nav_track_html = f'<div class="spring-track" id="agNavTrack" data-active="{active_nav}"><div class="spring-pill" id="agNavPill"></div>{nav_links}</div>'
-        qa_items = "".join(
-            f'<div class="qa-item" data-ag-action="{act}" role="button" tabindex="0">'
-            f'<div class="qa-ico">{icon}</div>'
-            f'<div><div class="qa-title">{title}{" · ON" if act == "heatwave_toggle" and heatwave else ""}</div>'
-            f'<div class="qa-desc">{desc}</div></div></div>'
-            for act, icon, title, desc in QUICK_ACTIONS
-        )
-        live_badge = '<span class="qa-live">36 °C</span>' if heatwave else ""
-        qa_html = (
-            f'<div class="qa-wrap" id="agQaWrap">'
-            f'<button type="button" class="qa-btn" data-ag-qa-toggle="1">⚡ <span class="qa-label">Quick Actions</span>{live_badge} ▾</button>'
-            f'<div class="qa-panel" id="agQaPanel"><div class="qa-head">Live pitch triggers</div>{qa_items}</div>'
-            f'</div>'
-        )
 
     farmer_cls = "active" if view_mode == "farmer" else ""
     mgmt_cls = "active" if is_mgmt else ""
@@ -887,7 +954,6 @@ def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: 
         f'<div class="ag-brand-tag">40L solar cooling crate &amp; offline Edge-AI</div></div>'
         f'</div>'
         f'<div class="ag-nav-right">'
-        f'{qa_html}'
         f'<div class="spring-track" id="agModeTrack" data-active="{view_mode}"><div class="spring-pill" id="agModePill"></div>'
         f'<button type="button" class="mode-item {farmer_cls}" data-ag-action="mode_farmer">🌾 Farmer</button>'
         f'<button type="button" class="mode-item {mgmt_cls}" data-ag-action="mode_management">📊 Management</button></div>'
@@ -935,21 +1001,32 @@ def render_kpi_card(
     *,
     label: str,
     value_html: str,
-    badge_text: str,
-    badge_cls: str,
+    badge_text: str = "",
+    badge_cls: str = "badge-slate",
     icon: str,
     icon_bg: str,
     animate_now: bool = False,
     stagger_idx: int = 0,
+    tooltip: str = "",
+    subtitle_html: str = "",
+    extra_html: str = "",
+    badge_html: str = "",
 ) -> str:
     anim_cls = "awake-card" if animate_now else ""
     anim_style = f"animation-delay:{stagger_idx * 60}ms;" if animate_now else ""
+    tip_esc = (
+        tooltip.replace("&", "&amp;").replace('"', "&quot;").replace("<", "&lt;").replace(">", "&gt;")
+        if tooltip else ""
+    )
+    tip_el = f'<span class="kpi-tip" tabindex="0" data-tip="{tip_esc}" aria-label="Info">?</span>' if tip_esc else ""
+    badge_block = badge_html if badge_html else (f'<span class="kpi-badge {badge_cls}">{badge_text}</span>' if badge_text else "")
+    sub_block = f'<div class="kpi-sub">{subtitle_html}</div>' if subtitle_html else ""
     return (
         f'<div class="kpi-card {anim_cls}" style="{anim_style}">'
         f'<div class="kpi-top"><span class="kpi-label">{label}</span>'
-        f'<span class="kpi-icon" style="background:{icon_bg};">{icon}</span></div>'
+        f'<span class="kpi-top-right">{tip_el}<span class="kpi-icon" style="background:{icon_bg};">{icon}</span></span></div>'
         f'<div class="kpi-value">{value_html}</div>'
-        f'<span class="kpi-badge {badge_cls}">{badge_text}</span></div>'
+        f'{badge_block}{extra_html}{sub_block}</div>'
     )
 
 
