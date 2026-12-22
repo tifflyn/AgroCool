@@ -138,7 +138,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .vault-shell.farmer-compact .legend-panel,
   .vault-shell.farmer-compact .callout { display: none !important; }
   .vault-shell.farmer-compact .viewport {
-    background: radial-gradient(circle at 50% 38%, #FFFFFF 0%, #F8FAF9 70%, #EEF2F0 100%);
+    background: radial-gradient(ellipse at 50% 82%, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.0) 48%), linear-gradient(180deg, #F7FAF8 0%, #EAF0EC 100%);
   }
   .vault-shell.farmer-compact .compact-hint { display: inline-block; }
 

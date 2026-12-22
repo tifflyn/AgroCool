@@ -154,10 +154,10 @@ THEME_CSS = """
 html, body, [class*="css"] { font-family:'Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,sans-serif; color:var(--ink); }
 .stApp { background:var(--cream); }
 
-/* Hide Streamlit chrome */
+/* Hide Streamlit chrome & eliminate any stray horizontal line across top bar */
 #MainMenu, footer { visibility:hidden; }
 [data-testid="stDecoration"], [data-testid="stDeployButton"], [data-testid="stToolbar"] { display:none !important; }
-header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
+header[data-testid="stHeader"] { background:transparent !important; height:0 !important; min-height:0 !important; border:none !important; box-shadow:none !important; }
 [data-testid="stSidebar"], [data-testid="collapsedControl"] { display:none; }
 
 .block-container { max-width:1320px; }
@@ -442,20 +442,44 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:20px 22px 22px 22px;
   box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:12px;
 }
-/* Symmetrical padding & balanced inner rhythm for Farmer Mode bordered containers */
+/* Direction C+B: Two-level elevation, equal-height alignment & outdoor contrast for Farmer Mode */
+.st-key-farmer_hero_row [data-testid="stHorizontalBlock"] {
+  align-items:stretch !important;
+}
+.st-key-farmer_hero_row [data-testid="stColumn"] {
+  display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_hero_row [data-testid="stColumn"] > div,
+.st-key-farmer_hero_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+}
+/* Level 1 Hero Card: PRIMARY DECISION */
+.st-key-farmer_decision_card {
+  background:#FFFFFF !important; border:1px solid rgba(21,128,61,0.22) !important; border-radius:18px !important;
+  padding:20px 22px 22px 22px !important;
+  box-shadow:0 12px 30px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.9) !important;
+}
+/* Level 2 Supporting Cards */
 .st-key-farmer_snapshot_card,
-.st-key-farmer_decision_card,
 .st-key-farmer_roi_card {
-  background:#FFFFFF !important; border:1px solid var(--line) !important; border-radius:18px !important;
-  padding:20px 22px 22px 22px !important; box-shadow:0 4px 16px rgba(15,23,42,0.04) !important;
+  background:#FFFFFF !important; border:1px solid #E2E8E4 !important; border-radius:18px !important;
+  padding:20px 22px 22px 22px !important;
+  box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
 }
-.st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"],
-.st-key-farmer_decision_card > [data-testid="stVerticalBlock"],
-.st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
-  gap:0.75rem !important; padding-bottom:0 !important;
+.st-key-farmer_snapshot_card {
+  flex:1 1 auto !important; height:100% !important; display:flex !important; flex-direction:column !important;
+}
+.st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"] {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.7rem !important;
+}
+.st-key-farmer_decision_card > [data-testid="stVerticalBlock"] {
+  gap:0.7rem !important; padding-bottom:0 !important;
+}
+.st-key-farmer_roi_card {
+  margin-top:auto !important;
 }
 .st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
-  gap:0.6rem !important;
+  gap:0.55rem !important;
 }
 .st-key-farmer_snapshot_card [data-testid="stMarkdownContainer"] > p:last-child,
 .st-key-farmer_decision_card [data-testid="stMarkdownContainer"] > p:last-child,
@@ -463,7 +487,7 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   margin-bottom:0 !important;
 }
 
-/* Equal-height 4-card bottom strip with flush inline backup controls */
+/* Equal-height 2-card bottom strip (CONTROL PANEL + MAINTENANCE PANEL) */
 .st-key-farmer_bottom_row [data-testid="stHorizontalBlock"] {
   align-items:stretch !important;
 }
@@ -475,37 +499,46 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_bento_0,
-.st-key-farmer_bento_1,
-.st-key-farmer_bento_2,
-.st-key-farmer_bento_3 {
+.st-key-farmer_bento_1 {
   flex:1 1 auto !important; height:100% !important; background:#FFFFFF !important;
-  border:1px solid var(--line) !important; border-radius:16px !important;
-  padding:20px 22px 22px 22px !important; box-shadow:0 3px 12px rgba(15,23,42,0.04) !important;
+  border:1px solid #E2E8E4 !important; border-radius:16px !important;
+  padding:20px 22px 22px 22px !important;
+  box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
   display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_bento_0 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_2 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_3 > [data-testid="stVerticalBlock"] {
+.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"] {
   flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
   gap:12px !important;
 }
 .st-key-farmer_bento_foot_0,
-.st-key-farmer_bento_foot_1,
-.st-key-farmer_bento_foot_2,
-.st-key-farmer_bento_foot_3 {
+.st-key-farmer_bento_foot_1 {
   margin-top:auto !important; padding-top:12px !important; border-top:1px solid #E2E8E4 !important;
 }
 .st-key-farmer_bento_foot_0 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_foot_2 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_foot_3 > [data-testid="stVerticalBlock"] {
+.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"] {
   gap:8px !important;
 }
 [data-testid="stPopoverBody"] {
   min-width:280px !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button,
+/* Soft tonal pill buttons inside Farmer Mode bottom panels */
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button {
+  min-height:38px !important; padding:5px 14px !important; font-size:0.80rem !important;
+  border-radius:999px !important; background:#F1F5F3 !important; color:#0F172A !important;
+  border:1px solid #E2E8E4 !important; box-shadow:none !important;
+  transition:transform 180ms ease, background-color 180ms ease, box-shadow 180ms ease, border-color 180ms ease !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button p {
+  color:#0F172A !important; font-size:0.80rem !important; font-weight:700 !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover {
+  transform:translateY(-1px) !important; background:#E2EAE4 !important; border-color:#CBD5E1 !important;
+  color:#0F172A !important; filter:none !important; box-shadow:0 4px 10px rgba(15,23,42,0.06) !important;
+}
+.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p {
+  color:#0F172A !important;
+}
 .st-key-inputstrip [data-testid="stPopover"] > button,
 .st-key-roi_add_crop_btn [data-testid="stPopover"] > button,
 .st-key-mgmt_reset_btn button {
@@ -513,23 +546,72 @@ header[data-testid="stHeader"] { background:transparent; height:0.25rem; }
   border-radius:10px !important; background:#F8FAFC !important; color:#0F172A !important;
   border:1px solid #CBD5E1 !important; box-shadow:0 1px 2px rgba(15,23,42,0.05) !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button p,
 .st-key-inputstrip [data-testid="stPopover"] > button p,
 .st-key-roi_add_crop_btn [data-testid="stPopover"] > button p,
 .st-key-mgmt_reset_btn button p {
   color:#0F172A !important; font-size:0.78rem !important; font-weight:700 !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover,
 .st-key-inputstrip [data-testid="stPopover"] > button:hover,
 .st-key-roi_add_crop_btn [data-testid="stPopover"] > button:hover,
 .st-key-mgmt_reset_btn button:hover {
   border-color:var(--leaf) !important; background:#F0FDF4 !important; color:var(--leaf-d) !important; filter:none !important;
 }
-.st-key-farmer_bottom_row [data-testid="stPopover"] > button:hover p,
 .st-key-inputstrip [data-testid="stPopover"] > button:hover p,
 .st-key-roi_add_crop_btn [data-testid="stPopover"] > button:hover p,
 .st-key-mgmt_reset_btn button:hover p {
   color:var(--leaf-d) !important;
+}
+
+/* Farmer Mode 4-stage Banana Ripeness Strip + Reserved Solar Strip + Safe Live Motion */
+.ripeness-strip {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin-top:6px;
+}
+.ripeness-tile {
+  background:#F8FAF9; border:1px solid #E2E8E4; border-radius:12px; padding:8px 6px 7px;
+  display:flex; flex-direction:column; align-items:center; text-align:center; gap:3px;
+  transition:border-color 220ms ease, background-color 220ms ease, transform 220ms ease, box-shadow 220ms ease;
+}
+.ripeness-tile.inactive .ripeness-vis {
+  filter:grayscale(85%); opacity:0.45;
+}
+.ripeness-tile.active {
+  background:#FFFFFF; transform:translateY(-1px); box-shadow:0 4px 12px rgba(15,23,42,0.07);
+}
+.ripeness-grade {
+  font-size:0.75rem; font-weight:800; color:#0F172A; line-height:1.1;
+}
+.ripeness-label {
+  font-size:0.75rem; font-weight:600; color:#475569; line-height:1.1;
+}
+.solar-strip-card {
+  background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:12px 20px; margin-top:12px;
+  box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9);
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:14px; min-height:54px;
+}
+.care-fill { transition:width 450ms ease, background-color 220ms ease; }
+.ring-arc { transition:stroke-dashoffset 450ms ease, stroke 220ms ease; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes ledHaloGreen {
+    0%, 100% { box-shadow:0 0 0 0 rgba(21,128,61,0.42); }
+    50% { box-shadow:0 0 0 6px rgba(21,128,61,0.0); }
+  }
+  @keyframes ledHaloAmber {
+    0%, 100% { box-shadow:0 0 0 0 rgba(217,119,6,0.45); }
+    50% { box-shadow:0 0 0 6px rgba(217,119,6,0.0); }
+  }
+  @keyframes ledHaloRed {
+    0%, 100% { box-shadow:0 0 0 0 rgba(220,38,38,0.48); }
+    50% { box-shadow:0 0 0 6px rgba(220,38,38,0.0); }
+  }
+  .crate-led-green { animation:ledHaloGreen 2.6s ease-in-out infinite; }
+  .crate-led-amber { animation:ledHaloAmber 2.6s ease-in-out infinite; }
+  .crate-led-red { animation:ledHaloRed 2.6s ease-in-out infinite; }
+  .live-dot-pulse { animation:ledHaloGreen 2.4s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .crate-led-green, .crate-led-amber, .crate-led-red, .live-dot-pulse { animation:none !important; }
+  .care-fill, .ring-arc, .ripeness-tile { transition:none !important; }
 }
 /* Uniform generous padding & balanced rhythm on all 5 Management ROI KPI cards and cashflow card */
 [class*="st-key-roi_kpi_card_"] {
