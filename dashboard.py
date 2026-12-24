@@ -1017,11 +1017,58 @@ def render_3d(ctx: dict, height: int, produce_kg: float = 7.5, viewer_mode: str 
 
 
 FARMER_CRATE_SPECS = [
-    ("Crate 01", "Pisang Berangan", 7.5, BANANA_KEY, "A", 66.0),
-    ("Crate 02", "Pisang Berangan", 7.5, BANANA_KEY, "B", 34.0),
-    ("Crate 03", "Pisang Berangan", 7.5, BANANA_KEY, "C", 15.0),
-    ("Crate 04", "Pisang Berangan", 7.5, BANANA_KEY, "D", 4.0),
+    ("Crate 01", "Berangan Banana", 7.5, BANANA_KEY, "A", 66.0),
+    ("Crate 02", "Berangan Banana", 7.5, BANANA_KEY, "B", 34.0),
+    ("Crate 03", "Berangan Banana", 7.5, BANANA_KEY, "C", 15.0),
+    ("Crate 04", "Berangan Banana", 7.5, BANANA_KEY, "D", 4.0),
 ]
+
+FARMER_GRADE_THEMES = {
+    "A": {
+        "primary": "#15803D",
+        "accent": "#16A34A",
+        "text": "#166534",
+        "tint": "#DCFCE7",
+        "border": "#86EFAC",
+        "card_border": "#BBF7D0",
+        "bg": "#F0FDF4",
+        "wash": "rgba(21, 128, 61, 0.08)",
+        "led_label": "Green LED",
+    },
+    "B": {
+        "primary": "#EAB308",
+        "accent": "#CA8A04",
+        "text": "#854D0E",
+        "tint": "#FEF9C3",
+        "border": "#FDE047",
+        "card_border": "#FEF08A",
+        "bg": "#FEFCE8",
+        "wash": "rgba(234, 179, 8, 0.10)",
+        "led_label": "Yellow LED",
+    },
+    "C": {
+        "primary": "#EA580C",
+        "accent": "#F97316",
+        "text": "#9A3412",
+        "tint": "#FFEDD5",
+        "border": "#FDBA74",
+        "card_border": "#FED7AA",
+        "bg": "#FFF7ED",
+        "wash": "rgba(234, 88, 12, 0.09)",
+        "led_label": "Orange LED",
+    },
+    "D": {
+        "primary": "#DC2626",
+        "accent": "#EF4444",
+        "text": "#991B1B",
+        "tint": "#FEE2E2",
+        "border": "#FCA5A5",
+        "card_border": "#FECACA",
+        "bg": "#FEF2F2",
+        "wash": "rgba(220, 38, 38, 0.09)",
+        "led_label": "Red LED",
+    },
+}
 
 
 def _pick_farmer_crates(df: pd.DataFrame, weights: dict) -> list[dict]:
@@ -1284,17 +1331,14 @@ def _render_grade_countdown_ring(grade: str, rem_hours: float, nxt: str | None, 
     else:
         frac = min(1.0, max(0.06, rem_hours / 8.0))
 
-    if grade == "D":
-        ring_col = "#DC2626"
-    elif grade == "C" or (nxt is not None and hrs_to_next < 24.0):
-        ring_col = "#D97706"
-    else:
-        ring_col = "#15803D"
+    gt = FARMER_GRADE_THEMES.get(grade, FARMER_GRADE_THEMES["A"])
+    ring_col = gt["primary"]
+    text_col = gt["text"]
 
     r = 44.0
     circ = 2.0 * np.pi * r
     dash_off = circ * (1.0 - frac)
-    sub_lbl = f"{nxt} in ~{int(round(hrs_to_next))} h" if nxt else f"End in ~{int(round(max(0.0, rem_hours)))} h"
+    sub_lbl = f"Drops to Grade {nxt} in ~{int(round(hrs_to_next))} h" if nxt else f"End in ~{int(round(max(0.0, rem_hours)))} h"
     return (
         f'<div style="display:flex; flex-direction:column; align-items:center; flex-shrink:0;">'
         f'<svg width="108" height="108" viewBox="0 0 108 108" aria-label="Grade {grade}">'
@@ -1303,9 +1347,9 @@ def _render_grade_countdown_ring(grade: str, rem_hours: float, nxt: str | None, 
         f'stroke-linecap="round" stroke-dasharray="{circ:.2f}" stroke-dashoffset="{dash_off:.2f}" '
         f'transform="rotate(-90 54 54)"/>'
         f'<text x="54" y="42" text-anchor="middle" style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:10px; font-weight:800; letter-spacing:0.1em; fill:#475569;">GRADE</text>'
-        f'<text x="54" y="72" text-anchor="middle" style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:34px; font-weight:800; fill:{ring_col};">{grade}</text>'
+        f'<text x="54" y="72" text-anchor="middle" style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:34px; font-weight:800; fill:{text_col};">{grade}</text>'
         f'</svg>'
-        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.76rem; font-weight:700; color:{ring_col}; margin-top:2px;">{sub_lbl}</div>'
+        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.72rem; font-weight:700; color:{text_col}; background:{gt["tint"]}; border:1px solid {gt["border"]}; border-radius:999px; padding:2px 9px; margin-top:4px; white-space:nowrap;">{sub_lbl}</div>'
         f'</div>'
     )
 
@@ -1350,23 +1394,24 @@ def _banana_stage_svg(grade_letter: str) -> str:
 def _render_banana_ripeness_strip(active_grade: str) -> str:
     """4-stage banana ripeness visual strip with auto photo loading and shaded SVG fallback."""
     stages = [("A", "Fresh"), ("B", "Peak"), ("C", "Ripe"), ("D", "Overripe")]
-    ring_colors = {"A": "#15803D", "B": "#15803D", "C": "#D97706", "D": "#DC2626"}
     tiles = []
     for g, lbl in stages:
         is_act = g == active_grade
+        gt = FARMER_GRADE_THEMES.get(g, FARMER_GRADE_THEMES["A"])
         uri = _load_ripeness_asset_uri(g)
         vis_html = (
             f'<img src="{uri}" alt="Grade {g} {lbl}" style="width:54px; height:34px; object-fit:contain; border-radius:6px;" />'
             if uri else _banana_stage_svg(g)
         )
-        b_col = ring_colors.get(g, "#15803D") if is_act else "#E2E8E4"
+        b_col = gt["primary"] if is_act else "#E2E8E4"
         b_w = "2px" if is_act else "1px"
+        bg_col = gt["tint"] if is_act else "#F8FAF9"
         cls = "ripeness-tile active" if is_act else "ripeness-tile inactive"
         tiles.append(
-            f'<div class="{cls}" style="border:{b_w} solid {b_col};">'
+            f'<div class="{cls}" style="border:{b_w} solid {b_col}; background:{bg_col};">'
             f'<div class="ripeness-vis">{vis_html}</div>'
-            f'<div class="ripeness-grade" style="color:{b_col if is_act else "#334155"};">Grade {g}</div>'
-            f'<div class="ripeness-label">{lbl}</div>'
+            f'<div class="ripeness-grade" style="color:{gt["text"] if is_act else "#334155"};">Grade {g}</div>'
+            f'<div class="ripeness-label" style="color:{gt["text"] if is_act else "#475569"};">{lbl}</div>'
             f'</div>'
         )
     return (
@@ -1381,13 +1426,6 @@ def _render_banana_ripeness_strip(active_grade: str) -> str:
 
 
 def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
-    # Direction C subtle two-wash radial canvas strictly in Farmer Mode (Management Mode unchanged)
-    st.markdown(
-        '<style>.stApp { background:#F5F7F6 !important; background-image:'
-        'radial-gradient(circle at 8% 4%, rgba(21,128,61,0.065), transparent 46%),'
-        'radial-gradient(circle at 92% 96%, rgba(15,118,110,0.055), transparent 44%) !important; }</style>',
-        unsafe_allow_html=True,
-    )
     if df.empty or "BatchID" not in df.columns:
         if st.session_state.get("data_source") == SRC_UPLOAD:
             st.info("No trial file uploaded yet. Switch to Management Mode → **Upload file** to load a `.csv`/`.json` log, or switch Dataset back to **Live (Supabase)**.")
@@ -1442,6 +1480,38 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
 
     sel = crates[active_idx]
     ctx = sel["ctx"]
+    preview_on = bool(st.session_state.get("farmer_grade_preview_on", False))
+    active_grade_for_theme = (
+        classify_grade(float(st.session_state.get("farmer_grade_preview_rem_h", 64.0)))
+        if preview_on else ctx["grade"]
+    )
+    gt = FARMER_GRADE_THEMES.get(active_grade_for_theme, FARMER_GRADE_THEMES["A"])
+
+    # Dynamic Full-Page 4-Grade Theme (Farmer Mode ONLY — Management Mode untouched)
+    st.markdown(
+        f'<style>'
+        f':root {{'
+        f'  --grade-primary:{gt["primary"]}; --grade-accent:{gt["accent"]}; --grade-text:{gt["text"]};'
+        f'  --grade-tint:{gt["tint"]}; --grade-border:{gt["border"]}; --grade-card-border:{gt["card_border"]};'
+        f'  --grade-bg:{gt["bg"]}; --grade-wash:{gt["wash"]};'
+        f'}}'
+        f'.stApp {{'
+        f'  background:var(--grade-bg) !important;'
+        f'  background-image:radial-gradient(circle at 10% 4%, var(--grade-wash), transparent 48%),'
+        f'                   radial-gradient(circle at 90% 96%, var(--grade-wash), transparent 46%) !important;'
+        f'  transition:background-color 250ms ease !important;'
+        f'}}'
+        f'.ag-navbar {{ border-color:var(--grade-card-border) !important; transition:border-color 250ms ease !important; }}'
+        f'.ag-navbar::before {{ background:var(--grade-primary) !important; transition:background-color 250ms ease !important; }}'
+        f'.crate-card.active {{ border:2px solid var(--grade-primary) !important; background:var(--grade-tint) !important; transition:background-color 250ms ease, border-color 250ms ease !important; }}'
+        f'.cf-pill.active:not(.urgent-pill) {{ background:var(--grade-primary) !important; border-color:var(--grade-primary) !important; color:#FFFFFF !important; }}'
+        f'.st-key-farmer_decision_card {{ border:1.5px solid var(--grade-primary) !important; transition:border-color 250ms ease !important; }}'
+        f'.st-key-farmer_snapshot_card, .st-key-farmer_roi_card, .st-key-farmer_bento_0, .st-key-farmer_bento_1, .st-key-farmer_bento_2 {{'
+        f'  border:1px solid var(--grade-card-border) !important; transition:border-color 250ms ease !important;'
+        f'}}'
+        f'</style>',
+        unsafe_allow_html=True,
+    )
     trust_lbl, is_live_pulse = _format_updated_ago(df, ctx["batch"])
     is_preview_data = bool(st.session_state.get("_is_preview_data"))
     if is_preview_data:
@@ -1636,10 +1706,10 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             with st.container(border=True, key="farmer_snapshot_card"):
                 hero_ctx = dict(ctx_live)
                 hero_ctx["batch"] = f"{sel['crate_id']} · {sel['crop_short']}"
-                render_3d(hero_ctx, 232, produce_kg=sel["weight_kg"], viewer_mode="farmer_compact")
+                render_3d(hero_ctx, 298, produce_kg=sel["weight_kg"], viewer_mode="farmer_compact")
 
                 st.markdown(
-                    f'<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:4px;">'
+                    f'<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px;">'
                     f'<div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:14px; padding:14px 14px 12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">'
                     f'<div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Chamber Temp</div>'
                     f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.75rem,2.3vw,2.15rem); font-weight:800; color:#0F172A; line-height:1.05;">{t:.1f}°C</div>'
@@ -1649,7 +1719,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     f'</div></div>'
                     f'<div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:14px; padding:14px 14px 12px; display:flex; flex-direction:column; justify-content:space-between; gap:8px;">'
                     f'<div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Humidity</div>'
-                    f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.75rem,2.3vw,2.15rem); font-weight:800; color:#0F172A; line-height:1.05;">{rh:.0f}%</div>'
+                    f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:clamp(1.75rem,2.3vw,2.15rem); font-weight:800; color:#0F172A; line-height:1.05;">{rh:.0f}% <span style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:0.95rem; font-weight:700; color:#475569;">RH</span></div>'
                     f'<div style="display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:2px;">'
                     f'<span class="kpi-badge {rh_pill_cls}" style="margin-top:0; font-size:0.75rem;">{rh_word}</span>'
                     f'{rh_spark_svg}'
@@ -1666,26 +1736,24 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 "D": "Inspect & clear",
             }.get(grade, "Hold for better price")
 
-            if grade == "D":
-                accent_col, led_col, led_pulse_cls = "#DC2626", "#DC2626", "crate-led-red"
-            elif grade == "C" or (nxt is not None and hrs_to_next < 24.0):
-                accent_col, led_col, led_pulse_cls = "#D97706", "#D97706", "crate-led-amber"
-            else:
-                accent_col, led_col, led_pulse_cls = "#15803D", "#15803D", "crate-led-green"
+            gt_act = FARMER_GRADE_THEMES.get(grade, FARMER_GRADE_THEMES["A"])
+            accent_col = gt_act["primary"]
+            led_col = gt_act["primary"]
+            led_pulse_cls = {"A": "crate-led-green", "B": "crate-led-amber", "C": "crate-led-amber", "D": "crate-led-red"}.get(grade, "crate-led-green")
 
             intake_badge_html = ""
             if sel["intake_mode"] == "day_old":
                 intake_badge_html = '<span class="intake-badge day-old" style="margin-top:0; font-size:0.75rem;">Intake: 1-Day Old (+740 °C·h)</span>'
             elif sel["intake_mode"] == "fresh":
-                intake_badge_html = '<span class="intake-badge fresh" style="margin-top:0; font-size:0.75rem;">Intake: Freshly Picked</span>'
+                intake_badge_html = f'<span class="intake-badge" style="margin-top:0; font-size:0.75rem; background:{gt_act["tint"]}; color:{gt_act["text"]}; border:1px solid {gt_act["border"]};">Intake: Freshly Picked</span>'
             if is_manual:
                 fan_txt = "Auto" if fan_ov == "Auto" else f"Manual {fan_ov}"
                 pump_txt = "Auto" if pump_ov == "Auto" else ("Manual ON" if pump_ov == "Pump ON" else "Manual OFF")
                 ctrl_badge_html = f'<span class="intake-badge day-old" style="margin-top:0; font-size:0.75rem;">Fan: {fan_txt} · Pump: {pump_txt}</span>'
             else:
-                ctrl_badge_html = '<span class="intake-badge fresh" style="margin-top:0; font-size:0.75rem;">Control: Auto</span>'
+                ctrl_badge_html = f'<span class="intake-badge" style="margin-top:0; font-size:0.75rem; background:{gt_act["tint"]}; color:{gt_act["text"]}; border:1px solid {gt_act["border"]};">Control: Auto</span>'
             preview_badge_html = (
-                '<span class="intake-badge day-old" style="margin-top:0; font-size:0.75rem;">Grade Preview Active</span>'
+                f'<span class="intake-badge" style="margin-top:0; font-size:0.75rem; background:{gt_act["tint"]}; color:{gt_act["text"]}; border:1px solid {gt_act["border"]};">Grade Preview Active</span>'
                 if preview_on else ""
             )
 
@@ -1760,8 +1828,8 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             )
             with st.container(border=True, key="farmer_roi_card"):
                 net_gain = farmer_roi["net_protected_gain_batch"]
-                gain_bg = "#DCFCE7" if net_gain >= 0 else "#FEE2E2"
-                gain_fg = "#166534" if net_gain >= 0 else "#B91C1C"
+                gain_bg = gt_act["tint"] if net_gain >= 0 else "#FEE2E2"
+                gain_fg = gt_act["text"] if net_gain >= 0 else "#B91C1C"
                 gain_sign = "+" if net_gain >= 0 else "-"
                 open_val = max(0.0, float(farmer_roi["open_crate_rev_batch"]))
                 agro_val = max(0.0, float(farmer_roi["est_crate_value_batch"]))
@@ -1781,50 +1849,53 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     f'<div style="display:grid; grid-template-columns:1.05fr 0.95fr; gap:18px; align-items:center; margin-top:4px;">'
                     f'<div>'
                     f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:2.05rem; font-weight:800; color:#0F172A; line-height:1.08;">RM {agro_val:.2f}</div>'
-                    f'<div class="micro-roi-gain" style="margin-top:8px; font-size:0.80rem; padding:5px 11px; background:{gain_bg}; color:{gain_fg};">'
+                    f'<div class="micro-roi-gain" style="margin-top:8px; font-size:0.80rem; padding:5px 11px; background:{gain_bg}; color:{gain_fg}; border:1px solid {gt_act["border"]};">'
                     f'{gain_sign}RM {abs(net_gain):.2f} vs open crate</div>'
                     f'</div>'
                     f'<div style="border-left:1px solid #E2E8E4; padding-left:16px; display:flex; flex-direction:column; gap:8px;">'
                     f'<div><div style="display:flex; justify-content:space-between; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:3px;">'
                     f'<span>Open crate</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {open_val:.2f}</span></div>'
                     f'<div style="width:100%; height:7px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
-                    f'<div class="care-fill" style="width:{open_bar_pct}%; height:100%; background:#94A3B8; border-radius:999px;"></div></div></div>'
-                    f'<div><div style="display:flex; justify-content:space-between; font-size:0.75rem; font-weight:700; color:#166534; margin-bottom:3px;">'
+                    f'<div class="care-fill" style="width:{open_bar_pct}%; height:100%; background:#CBD5E1; border-radius:999px;"></div></div></div>'
+                    f'<div><div style="display:flex; justify-content:space-between; font-size:0.75rem; font-weight:700; color:{gt_act["text"]}; margin-bottom:3px;">'
                     f'<span>AgroCool</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {agro_val:.2f}</span></div>'
                     f'<div style="width:100%; height:7px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
-                    f'<div class="care-fill" style="width:{agro_bar_pct}%; height:100%; background:#15803D; border-radius:999px;"></div></div></div>'
+                    f'<div class="care-fill" style="width:{agro_bar_pct}%; height:100%; background:{gt_act["primary"]}; border-radius:999px;"></div></div></div>'
                     f'</div></div>',
                     unsafe_allow_html=True,
                 )
 
     st.write("")
 
-    # --- Bottom Row: 2 Equal-Height Action Cards (CONTROL PANEL | MAINTENANCE PANEL) ---
+    # --- Bottom Row: 3 Equal-Height Action Cards with Unified Top-Right Header Status Pills ---
     crate_key_slug = f"{sel['crate_id'].lower().replace(' ', '_')}_{active_idx}"
     fan_pct_num = None if fan_ov == "Auto" else (0 if fan_ov == "Off" else int(str(fan_ov).replace("%", "")))
 
     with st.container(key="farmer_bottom_row"):
-        b1, b2 = st.columns(2, gap="medium")
+        b1, b2, b3 = st.columns(3, gap="medium")
 
-        # Card 1: CONTROL PANEL (50%)
+        # Card 1: CONTROL PANEL
         with b1:
             with st.container(border=True, key="farmer_bento_0"):
-                ctrl_pill_txt = "Manual Override" if is_manual else "Auto"
-                ctrl_pill_cls = "badge-amber" if is_manual else "badge-green"
                 fan_state_txt = "Auto" if fan_ov == "Auto" else f"{fan_ov} · Manual"
                 pump_state_txt = "Auto" if pump_ov == "Auto" else ("ON · Manual" if pump_ov == "Pump ON" else "OFF · Manual")
                 pump_high_rh_warn = (pump_ov == "Pump ON") and (rh > 92.0)
+                ctrl_hdr_txt = "Manual override active" if is_manual else "ML Auto active · No action needed"
+                ctrl_hdr_bg = "#FEF3C7" if is_manual else gt_act["tint"]
+                ctrl_hdr_fg = "#92400E" if is_manual else gt_act["text"]
+                ctrl_hdr_bd = "#FDE68A" if is_manual else gt_act["border"]
 
                 st.markdown(
-                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.75rem; color:#334155;">Control Panel</div>'
-                    f'<span class="kpi-badge {ctrl_pill_cls}" style="margin-top:0; font-size:0.75rem;">{ctrl_pill_txt}</span>'
+                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; white-space:nowrap;">Control Panel</div>'
+                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'background:{ctrl_hdr_bg}; color:{ctrl_hdr_fg}; border:1px solid {ctrl_hdr_bd};">{ctrl_hdr_txt}</span>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
 
                 # Row 1: Fan
-                fr_l, fr_r = st.columns([1.2, 0.9], gap="small", vertical_alignment="center")
+                fr_l, fr_r = st.columns([1.05, 1.05], gap="small", vertical_alignment="center")
                 fr_l.markdown(
                     f'<div style="font-size:0.86rem; font-weight:700; color:#0F172A;">Fan</div>'
                     f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.78rem; color:#475569; margin-top:2px;">{fan_state_txt}</div>',
@@ -1861,67 +1932,72 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                         else:
                             st.caption("Managed automatically by Edge-AI.")
 
-                # Row 2: Water Pump
-                pr_l, pr_r = st.columns([1.2, 0.9], gap="small", vertical_alignment="center")
-                pr_l.markdown(
-                    f'<div style="font-size:0.86rem; font-weight:700; color:#0F172A;">Water Pump</div>'
-                    f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.78rem; color:#475569; margin-top:2px;">{pump_state_txt}</div>',
-                    unsafe_allow_html=True,
-                )
-                with pr_r:
-                    pump_btn_lbl = "Pump Control !" if pump_high_rh_warn else "Pump Control"
-                    with st.popover(pump_btn_lbl, use_container_width=True):
-                        pump_mode_tag = "ML Auto" if pump_ov == "Auto" else f"Manual ({pump_ov})"
-                        st.markdown(f"**Pump Backup:** `{pump_mode_tag}`")
-                        pump_opts = ["Auto", "Pump ON", "Pump OFF"]
-                        pump_choice = st.radio(
-                            "Pump backup mode",
-                            pump_opts,
-                            index=pump_opts.index(pump_ov) if pump_ov in pump_opts else 0,
-                            horizontal=True,
-                            label_visibility="collapsed",
-                            key=f"pump_radio_inline_{crate_key_slug}",
-                        )
-                        if pump_choice != pump_ov:
-                            st.session_state.farmer_pump_override[active_idx] = pump_choice
-                            st.rerun()
-                        if st.button("Pump 30s", key=f"pump_pulse_inline_{crate_key_slug}", use_container_width=True):
-                            now_ts = datetime.now().strftime("%H:%M:%S")
-                            st.session_state.farmer_pump_last_pulse_sec[active_idx] = 30
-                            st.session_state.farmer_pump_last_pulse_at[active_idx] = now_ts
-                            pulse_sec_val, pulse_at_val = 30, now_ts
-                            st.toast(f"{sel['crate_id']}: 30 s pump pulse triggered at {now_ts}")
-                        if pump_high_rh_warn:
-                            st.warning("RH >92% — prolonged pumping may cause condensation or mold.")
-                        if pulse_at_val:
-                            st.caption(f"Last manual pulse: **30 s** at `{pulse_at_val}`.")
-                        st.caption("Pump guardrail triggers automatically above 92% RH.")
-
                 if pump_high_rh_warn:
                     st.markdown(
-                        '<div style="font-size:0.75rem; font-weight:700; color:#92400E; background:#FEF3C7; border:1px solid #FDE68A; border-radius:8px; padding:6px 10px; line-height:1.35;">'
+                        '<div style="font-size:0.74rem; font-weight:700; color:#92400E; background:#FEF3C7; border:1px solid #FDE68A; border-radius:8px; padding:5px 9px; line-height:1.35;">'
                         'RH &gt;92% — prolonged pumping may cause condensation.</div>',
                         unsafe_allow_html=True,
                     )
 
-        # Card 2: MAINTENANCE PANEL (50%, calm green + slate-teal bars)
+                # Anchored bottom row: Water Pump Control
+                with st.container(key="farmer_bento_foot_0"):
+                    pr_l, pr_r = st.columns([1.05, 1.05], gap="small", vertical_alignment="center")
+                    pr_l.markdown(
+                        f'<div style="font-size:0.86rem; font-weight:700; color:#0F172A;">Water Pump</div>'
+                        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:0.78rem; color:#475569; margin-top:2px;">{pump_state_txt}</div>',
+                        unsafe_allow_html=True,
+                    )
+                    with pr_r:
+                        pump_btn_lbl = "Pump Control !" if pump_high_rh_warn else "Pump Control"
+                        with st.popover(pump_btn_lbl, use_container_width=True):
+                            pump_mode_tag = "ML Auto" if pump_ov == "Auto" else f"Manual ({pump_ov})"
+                            st.markdown(f"**Pump Backup:** `{pump_mode_tag}`")
+                            pump_opts = ["Auto", "Pump ON", "Pump OFF"]
+                            pump_choice = st.radio(
+                                "Pump backup mode",
+                                pump_opts,
+                                index=pump_opts.index(pump_ov) if pump_ov in pump_opts else 0,
+                                horizontal=True,
+                                label_visibility="collapsed",
+                                key=f"pump_radio_inline_{crate_key_slug}",
+                            )
+                            if pump_choice != pump_ov:
+                                st.session_state.farmer_pump_override[active_idx] = pump_choice
+                                st.rerun()
+                            if st.button("Pump 30s", key=f"pump_pulse_inline_{crate_key_slug}", use_container_width=True):
+                                now_ts = datetime.now().strftime("%H:%M:%S")
+                                st.session_state.farmer_pump_last_pulse_sec[active_idx] = 30
+                                st.session_state.farmer_pump_last_pulse_at[active_idx] = now_ts
+                                pulse_sec_val, pulse_at_val = 30, now_ts
+                                st.toast(f"{sel['crate_id']}: 30 s pump pulse triggered at {now_ts}")
+                            if pump_high_rh_warn:
+                                st.warning("RH >92% — prolonged pumping may cause condensation or mold.")
+                            if pulse_at_val:
+                                st.caption(f"Last manual pulse: **30 s** at `{pulse_at_val}`.")
+                            st.caption("Pump guardrail triggers automatically above 92% RH.")
+
+        # Card 2: MAINTENANCE PANEL (unified top-right header pill, zero "?" icon)
         with b2:
             with st.container(border=True, key="farmer_bento_1"):
                 maint_status = next_action(ctx_live)
-                maint_pill_cls = "badge-green" if maint_status.startswith("All good") else "badge-amber"
-                w_col = "#DC2626" if water_pct < 10 else ("#D97706" if water_pct < 25 else "#15803D")
-                s_col = "#DC2626" if scrubber_pct < 10 else ("#D97706" if scrubber_pct < 25 else "#0F766E")
+                maint_ok = maint_status.startswith("All good")
+                maint_bg = gt_act["tint"] if maint_ok else "#FEF3C7"
+                maint_fg = gt_act["text"] if maint_ok else "#92400E"
+                maint_bd = gt_act["border"] if maint_ok else "#FDE68A"
+                w_col = "#DC2626" if water_pct < 10 else ("#D97706" if water_pct < 25 else gt_act["primary"])
+                s_col = "#DC2626" if scrubber_pct < 10 else ("#D97706" if scrubber_pct < 25 else gt_act["accent"])
 
                 st.markdown(
-                    f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.75rem; color:#334155; display:flex; align-items:center;">Maintenance Panel<span class="est-pill">Est.</span></div>'
-                    f'<span class="kpi-tip" tabindex="0" data-tip="Estimated from trial usage rate — not a live tank sensor." aria-label="Info">?</span>'
+                    f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; display:flex; align-items:center; white-space:nowrap;">Maintenance<span class="est-pill">Est.</span></div>'
+                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'background:{maint_bg}; color:{maint_fg}; border:1px solid {maint_bd};">{maint_status}</span>'
                     f'</div>'
-                    f'<div class="care-row" style="margin-top:10px;"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Water tank</span><span style="color:{w_col}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
+                    f'<div class="care-row" style="margin-top:12px;"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Water tank</span><span style="color:{gt_act["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{water_pct}%; background:{w_col};"></div></div></div>'
-                    f'<div class="care-row"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>KMnO₄ absorber</span><span style="color:{s_col}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
+                    f'<div class="care-row"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>KMnO₄ absorber</span><span style="color:{gt_act["text"]}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{scrubber_pct}%; background:{s_col};"></div></div></div>'
-                    f'<div style="margin-top:10px;"><span class="kpi-badge {maint_pill_cls}" style="margin-top:0; font-size:0.75rem;">{maint_status}</span></div></div>',
+                    f'</div>',
                     unsafe_allow_html=True,
                 )
                 with st.container(key="farmer_bento_foot_1"):
@@ -1939,48 +2015,62 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             st.rerun()
                         st.caption("Resets the data-driven estimate timer (no live tank/absorber sensor).")
 
-    # --- Compact Full-Width Reserved SOLAR & BATTERY Status Strip (no ESP32 Payload in Farmer Mode) ---
-    sol_chg = ctx.get("solar_charging")
-    batt_live = ctx.get("battery_pct")
-    batt_v = ctx.get("battery_v")
-    sun_svg = (
-        '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="1.8" '
-        'stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/>'
-        '<path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
-    )
-    if batt_live is not None and sol_chg is not None:
-        sol_pill = f'{"Charging" if sol_chg else "On Battery"} · {batt_live:.0f}%' + (f' ({batt_v:.2f} V)' if batt_v is not None else '')
-        sol_pill_cls = "badge-green" if sol_chg else "badge-slate"
-        sol_bar_w = int(round(batt_live))
-        sol_bar_col = "#15803D"
-        sol_right = "Lid panels · Live telemetry"
-    elif sol_chg is not None:
-        sol_pill = "Solar Charging" if sol_chg else "On Battery"
-        sol_pill_cls = "badge-green" if sol_chg else "badge-slate"
-        sol_bar_w = 100 if sol_chg else 45
-        sol_bar_col = "#15803D" if sol_chg else "#64748B"
-        sol_right = "Lid panels · Active"
-    else:
-        sol_pill = "Awaiting sensor signal"
-        sol_pill_cls = "badge-slate"
-        sol_bar_w = 0
-        sol_bar_col = "#CBD5E1"
-        sol_right = "Lid panels · Ready for sensor"
+        # Card 3: SOLAR & BATTERY (unified top-right header pill, zero "?" icon)
+        with b3:
+            with st.container(border=True, key="farmer_bento_2"):
+                sol_chg = ctx.get("solar_charging")
+                batt_live = ctx.get("battery_pct")
+                batt_v = ctx.get("battery_v")
+                if sol_chg is not None:
+                    sol_hdr_txt = "Solar active · Charging" if sol_chg else "On battery"
+                    sol_hdr_bg = gt_act["tint"] if sol_chg else "#F1F5F9"
+                    sol_hdr_fg = gt_act["text"] if sol_chg else "#475569"
+                    sol_hdr_bd = gt_act["border"] if sol_chg else "#CBD5E1"
+                    sol_input_txt = "Charging" if sol_chg else "Idle (on battery)"
+                    sol_input_col = gt_act["text"] if sol_chg else "#475569"
+                else:
+                    sol_hdr_txt = "Standby · Sensor pending"
+                    sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
+                    sol_input_txt = "Waiting for sensor"
+                    sol_input_col = "#64748B"
 
-    st.markdown(
-        f'<div class="solar-strip-card">'
-        f'<div style="display:flex; align-items:center; gap:9px; min-width:155px;">'
-        f'{sun_svg}<span style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#334155;">Solar &amp; Battery</span>'
-        f'</div>'
-        f'<div style="display:flex; align-items:center; gap:12px; flex:1; min-width:210px; max-width:440px;">'
-        f'<span class="kpi-badge {sol_pill_cls}" style="margin-top:0; font-size:0.75rem; white-space:nowrap;">{sol_pill}</span>'
-        f'<div style="flex:1; height:7px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
-        f'<div class="care-fill" style="width:{sol_bar_w}%; height:100%; background:{sol_bar_col}; border-radius:999px;"></div></div>'
-        f'</div>'
-        f'<div style="font-size:0.78rem; font-weight:600; color:#475569; white-space:nowrap;">{sol_right}</div>'
-        f'</div>',
-        unsafe_allow_html=True,
-    )
+                if batt_live is not None:
+                    batt_txt = f"{batt_live:.0f}%" + (f" · {batt_v:.2f} V" if batt_v is not None else "")
+                    batt_bar_w = int(max(0, min(100, round(batt_live))))
+                    batt_bar_col = "#DC2626" if batt_bar_w < 15 else ("#D97706" if batt_bar_w < 30 else gt_act["primary"])
+                else:
+                    batt_txt = "-- %"
+                    batt_bar_w = 0
+                    batt_bar_col = gt_act["primary"]
+
+                st.markdown(
+                    f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; white-space:nowrap;">Solar &amp; Battery</div>'
+                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'background:{sol_hdr_bg}; color:{sol_hdr_fg}; border:1px solid {sol_hdr_bd};">{sol_hdr_txt}</span>'
+                    f'</div>'
+                    f'<div class="care-row" style="margin-top:12px;">'
+                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Solar input</span><span style="color:{sol_input_col}; font-weight:700;">{sol_input_txt}</span></div>'
+                    f'</div>'
+                    f'<div class="care-row" style="margin-top:12px;">'
+                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Battery level</span><span style="color:#475569; font-family:\'JetBrains Mono\',monospace;">{batt_txt}</span></div>'
+                    f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{batt_bar_w}%; background:{batt_bar_col};"></div></div>'
+                    f'</div></div>',
+                    unsafe_allow_html=True,
+                )
+                with st.container(key="farmer_bento_foot_2"):
+                    with st.popover("ESP32 Payload", use_container_width=True):
+                        esp_payload = {
+                            "crate_id": sel["crate_id"],
+                            "batch_id": str(ctx["batch"]),
+                            "mode": "manual" if is_manual else "ml_auto",
+                            "fan_pct": fan_pct_num if fan_pct_num is not None else "auto",
+                            "pump_state": pump_ov.lower().replace(" ", "_"),
+                            "pulse_sec": pulse_sec_val,
+                            "updated_at": pulse_at_val or datetime.now().strftime("%H:%M:%S"),
+                        }
+                        st.json(esp_payload)
+                        st.caption("UI preview — connect Supabase device_commands for two-way remote actuation.")
 
 
 @st.cache_data

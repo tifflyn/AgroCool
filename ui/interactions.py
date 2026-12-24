@@ -442,7 +442,7 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:20px 22px 22px 22px;
   box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; flex-direction:column; justify-content:space-between; gap:12px;
 }
-/* Direction C+B: Two-level elevation, equal-height alignment & outdoor contrast for Farmer Mode */
+/* Direction C+B: Strict Pixel-Level Equal Height, Zero 3D Gap & Generous Bottom Padding (Farmer Mode) */
 .st-key-farmer_hero_row [data-testid="stHorizontalBlock"] {
   align-items:stretch !important;
 }
@@ -450,19 +450,21 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_hero_row [data-testid="stColumn"] > div,
-.st-key-farmer_hero_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] {
-  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+.st-key-farmer_hero_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"],
+.st-key-farmer_hero_row [data-testid="stColumn"] [data-testid="stElementContainer"]:has(.st-key-farmer_snapshot_card),
+.st-key-farmer_hero_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-farmer_snapshot_card) {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; height:100% !important;
 }
 /* Level 1 Hero Card: PRIMARY DECISION */
 .st-key-farmer_decision_card {
-  background:#FFFFFF !important; border:1px solid rgba(21,128,61,0.22) !important; border-radius:18px !important;
+  background:#FFFFFF !important; border:1.5px solid var(--grade-primary, rgba(21,128,61,0.22)) !important; border-radius:18px !important;
   padding:20px 22px 22px 22px !important;
   box-shadow:0 12px 30px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.9) !important;
 }
 /* Level 2 Supporting Cards */
 .st-key-farmer_snapshot_card,
 .st-key-farmer_roi_card {
-  background:#FFFFFF !important; border:1px solid #E2E8E4 !important; border-radius:18px !important;
+  background:#FFFFFF !important; border:1px solid var(--grade-card-border, #E2E8E4) !important; border-radius:18px !important;
   padding:20px 22px 22px 22px !important;
   box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
 }
@@ -470,7 +472,11 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   flex:1 1 auto !important; height:100% !important; display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"] {
-  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.7rem !important;
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.55rem !important;
+}
+.st-key-farmer_snapshot_card iframe,
+.st-key-farmer_snapshot_card [data-testid="stElementContainer"]:has(iframe) {
+  margin-bottom:0 !important; padding-bottom:0 !important; display:block !important;
 }
 .st-key-farmer_decision_card > [data-testid="stVerticalBlock"] {
   gap:0.7rem !important; padding-bottom:0 !important;
@@ -479,7 +485,7 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   margin-top:auto !important;
 }
 .st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
-  gap:0.55rem !important;
+  gap:0.55rem !important; padding-bottom:0 !important;
 }
 .st-key-farmer_snapshot_card [data-testid="stMarkdownContainer"] > p:last-child,
 .st-key-farmer_decision_card [data-testid="stMarkdownContainer"] > p:last-child,
@@ -487,7 +493,7 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   margin-bottom:0 !important;
 }
 
-/* Equal-height 2-card bottom strip (CONTROL PANEL + MAINTENANCE PANEL) */
+/* Equal-height 3-card bottom strip (CONTROL PANEL | MAINTENANCE PANEL | SOLAR & BATTERY) */
 .st-key-farmer_bottom_row [data-testid="stHorizontalBlock"] {
   align-items:stretch !important;
 }
@@ -495,29 +501,39 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_bottom_row [data-testid="stColumn"] > div,
-.st-key-farmer_bottom_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"] {
-  flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
+.st-key-farmer_bottom_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"],
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stElementContainer"]:has(.st-key-farmer_bento_0),
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stElementContainer"]:has(.st-key-farmer_bento_1),
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stElementContainer"]:has(.st-key-farmer_bento_2),
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-farmer_bento_0),
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-farmer_bento_1),
+.st-key-farmer_bottom_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-farmer_bento_2) {
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; height:100% !important;
 }
 .st-key-farmer_bento_0,
-.st-key-farmer_bento_1 {
-  flex:1 1 auto !important; height:100% !important; background:#FFFFFF !important;
-  border:1px solid #E2E8E4 !important; border-radius:16px !important;
+.st-key-farmer_bento_1,
+.st-key-farmer_bento_2 {
+  flex:1 1 auto !important; height:100% !important; min-height:232px !important; background:#FFFFFF !important;
+  border:1px solid var(--grade-card-border, #E2E8E4) !important; border-radius:16px !important;
   padding:20px 22px 22px 22px !important;
   box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
   display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_bento_0 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"] {
+.st-key-farmer_bento_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_2 > [data-testid="stVerticalBlock"] {
   flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
-  gap:12px !important;
+  gap:12px !important; padding-bottom:0 !important;
 }
 .st-key-farmer_bento_foot_0,
-.st-key-farmer_bento_foot_1 {
-  margin-top:auto !important; padding-top:12px !important; border-top:1px solid #E2E8E4 !important;
+.st-key-farmer_bento_foot_1,
+.st-key-farmer_bento_foot_2 {
+  margin-top:auto !important; padding-top:12px !important; padding-bottom:0 !important; border-top:1px solid #E2E8E4 !important;
 }
 .st-key-farmer_bento_foot_0 > [data-testid="stVerticalBlock"],
-.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"] {
-  gap:8px !important;
+.st-key-farmer_bento_foot_1 > [data-testid="stVerticalBlock"],
+.st-key-farmer_bento_foot_2 > [data-testid="stVerticalBlock"] {
+  gap:8px !important; padding-bottom:0 !important;
 }
 [data-testid="stPopoverBody"] {
   min-width:280px !important;
