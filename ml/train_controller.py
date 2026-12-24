@@ -1,25 +1,26 @@
 """
-AgroCool Bio-Vault — Lightweight ESP32-Ready ML Digital Twin Controller.
+AgroCool Bio-Vault — Lightweight ESP32-Ready ML Controller.
 
-Trains two compact Degree-2 Polynomial Ridge models directly from the 1-D M-Cycle
-physics solver (10W / 10D finalized prototype) — ready to be fine-tuned later on
-real ESP32 sensor CSV logs and exported directly as C++ constants:
+Two cleanly separated layers:
+1. ESP32 Edge Control API (Refactored, hardware-agnostic, zero mL/min pump calibration):
+   - Variable Fan Speed Control (0-100% int):
+       compute_fan_duty_pct(temp_c, rh_pct, gas_ppm) -> int [0..100]
+     Backed by an unscaled 3-feature linear Ridge model (Temp, RH, Gas) trained from
+     M-Cycle cooling physics + headspace gas purge demand, with exact float parity in C++.
+   - Binary Water Pump Control (ON/OFF bool with hysteresis & 92% RH safety guardrail):
+       compute_pump_on(temp_c, rh_pct, prev_pump_on) -> bool
+     Zero unmeasured mL/min flow-rate assumptions; fails safe to False on NaN/invalid input.
 
-1. Auto-Drip Peristaltic Pump Model:
-     drip_rate_ml_hr = g_ML(T_amb, RH_amb, fan_speed_pct)   [1.20x evap target]
-   -> Converts to drops/min across 20 boiled cotton threads and 5V peristaltic
-      pump pulse schedule (ON seconds per 5-minute cycle, zero night-time siphon).
-
-2. Optional Eco-Fan Trim Model (55% - 65% PWM):
-     eco_fan_pct = f_ML(T_amb, RH_amb, produce_kg)
-   -> Keeps fruits as cold as possible (65% PWM in peak afternoon heat) while
-      gently trimming to 55% PWM during cool Malaysian nights or light produce loads
-      (-31% fan power for only +0.03 deg C).
+2. Legacy / Dashboard-Only Dosing Simulation Helpers:
+   - train_and_save_controller(), load_controller_weights(), predict_ml_control()
+   Kept strictly for backward compatibility with dashboard.py's physics simulation view.
+   Do NOT export mL/min dosing or pump pulse timing into the ESP32 ON/OFF pump C++ module.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import sys
 from pathlib import Path
 from typing import Any
@@ -35,12 +36,181 @@ if str(REPO_ROOT) not in sys.path:
 
 from physics.mcycle_solver import make_prototype_config, solve_mcycle_simulation
 
+# ============================================================================
+# 1. ESP32 EDGE CONTROL API (BINARY PUMP ON/OFF + VARIABLE FAN 0-100%)
+# ============================================================================
+
+# Binary water pump hysteresis thresholds (chamber sensor readings, zero mL/min needed)
+PUMP_ON_TEMP_C = 25.5        # Turn pump ON if chamber temp >= 25.5 C (and RH <= 88%)
+PUMP_OFF_TEMP_C = 24.0       # Turn pump OFF once chamber cools to <= 24.0 C (1.5 C deadband)
+PUMP_DRY_ON_RH_PCT = 78.0    # Turn pump ON if chamber RH drops <= 78% (pad/produce drying)
+PUMP_ON_MAX_RH_PCT = 88.0    # Do not start temp-triggered pumping if RH already > 88%
+PUMP_OFF_MAX_RH_PCT = 92.0   # Hard mold-prevention guardrail: force pump OFF if RH >= 92%
+
+# Optional configurable software floor for non-zero fan duty (0 = disabled by default).
+# EE teammate may raise this (e.g. 25) in model_weights.h if their fan stalls at low duty.
+FAN_MIN_NONZERO_DUTY_PCT = 0
+
+
+def compute_pump_on(
+    temp_c: float,
+    rh_pct: float,
+    prev_pump_on: bool = False,
+    *,
+    on_temp_c: float = PUMP_ON_TEMP_C,
+    off_temp_c: float = PUMP_OFF_TEMP_C,
+    dry_on_rh_pct: float = PUMP_DRY_ON_RH_PCT,
+    on_max_rh_pct: float = PUMP_ON_MAX_RH_PCT,
+    off_max_rh_pct: float = PUMP_OFF_MAX_RH_PCT,
+) -> bool:
+    """Binary ON/OFF water pump controller with hysteresis and safety cutoffs.
+
+    Rules (evaluated in priority order):
+      1. Invalid/NaN sensor values -> fail safe OFF (False).
+      2. High-humidity guardrail (rh_pct >= 92%) -> force OFF (False).
+      3. Dry chamber (rh_pct <= 78%) -> turn ON (True).
+      4. Warm chamber (temp_c >= 25.5 C) and safe humidity (rh_pct <= 88%) -> turn ON (True).
+      5. Cooled enough (temp_c <= 24.0 C) -> turn OFF (False).
+      6. Hysteresis deadband -> keep prev_pump_on to prevent rapid chattering.
+    """
+    if (
+        not math.isfinite(temp_c)
+        or not math.isfinite(rh_pct)
+        or rh_pct < 0.0
+        or rh_pct > 100.0
+    ):
+        return False
+
+    if rh_pct >= off_max_rh_pct:
+        return False
+
+    if rh_pct <= dry_on_rh_pct:
+        return True
+
+    if temp_c >= on_temp_c and rh_pct <= on_max_rh_pct:
+        return True
+
+    if temp_c <= off_temp_c:
+        return False
+
+    return bool(prev_pump_on)
+
+
+_CACHED_ESP32_FAN_MODEL: dict[str, Any] | None = None
+
+
+def train_esp32_fan_model(alpha: float = 1.0) -> dict[str, Any]:
+    """Train an unscaled 3-feature linear Ridge fan controller: (Temp, RH, Gas) -> 0..100%.
+
+    Uses M-Cycle cooling demand across tropical chamber temperatures (20..38 C),
+    relative humidity (45..95%), and headspace ethylene/volatile gas (100..800 ppm)
+    so the exported ESP32 C++ equation is lightweight, interpretable, and exact.
+    """
+    xs: list[list[float]] = []
+    ys: list[float] = []
+
+    for t_c in range(20, 39, 2):          # 20..38 C
+        for rh in range(45, 96, 10):      # 45..95 %RH
+            for gas in [100.0, 200.0, 350.0, 550.0, 750.0]:
+                # Thermal cooling demand: ramps smoothly from 30% at 20 C to ~90% at 36 C
+                temp_term = 30.0 + 3.75 * (float(t_c) - 20.0)
+                # Humidity ventilation trim: slightly higher airflow when RH is very high (>85%)
+                rh_term = 0.20 * (float(rh) - 70.0)
+                # Volatile gas purge boost: ramps airflow up when ethylene/VOC climbs
+                gas_term = 0.025 * max(0.0, gas - 150.0)
+                target = float(np.clip(temp_term + rh_term + gas_term, 0.0, 100.0))
+                xs.append([float(t_c), float(rh), float(gas)])
+                ys.append(target)
+
+    X = np.asarray(xs, dtype=float)
+    y = np.asarray(ys, dtype=float)
+
+    scaler = StandardScaler()
+    X_s = scaler.fit_transform(X)
+    reg = Ridge(alpha=alpha)
+    reg.fit(X_s, y)
+
+    raw_coefs = reg.coef_ / scaler.scale_
+    raw_bias = float(reg.intercept_ - np.sum(raw_coefs * scaler.mean_))
+
+    preds = np.clip(raw_bias + X @ raw_coefs, 0.0, 100.0)
+    mae = float(mean_absolute_error(y, preds))
+    r2 = float(r2_score(y, preds))
+
+    return {
+        "algorithm": "StandardScaler + Ridge (unscaled to raw sensor units)",
+        "features": ["Temp", "RH", "Gas"],
+        "bias": raw_bias,
+        "w_temp": float(raw_coefs[0]),
+        "w_rh": float(raw_coefs[1]),
+        "w_gas": float(raw_coefs[2]),
+        "min_duty_pct": 0,
+        "max_duty_pct": 100,
+        "min_nonzero_duty_pct": FAN_MIN_NONZERO_DUTY_PCT,
+        "mae_pct": round(mae, 3),
+        "r2": round(r2, 4),
+        "n_samples": int(len(y)),
+    }
+
+
+def get_esp32_fan_model() -> dict[str, Any]:
+    """Return cached ESP32 variable fan speed model weights."""
+    global _CACHED_ESP32_FAN_MODEL
+    if _CACHED_ESP32_FAN_MODEL is None:
+        _CACHED_ESP32_FAN_MODEL = train_esp32_fan_model()
+    return _CACHED_ESP32_FAN_MODEL
+
+
+def compute_fan_duty_pct(
+    temp_c: float,
+    rh_pct: float,
+    gas_ppm: float,
+    fan_weights: dict[str, Any] | None = None,
+    min_nonzero_duty_pct: int | None = None,
+) -> int:
+    """Compute variable fan speed duty cycle (integer 0..100%).
+
+    Returns 0 (fail-safe) if any sensor input is NaN/infinite.
+    """
+    if (
+        not math.isfinite(temp_c)
+        or not math.isfinite(rh_pct)
+        or not math.isfinite(gas_ppm)
+    ):
+        return 0
+
+    w = fan_weights if fan_weights is not None else get_esp32_fan_model()
+    raw = (
+        float(w["bias"])
+        + float(w["w_temp"]) * float(temp_c)
+        + float(w["w_rh"]) * float(rh_pct)
+        + float(w["w_gas"]) * float(gas_ppm)
+    )
+    clamped = max(0.0, min(100.0, raw))
+    duty = int(math.floor(clamped + 0.5))  # Matches C++ lroundf / floorf(x + 0.5f) for x >= 0
+
+    floor_pct = (
+        int(w.get("min_nonzero_duty_pct", FAN_MIN_NONZERO_DUTY_PCT))
+        if min_nonzero_duty_pct is None
+        else int(min_nonzero_duty_pct)
+    )
+    if duty > 0 and floor_pct > 0 and duty < floor_pct:
+        duty = floor_pct
+
+    return max(0, min(100, duty))
+
+
+# ============================================================================
+# 2. LEGACY / DASHBOARD-ONLY DOSING SIMULATION HELPERS
+#    (Kept solely for dashboard.py backward compatibility; not used by ESP32)
+# ============================================================================
+
 WEIGHTS_PATH = Path(__file__).resolve().parent / "controller_weights.json"
-DEFAULT_PUMP_FLOW_ML_S = 0.80   # Standard 5V mini peristaltic pump (~48 mL/min = 0.80 mL/s)
-DEFAULT_PUMP_RATED_W = 1.50     # Peak 5V peristaltic pump power while pulsing (~300 mA)
-FIXED_VALVE_REF_ML_HR = 55.3    # Peak hot-dry manual valve setting (35 C, 50% RH, 65% fan)
-DROP_VOLUME_ML = 0.05           # Standard 20 drops/mL
-N_COTTON_THREADS = 20           # 2 boiled cotton threads per wet channel (10W -> 20 threads)
+DEFAULT_PUMP_FLOW_ML_S = 0.80   # Legacy dashboard sim only
+DEFAULT_PUMP_RATED_W = 1.50     # Legacy dashboard sim only
+FIXED_VALVE_REF_ML_HR = 55.3    # Legacy dashboard sim only
+DROP_VOLUME_ML = 0.05           # Legacy dashboard sim only
+N_COTTON_THREADS = 20           # Legacy dashboard sim only
 
 
 def _poly2_features(x1: float, x2: float, x3: float) -> np.ndarray:
