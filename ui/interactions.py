@@ -105,12 +105,16 @@ def handle_action(name: str) -> None:
         ss.farmer_grade_filter = "all"
         ss.farmer_intake_mode = {0: None, 1: None, 2: None, 3: None}
         ss.farmer_thermal_offset = {0: 0.0, 1: 0.0, 2: 0.0, 3: 0.0}
+        ss.farmer_custom_fruit = {}
+        ss.farmer_custom_weight = {}
+        ss.farmer_added_crates = {"Real Data": [], "Demo Data": []}
         ss.farmer_fan_override = {}
         ss.farmer_pump_override = {}
         ss.farmer_pump_last_pulse_sec = {}
         ss.farmer_pump_last_pulse_at = {}
         ss.farmer_water_refilled_at = {}
         ss.farmer_scrubber_replaced_at = {}
+        ss.farmer_battery_replaced_at = {}
         ss.farmer_grade_preview_on = False
         ss.farmer_grade_preview_rem_h = 64.0
         ss.show_legacy_seeded = False
@@ -123,6 +127,7 @@ def handle_action(name: str) -> None:
             "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
             "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
             "roi_coir_cost", "roi_coir_life_mo",
+            "roi_battery_cost", "roi_battery_life_mo",
         ):
             ss.pop(_rk, None)
         ss.pop("sel_batch", None)
@@ -167,20 +172,80 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
 /* Hidden action bridge */
 .st-key-agbridge { position:absolute !important; left:-9999px; top:0; width:1px; height:1px; overflow:hidden; opacity:0; pointer-events:none; }
 
-/* ---------- Tactile buttons ---------- */
+/* ---------- Tactile buttons (secondary/tonal default; filled green ONLY for primary / Start New Batch) ---------- */
 .stButton button, .stDownloadButton button, [data-testid="stFileUploader"] button, [data-testid="stPopover"] > button {
-  background:var(--leaf); color:#FFFFFF; border:1px solid var(--leaf-d); border-radius:11px; font-weight:700; min-height:40px;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,0.22), 0 2px 0 #14532D, 0 4px 12px rgba(21,128,61,0.18);
-  transition:transform .12s ease, box-shadow .12s ease, filter .12s ease;
+  background:#F1F5F3; color:#0F172A; border:1px solid #E2E8E4; border-radius:11px; font-weight:700; min-height:38px;
+  box-shadow:none;
+  transition:transform .12s ease, box-shadow .12s ease, background-color .12s ease, border-color .12s ease;
 }
-.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p, [data-testid="stPopover"] > button p { color:#FFFFFF; font-weight:700; }
+.stButton button p, .stDownloadButton button p, [data-testid="stFileUploader"] button p, [data-testid="stPopover"] > button p { color:#0F172A; font-weight:700; font-size:0.84rem; }
 .stButton button:hover, .stDownloadButton button:hover, [data-testid="stFileUploader"] button:hover, [data-testid="stPopover"] > button:hover {
-  transform:translateY(-1px); filter:brightness(1.06); color:#FFFFFF; border:1px solid var(--leaf-d);
-  box-shadow:inset 0 1px 0 rgba(255,255,255,0.25), 0 3px 0 #14532D, 0 8px 18px rgba(21,128,61,0.22);
+  transform:translateY(-1px); background:#E2EAE4; color:#0F172A; border:1px solid #CBD5E1;
+  box-shadow:0 3px 8px rgba(15,23,42,0.06);
 }
-.stButton button:active, .stDownloadButton button:active, [data-testid="stPopover"] > button:active { transform:translateY(1px); box-shadow:0 0 0 #14532D, 0 2px 6px rgba(21,128,61,0.2); }
-.stButton button:focus-visible, [data-testid="stPopover"] > button:focus-visible { outline:3px solid rgba(245,158,11,0.55); outline-offset:2px; }
-.intake-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.72rem; font-weight:700; margin-top:8px; margin-left:6px; }
+.stButton button:active, .stDownloadButton button:active, [data-testid="stPopover"] > button:active { transform:translateY(0); box-shadow:none; }
+.stButton button:focus-visible, [data-testid="stPopover"] > button:focus-visible { outline:3px solid rgba(21,128,61,0.35); outline-offset:2px; }
+
+/* Primary filled-green CTA: ONLY Start New Batch on page + primary Confirm buttons inside dialogs */
+.stButton button[kind="primary"],
+.stButton button[data-testid="stBaseButton-primary"],
+.st-key-farmer_start_batch_btn [data-testid="stPopover"] button,
+.st-key-farmer_start_batch_btn button {
+  background:#15803D !important; color:#FFFFFF !important; border:1px solid #166534 !important;
+  box-shadow:0 2px 6px rgba(21,128,61,0.18) !important; border-radius:10px !important;
+  min-height:38px !important; height:38px !important; padding:0 14px !important;
+}
+.stButton button[kind="primary"] p,
+.stButton button[data-testid="stBaseButton-primary"] p,
+.st-key-farmer_start_batch_btn [data-testid="stPopover"] button p,
+.st-key-farmer_start_batch_btn button p,
+.st-key-farmer_start_batch_btn button svg {
+  color:#FFFFFF !important; fill:#FFFFFF !important; font-weight:700 !important;
+}
+.stButton button[kind="primary"]:hover,
+.stButton button[data-testid="stBaseButton-primary"]:hover,
+.st-key-farmer_start_batch_btn [data-testid="stPopover"] button:hover,
+.st-key-farmer_start_batch_btn button:hover {
+  background:#166534 !important; border-color:#14532D !important; color:#FFFFFF !important;
+}
+
+/* Tiny tertiary refresh icon button & sales log action icons */
+.st-key-farmer_refresh_icon button,
+[class*="st-key-sale_edit_"] button,
+[class*="st-key-sale_del_"] button {
+  min-height:30px !important; height:30px !important; min-width:30px !important; padding:0 6px !important;
+  background:transparent !important; border:1px solid transparent !important; color:#475569 !important; box-shadow:none !important;
+}
+.st-key-farmer_refresh_icon button:hover,
+[class*="st-key-sale_edit_"] button:hover {
+  background:#E2EAE4 !important; color:#0F172A !important; border-color:#CBD5E1 !important; transform:none !important;
+}
+[class*="st-key-sale_del_"] button:hover {
+  background:#FEE2E2 !important; color:#DC2626 !important; border-color:#FECACA !important; transform:none !important;
+}
+
+/* Muted tonal Demo / Live Data 1-click switch button & Demo Live Refresh popover (height-matched to 32px filter pills) */
+.st-key-farmer_demo_menu [data-testid="stPopover"] button,
+.st-key-farmer_page_toggle button {
+  min-height:32px !important; height:32px !important; padding:0 14px !important;
+  background:#FFFFFF !important; color:#334155 !important; border:1px solid #D5E2DA !important;
+  font-size:0.8125rem !important; border-radius:999px !important; font-weight:700 !important;
+  box-shadow:0 1px 2px rgba(15,23,42,0.04) !important; line-height:1 !important;
+}
+.st-key-farmer_demo_menu [data-testid="stPopover"] button p,
+.st-key-farmer_page_toggle button p {
+  color:#334155 !important; font-size:0.8125rem !important; font-weight:700 !important; margin:0 !important;
+}
+.st-key-farmer_page_toggle button:hover,
+.st-key-farmer_demo_menu [data-testid="stPopover"] button:hover {
+  background:#DCFCE7 !important; border-color:#86EFAC !important; color:#166534 !important;
+}
+.st-key-farmer_page_toggle button:hover p,
+.st-key-farmer_demo_menu [data-testid="stPopover"] button:hover p {
+  color:#166534 !important;
+}
+
+.intake-badge { display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; font-family:'JetBrains Mono',monospace; font-size:0.8125rem; font-weight:700; margin-top:8px; margin-left:6px; }
 .intake-badge.fresh { background:#DCFCE7; color:#166534; border:1px solid #86EFAC; }
 .intake-badge.day-old { background:#FEF3C7; color:#92400E; border:1px solid #FDE68A; }
 
@@ -234,11 +299,12 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
 .ag-brand, .ag-brand * { text-decoration:none !important; }
 .ag-brand { display:flex; align-items:center; gap:10px; }
 .ag-logo {
-  width:40px; height:40px; border-radius:11px; display:flex; align-items:center; justify-content:center; font-size:1.3rem;
-  background:linear-gradient(135deg,#15803D 0%,#0284C7 100%); color:#FFFFFF; box-shadow:0 4px 12px rgba(21,128,61,0.22);
+  width:36px; height:36px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+  background:transparent; flex-shrink:0;
 }
-.ag-brand-name { font-family:'Plus Jakarta Sans',sans-serif; font-size:1.12rem; font-weight:800; color:var(--ink); letter-spacing:-0.02em; line-height:1.15; }
-.ag-brand-tag { font-size:0.72rem; color:var(--muted); font-weight:500; }
+.ag-brand-name { font-family:'Plus Jakarta Sans',sans-serif; font-size:1.12rem; font-weight:800; color:#0F172A; letter-spacing:-0.02em; line-height:1.15; white-space:nowrap; }
+.ag-brand-name .ag-brand-sub { font-weight:400; color:#475569; }
+.ag-brand-tag { font-size:0.8125rem; color:var(--muted); font-weight:500; }
 
 .spring-track {
   position:relative; display:inline-flex; align-items:center; gap:2px; background:#F1F5F3; border:1px solid var(--line);
@@ -355,9 +421,77 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   display:flex; justify-content:space-between; font-size:0.64rem; font-weight:700;
   color:var(--muted); margin-top:4px; gap:4px;
 }
-.badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#E0F2FE; color:#0369A1; }
+.badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#CCFBF1; color:#0F766E; }
 .badge-amber { background:#FEF3C7; color:#92400E; } .badge-red { background:#FEE2E2; color:#B91C1C; }
-.badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#FAE8FF; color:#86198F; }
+.badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#CCFBF1; color:#0F766E; }
+.badge-teal { background:#CCFBF1; color:#0F766E; }
+
+/* Recolor Streamlit info/success alerts strictly into green/teal/amber palette (G3) */
+div[data-testid="stAlert"] { border-radius:12px !important; font-size:0.84rem !important; }
+div[data-testid="stAlert"][data-baseweb="notification"] { border:1px solid #99F6E4 !important; background:#F0FDFA !important; color:#115E59 !important; }
+
+/* Management G2 Shared 4-Metric Headline Strip & O2 Unified 4-Col Pump/Water Grid */
+.mgmt-headline-grid {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin:0 0 12px 0;
+}
+.mgmt-headline-card {
+  background:#FFFFFF; border:1px solid #E2E8E4; border-top:3px solid #15803D; border-radius:14px;
+  padding:12px 15px; box-shadow:0 2px 8px rgba(15,23,42,0.035);
+}
+.mgmt-headline-card.teal { border-top-color:#0F766E; }
+.mgmt-headline-lbl {
+  font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+}
+.mgmt-headline-val {
+  font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.45rem;
+  font-weight:800; color:#0F172A; line-height:1.15; margin-top:4px;
+}
+.mgmt-headline-sub { font-size:12px; color:#475569; margin-top:3px; }
+.mgmt-kpi-grid-4 {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin:6px 0 14px 0;
+}
+.mgmt-kpi-grid-4 .kpi-card { margin-bottom:0 !important; height:100%; display:flex; flex-direction:column; justify-content:space-between; }
+.mgmt-op-banner {
+  background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #15803D; border-radius:14px;
+  padding:12px 16px; margin:8px 0 14px 0;
+}
+.mgmt-op-grid {
+  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-top:10px;
+}
+.mgmt-op-chip {
+  background:#FFFFFF; border:1px solid #D5E2DA; border-radius:10px; padding:8px 12px;
+}
+.mgmt-op-chip-lbl { font-size:12px; font-weight:700; color:#475569; }
+.mgmt-op-chip-val { font-family:'JetBrains Mono',monospace; font-size:13.5px; font-weight:800; color:#0F172A; margin-top:2px; }
+
+/* ROI R1: Sticky right-hand results column while editing assumptions on the left */
+.st-key-roi_sticky_layout [data-testid="stHorizontalBlock"] { align-items:flex-start !important; }
+.st-key-roi_sticky_layout [data-testid="stColumn"]:nth-child(2) {
+  position:sticky !important; top:76px !important; align-self:flex-start !important;
+}
+.roi-hero-payback {
+  background:#FFFFFF; border:1px solid #BBF7D0; border-left:4px solid #15803D; border-radius:16px;
+  padding:18px 20px 16px; box-shadow:0 4px 16px rgba(15,23,42,0.05); margin-bottom:12px;
+}
+.roi-sec-grid {
+  display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin-bottom:12px;
+}
+.roi-sec-card {
+  background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:13px 15px 12px;
+  box-shadow:0 2px 8px rgba(15,23,42,0.03); display:flex; flex-direction:column; justify-content:space-between; gap:6px;
+}
+.roi-sec-lbl { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; }
+.roi-sec-val { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.38rem; font-weight:800; color:#0F172A; line-height:1.15; }
+.roi-sec-foot { font-size:12px; color:#475569; line-height:1.35; padding-top:6px; border-top:1px solid #EEF2EF; }
+@media (max-width: 900px) {
+  .st-key-roi_sticky_layout [data-testid="stColumn"]:nth-child(2) { position:static !important; }
+  .roi-sec-grid { grid-template-columns:1fr; }
+}
+@media (max-width: 900px) {
+  .mgmt-headline-grid, .mgmt-kpi-grid-4 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .mgmt-op-grid { grid-template-columns:1fr; }
+}
 
 /* Farmer status chips */
 .chip-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.1rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; gap:12px; align-items:flex-start; }
@@ -450,42 +584,65 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_hero_row [data-testid="stColumn"] > div,
+.st-key-farmer_hero_row [data-testid="stColumn"] > [data-testid="stVerticalBlock"],
 .st-key-farmer_hero_row [data-testid="stColumn"] > div > [data-testid="stVerticalBlock"],
-.st-key-farmer_hero_row [data-testid="stColumn"] [data-testid="stElementContainer"]:has(.st-key-farmer_snapshot_card),
-.st-key-farmer_hero_row [data-testid="stColumn"] [data-testid="stVerticalBlockBorderWrapper"]:has(.st-key-farmer_snapshot_card) {
+.st-key-farmer_hero_row [data-testid="stColumn"] div:has(> .st-key-farmer_snapshot_card),
+.st-key-farmer_hero_row [data-testid="stColumn"] div:has(> .st-key-farmer_decision_card),
+.st-key-farmer_hero_row [data-testid="stColumn"] div:has(> div > .st-key-farmer_snapshot_card),
+.st-key-farmer_hero_row [data-testid="stColumn"] div:has(> div > .st-key-farmer_decision_card) {
   flex:1 1 auto !important; display:flex !important; flex-direction:column !important; height:100% !important;
 }
+/* Animated AgroCool ring-and-droplet logo on initial page load (matches AgroCool_logo_light_1080p.mp4) */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes agLogoRingSpin {
+    0% { opacity:0; transform:rotate(-210deg) scale(0.75); }
+    65% { opacity:1; transform:rotate(-82deg) scale(1.03); }
+    100% { opacity:1; transform:rotate(-90deg) scale(1); }
+  }
+  @keyframes agLogoDropIn {
+    0% { opacity:0; transform:translateY(-9px) scale(0.7); }
+    50% { opacity:0; transform:translateY(-9px) scale(0.7); }
+    100% { opacity:1; transform:translateY(0) scale(1); }
+  }
+  .ag-logo-ring {
+    transform-origin:24px 24px;
+    animation:agLogoRingSpin 0.95s cubic-bezier(0.22,1,0.36,1) both;
+  }
+  .ag-logo-drop {
+    transform-origin:24px 24px;
+    animation:agLogoDropIn 1.15s cubic-bezier(0.22,1,0.36,1) both;
+  }
+}
+
 /* Level 1 Hero Card: PRIMARY DECISION */
 .st-key-farmer_decision_card {
-  background:#FFFFFF !important; border:1.5px solid var(--grade-primary, rgba(21,128,61,0.22)) !important; border-radius:18px !important;
-  padding:20px 22px 22px 22px !important;
+  background:#FFFFFF !important; border:2px solid var(--grade-primary, #15803D) !important; border-radius:18px !important;
+  padding:20px 24px 24px 24px !important; min-height:420px !important;
   box-shadow:0 12px 30px rgba(15,23,42,0.08), 0 2px 6px rgba(15,23,42,0.04), inset 0 1px 0 rgba(255,255,255,0.9) !important;
+  flex:1 1 auto !important; height:100% !important; display:flex !important; flex-direction:column !important;
 }
 /* Level 2 Supporting Cards */
 .st-key-farmer_snapshot_card,
 .st-key-farmer_roi_card {
-  background:#FFFFFF !important; border:1px solid var(--grade-card-border, #E2E8E4) !important; border-radius:18px !important;
-  padding:20px 22px 22px 22px !important;
+  background:#FFFFFF !important; border:1px solid #E2E8E4 !important; border-radius:18px !important;
+  padding:20px 24px 24px 24px !important;
   box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
 }
 .st-key-farmer_snapshot_card {
-  flex:1 1 auto !important; height:100% !important; display:flex !important; flex-direction:column !important;
+  flex:1 1 auto !important; height:100% !important; min-height:420px !important; display:flex !important; flex-direction:column !important;
 }
 .st-key-farmer_snapshot_card > [data-testid="stVerticalBlock"] {
-  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.55rem !important;
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.75rem !important; padding-bottom:6px !important;
 }
 .st-key-farmer_snapshot_card iframe,
 .st-key-farmer_snapshot_card [data-testid="stElementContainer"]:has(iframe) {
   margin-bottom:0 !important; padding-bottom:0 !important; display:block !important;
 }
 .st-key-farmer_decision_card > [data-testid="stVerticalBlock"] {
-  gap:0.7rem !important; padding-bottom:0 !important;
-}
-.st-key-farmer_roi_card {
-  margin-top:auto !important;
+  flex:1 1 auto !important; display:flex !important; flex-direction:column !important; justify-content:space-between !important; gap:0.75rem !important; padding-bottom:6px !important;
 }
 .st-key-farmer_roi_card > [data-testid="stVerticalBlock"] {
-  gap:0.55rem !important; padding-bottom:0 !important;
+  gap:0.65rem !important; padding-bottom:6px !important;
 }
 .st-key-farmer_snapshot_card [data-testid="stMarkdownContainer"] > p:last-child,
 .st-key-farmer_decision_card [data-testid="stMarkdownContainer"] > p:last-child,
@@ -513,9 +670,9 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
 .st-key-farmer_bento_0,
 .st-key-farmer_bento_1,
 .st-key-farmer_bento_2 {
-  flex:1 1 auto !important; height:100% !important; min-height:232px !important; background:#FFFFFF !important;
-  border:1px solid var(--grade-card-border, #E2E8E4) !important; border-radius:16px !important;
-  padding:20px 22px 22px 22px !important;
+  flex:1 1 auto !important; height:100% !important; min-height:242px !important; background:#FFFFFF !important;
+  border:1px solid #E2E8E4 !important; border-radius:16px !important;
+  padding:20px 24px 26px 24px !important;
   box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
   display:flex !important; flex-direction:column !important;
 }
@@ -523,7 +680,7 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
 .st-key-farmer_bento_1 > [data-testid="stVerticalBlock"],
 .st-key-farmer_bento_2 > [data-testid="stVerticalBlock"] {
   flex:1 1 auto !important; display:flex !important; flex-direction:column !important;
-  gap:12px !important; padding-bottom:0 !important;
+  gap:14px !important; padding-bottom:4px !important;
 }
 .st-key-farmer_bento_foot_0,
 .st-key-farmer_bento_foot_1,
@@ -578,26 +735,50 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   color:var(--leaf-d) !important;
 }
 
-/* Farmer Mode 4-stage Banana Ripeness Strip + Reserved Solar Strip + Safe Live Motion */
+/* Farmer Mode 4-stage Banana Reference Cards (full color, 75% opacity inactive, NO grayscale, single border) */
 .ripeness-strip {
-  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin-top:6px;
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:8px; margin-top:8px;
 }
 .ripeness-tile {
-  background:#F8FAF9; border:1px solid #E2E8E4; border-radius:12px; padding:8px 6px 7px;
-  display:flex; flex-direction:column; align-items:center; text-align:center; gap:3px;
-  transition:border-color 220ms ease, background-color 220ms ease, transform 220ms ease, box-shadow 220ms ease;
+  position:relative; background:#FFFFFF; border:1px solid #E2E8E4; border-radius:12px; padding:10px 8px 9px;
+  display:flex; flex-direction:column; align-items:center; text-align:center; gap:4px;
+  transition:border-color 220ms ease, background-color 220ms ease, opacity 220ms ease;
+}
+.ripeness-tile.inactive {
+  opacity:0.75;
 }
 .ripeness-tile.inactive .ripeness-vis {
-  filter:grayscale(85%); opacity:0.45;
+  filter:none !important; opacity:1;
 }
 .ripeness-tile.active {
-  background:#FFFFFF; transform:translateY(-1px); box-shadow:0 4px 12px rgba(15,23,42,0.07);
+  opacity:1; background:#FFFFFF; border:2px solid #15803D;
+}
+.ripeness-vis {
+  width:64px; height:42px; display:flex; align-items:center; justify-content:center; padding:3px;
+  border:none !important; outline:none !important; box-shadow:none !important;
+}
+.ripeness-vis img, .ripeness-vis svg {
+  max-width:100%; max-height:100%; object-fit:contain; filter:none !important; box-shadow:none !important; border:none !important;
+}
+.ripeness-now {
+  font-size:0.8125rem; font-weight:700; color:#166534; background:#DCFCE7; border-radius:999px; padding:1px 8px; line-height:1.25;
 }
 .ripeness-grade {
-  font-size:0.75rem; font-weight:800; color:#0F172A; line-height:1.1;
+  font-size:0.8125rem; font-weight:800; color:#334155; line-height:1.15;
 }
 .ripeness-label {
-  font-size:0.75rem; font-weight:600; color:#475569; line-height:1.1;
+  font-size:0.8125rem; font-weight:600; color:#475569; line-height:1.15;
+}
+.st-key-farmer_earnings_card {
+  background:#FFFFFF !important; border:1px solid #E2E8E4 !important; border-radius:16px !important;
+  padding:20px 22px 22px 22px !important;
+  box-shadow:0 2px 8px rgba(15,23,42,0.035), inset 0 1px 0 rgba(255,255,255,0.9) !important;
+}
+.farmer-footer-slogan {
+  text-align:center; color:#475569; font-size:13px; margin:20px 0 8px 0; letter-spacing:0.01em;
+}
+.farmer-footer-slogan strong {
+  color:#0F172A; font-weight:700;
 }
 .solar-strip-card {
   background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:12px 20px; margin-top:12px;
@@ -1030,6 +1211,17 @@ CONTROLLER_JS = r"""
 """
 
 
+LOGO_SVG_32 = (
+    '<svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-label="AgroCool Bio-Vault">'
+    '<g class="ag-logo-ring" transform="rotate(-90 24 24)" stroke-width="4.5" stroke-linecap="round">'
+    '<circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83"/>'
+    '<circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83" stroke-dashoffset="-25"/>'
+    '<circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83" stroke-dashoffset="-50"/>'
+    '<circle cx="24" cy="24" r="17" pathLength="100" stroke="#0F766E" stroke-opacity=".5" stroke-dasharray="17 83" stroke-dashoffset="-75"/>'
+    '</g><path class="ag-logo-drop" d="M24 14c-5 6-7 9-7 12.5a7 7 0 0014 0C31 23 29 20 24 14z" fill="#0F766E"/></svg>'
+)
+
+
 def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: bool) -> None:
     is_mgmt = view_mode == "management"
     nav_track_html = ""
@@ -1042,21 +1234,21 @@ def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: 
 
     farmer_cls = "active" if view_mode == "farmer" else ""
     mgmt_cls = "active" if is_mgmt else ""
+    search_btn_html = ""
 
     navbar_html = (
         f'<div class="ag-nav-wrap" id="agNavWrap">'
         f'<div class="ag-navbar">'
         f'<div class="ag-brand" data-ag-action="nav_overview" role="button" tabindex="0" style="cursor:pointer;">'
-        f'<div class="ag-logo">🥭</div>'
-        f'<div><div class="ag-brand-name">AgroCool Bio-vault</div>'
-        f'<div class="ag-brand-tag">40L solar cooling crate &amp; offline Edge-AI</div></div>'
+        f'<div class="ag-logo">{LOGO_SVG_32}</div>'
+        f'<div><div class="ag-brand-name">AgroCool<span class="ag-brand-sub"> Bio-Vault</span></div>'
+        f'<div class="ag-brand-tag">Chill the harvest, <strong style="color:#15803D; font-weight:700;">grow the profit</strong></div></div>'
         f'</div>'
         f'<div class="ag-nav-right">'
         f'<div class="spring-track" id="agModeTrack" data-active="{view_mode}"><div class="spring-pill" id="agModePill"></div>'
-        f'<button type="button" class="mode-item {farmer_cls}" data-ag-action="mode_farmer">🌾 Farmer</button>'
-        f'<button type="button" class="mode-item {mgmt_cls}" data-ag-action="mode_management">📊 Management</button></div>'
-        f'<button type="button" class="cmd-trigger" data-ag-cmd-open="1" title="Quick search (Ctrl+K)">'
-        f'<span>🔍</span><span class="cmd-label">Search</span><span class="cmd-kbd">Ctrl K</span></button>'
+        f'<button type="button" class="mode-item {farmer_cls}" data-ag-action="mode_farmer">Farmer</button>'
+        f'<button type="button" class="mode-item {mgmt_cls}" data-ag-action="mode_management">Management</button></div>'
+        f'{search_btn_html}'
         f'</div></div>'
         f'{f"<div class=ag-subnav-row>{nav_track_html}</div>" if nav_track_html else ""}'
         f'</div>'
@@ -1147,20 +1339,20 @@ def style_plotly(
             pad=dict(t=4, b=8),
             font=dict(family="Plus Jakarta Sans", size=14, color=INK),
         ),
-        font=dict(family="Plus Jakarta Sans", color="#334155", size=11.5),
+        font=dict(family="Plus Jakarta Sans", color="#334155", size=12),
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         height=height,
-        margin=dict(l=48, r=right_margin, t=82, b=48),
+        margin=dict(l=50, r=right_margin, t=82, b=50),
         showlegend=legend,
         legend=dict(
             orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
-            font=dict(size=10.5), tracegroupgap=4,
+            font=dict(size=12), tracegroupgap=4,
         ),
-        hoverlabel=dict(font=dict(family="Plus Jakarta Sans")),
+        hoverlabel=dict(font=dict(family="Plus Jakarta Sans", size=12)),
     )
-    fig.update_xaxes(title=dict(text=x_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
-    fig.update_yaxes(title=dict(text=y_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
+    fig.update_xaxes(title=dict(text=x_title, standoff=10, font=dict(size=12.5)), tickfont=dict(size=12), automargin=True, gridcolor="#E2E8E4", zeroline=False)
+    fig.update_yaxes(title=dict(text=y_title, standoff=10, font=dict(size=12.5)), tickfont=dict(size=12), automargin=True, gridcolor="#E2E8E4", zeroline=False)
     return fig
 
 

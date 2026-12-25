@@ -26,12 +26,21 @@ from ui.embed import embed_html
 _CAD_JSON_PATH = Path(__file__).resolve().parent.parent / "cad" / "prototype_cad_meshes.json"
 
 
-@lru_cache(maxsize=1)
-def _load_prototype_cad_meshes() -> dict | None:
+@lru_cache(maxsize=4)
+def _load_prototype_cad_meshes_by_mtime(_mtime: float) -> dict | None:
     if not _CAD_JSON_PATH.exists():
         return None
     try:
         return json.loads(_CAD_JSON_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _load_prototype_cad_meshes() -> dict | None:
+    if not _CAD_JSON_PATH.exists():
+        return None
+    try:
+        return _load_prototype_cad_meshes_by_mtime(_CAD_JSON_PATH.stat().st_mtime)
     except Exception:
         return None
 
@@ -62,12 +71,12 @@ _TEMPLATE = r"""<!DOCTYPE html>
     box-shadow: 0 2px 0 #166534; transition: transform .36s cubic-bezier(0.34,1.56,0.64,1), width .36s cubic-bezier(0.34,1.56,0.64,1);
     pointer-events: none; z-index: 0;
   }
-  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #334155; font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
+  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #334155; font-family: inherit; font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
   .cam-btn.active { color: #FFFFFF; }
-  .layer-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .layer-group { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
   .tog-btn {
-    border: 1px solid #E2E8E4; background: #FFFFFF; color: #334155; font-family: inherit; font-size: 11px; font-weight: 700;
-    padding: 5px 9px; border-radius: 9px; cursor: pointer; box-shadow: 0 2px 0 #E2E8E4; transition: transform .12s, box-shadow .12s, border-color .15s;
+    border: 1px solid #E2E8E4; background: #FFFFFF; color: #334155; font-family: inherit; font-size: 12px; font-weight: 700;
+    padding: 5px 11px; border-radius: 9px; cursor: pointer; box-shadow: 0 1px 0 #E2E8E4; transition: transform .12s, box-shadow .12s, border-color .15s, background .15s;
   }
   .tog-btn:hover { transform: translateY(-1px); border-color: #15803D; }
   .tog-btn:active { transform: translateY(1px); box-shadow: 0 0 0 #E2E8E4; }
@@ -75,24 +84,36 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .tog-btn.insul-on { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
   .tog-btn.explode-on { background: #FEF3C7; border-color: #F59E0B; color: #92400E; }
 
-  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8F0 100%); cursor: grab; touch-action: none; }
+  .layers-wrap { position: relative; }
+  .layers-menu {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: none; min-width: 176px;
+    background: #FFFFFF; border: 1px solid #E2E8E4; border-radius: 12px; padding: 6px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12); flex-direction: column; gap: 4px;
+  }
+  .layers-menu.open { display: flex; }
+  .layers-menu .tog-btn {
+    width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; box-shadow: none; transform: none !important;
+  }
+  .layers-menu .tog-btn::after { content: 'OFF'; font-size: 12px; font-weight: 700; opacity: 0.6; }
+  .layers-menu .tog-btn.on::after,
+  .layers-menu .tog-btn.insul-on::after,
+  .layers-menu .tog-btn.explode-on::after { content: 'ON'; opacity: 1; }
+
+  .viewport { position: relative; flex: 1 1 0%; min-height: 0; width: 100%; overflow: hidden; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8E4 100%); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .viewport canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; touch-action: none; -webkit-touch-callout: none; }
   .viewport:active { cursor: grabbing; }
 
   .hud {
-    position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.84);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #E2E8E4; border-radius: 12px;
-    padding: 7px 11px; box-shadow: 0 4px 14px rgba(15,23,42,0.07); min-width: 204px;
+    position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid #E2E8E4; border-radius: 10px;
+    padding: 6px 12px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;
   }
-  .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
-  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #475569; line-height: 1.2; }
-  .led-strip { display: inline-flex; gap: 4px; align-items: center; }
-  .led { width: 8px; height: 8px; border-radius: 50%; }
-  .hud-main { display: flex; align-items: baseline; gap: 8px; font-family: 'JetBrains Mono', monospace; line-height: 1.15; }
-  .hud-temp { font-size: 15.5px; font-weight: 700; color: #0284C7; }
-  .hud-rh { font-size: 10.5px; color: #334155; font-weight: 600; }
-  .hud-grade { font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; color: #FFFFFF; }
-  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.25; }
-  .hud-sub.dim { color: #64748B; font-size: 9px; margin-top: 1px; line-height: 1.2; }
+  .hud-temp { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 800; color: #0F766E; }
+  .hud-rh { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155; font-weight: 700; }
+  .hud-grade { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; color: #FFFFFF; }
+  .hud-sep { color: #CBD5E1; font-size: 12px; }
+  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155; font-weight: 600; }
 
   /* Consolidated bottom bar */
   .bottom-bar {
@@ -101,29 +122,29 @@ _TEMPLATE = r"""<!DOCTYPE html>
   }
   .legend-btn {
     pointer-events: auto; border: 1px solid #E2E8E4; background: rgba(255,255,255,0.94);
-    color: #334155; font-family: inherit; font-size: 11px; font-weight: 700; padding: 6px 11px; border-radius: 10px; cursor: pointer;
+    color: #334155; font-family: inherit; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 10px; cursor: pointer;
     box-shadow: 0 2px 6px rgba(15,23,42,0.06);
   }
   .legend-panel {
-    position: absolute; bottom: 46px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.96); border: 1px solid #E2E8E4;
-    border-radius: 12px; padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155;
+    position: absolute; bottom: 48px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.97); border: 1px solid #E2E8E4;
+    border-radius: 12px; padding: 9px 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155;
     box-shadow: 0 8px 20px rgba(15,23,42,0.1);
   }
   .legend-panel.open { display: block; }
   .leg-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
   .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .hint { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #475569; background: rgba(255,255,255,0.88); padding: 5px 9px; border-radius: 9px; border: 1px solid #E2E8E4; }
+  .hint { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #475569; background: rgba(255,255,255,0.9); padding: 5px 10px; border-radius: 9px; border: 1px solid #E2E8E4; }
 
   .callout {
-    position: absolute; right: 12px; bottom: 46px; z-index: 12; width: min(290px, calc(100% - 24px)); display: none;
+    position: absolute; right: 12px; bottom: 52px; z-index: 12; width: min(310px, calc(100% - 24px)); max-height: calc(100% - 108px); overflow-y: auto; display: none;
     background: #FFFFFF; border: 1px solid #E2E8E4; border-left: 4px solid #15803D; border-radius: 13px;
-    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
+    padding: 11px 13px 12px 14px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
   }
   .callout.open { display: block; }
-  .co-title { font-size: 12.5px; font-weight: 800; color: #0F172A; padding-right: 18px; }
-  .co-desc { font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.4; }
-  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #166534; margin-top: 5px; }
-  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #64748B; cursor: pointer; }
+  .co-title { font-size: 13px; font-weight: 800; color: #0F172A; padding-right: 18px; }
+  .co-desc { font-size: 12px; color: #475569; margin-top: 3px; line-height: 1.4; }
+  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: #166534; margin-top: 5px; }
+  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 14px; color: #64748B; cursor: pointer; }
 
   /* Simplified Farmer Compact Mode: drag-to-rotate crate preview only */
   .compact-hint {
@@ -131,16 +152,51 @@ _TEMPLATE = r"""<!DOCTYPE html>
     font-family: 'Plus Jakarta Sans', sans-serif; font-size: 10.5px; font-weight: 600; color: #64748B;
     background: rgba(255,255,255,0.88); padding: 3px 9px; border-radius: 999px; border: 1px solid #E2E8E4;
   }
-  .vault-shell.farmer-compact { border: none; border-radius: 12px; box-shadow: none; background: #FFFFFF; }
+  .vault-shell.farmer-compact { border: none; border-radius: 10px; box-shadow: none; background: #FFFFFF; }
   .vault-shell.farmer-compact .toolbar,
   .vault-shell.farmer-compact .hud,
   .vault-shell.farmer-compact .bottom-bar,
   .vault-shell.farmer-compact .legend-panel,
   .vault-shell.farmer-compact .callout { display: none !important; }
   .vault-shell.farmer-compact .viewport {
-    background: radial-gradient(ellipse at 50% 82%, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.0) 48%), linear-gradient(180deg, #F7FAF8 0%, #EAF0EC 100%);
+    background: linear-gradient(180deg, #E3EAE6 0%, #CBD7D1 100%);
   }
   .vault-shell.farmer-compact .compact-hint { display: inline-block; }
+
+  /* Management Clean Flat Mode: "3D vault" + 6 segmented buttons (Isometric|Core|Floor|Top|Exploded|Airflow) */
+  .vault-title { display: none; font-family: 'Inter', system-ui, sans-serif; font-size: 13.5px; font-weight: 700; color: #111827; margin-right: auto; }
+  .vault-shell.mgmt-clean { border: none; border-radius: 0; box-shadow: none; background: #FFFFFF; }
+  .vault-shell.mgmt-clean .toolbar {
+    background: #FFFFFF; border-bottom: none; padding: 0 2px 10px 2px; gap: 6px;
+    justify-content: flex-end; align-items: center;
+  }
+  .vault-shell.mgmt-clean .vault-title { display: inline-block; }
+  .vault-shell.mgmt-clean .cam-track {
+    background: transparent; border: none; padding: 0; gap: 5px;
+  }
+  .vault-shell.mgmt-clean .cam-pill { display: none; }
+  .vault-shell.mgmt-clean .cam-btn {
+    border: 1px solid #E2E7E4; background: #FFFFFF; color: #111827; font-size: 11.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 7px; box-shadow: none;
+  }
+  .vault-shell.mgmt-clean .cam-btn:hover { background: #F8FAF9; border-color: #B7C4BC; }
+  .vault-shell.mgmt-clean .cam-btn.active { background: #146133; border-color: #146133; color: #FFFFFF; }
+  .vault-shell.mgmt-clean .cam-ico { display: none; }
+  .vault-shell.mgmt-clean .tog-btn {
+    border: 1px solid #E2E7E4; background: #FFFFFF; color: #111827; font-size: 11.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 7px; box-shadow: none; transform: none !important;
+  }
+  .vault-shell.mgmt-clean .tog-btn:hover { background: #F8FAF9; border-color: #B7C4BC; }
+  .vault-shell.mgmt-clean .tog-btn.on,
+  .vault-shell.mgmt-clean .tog-btn.explode-on { background: #F0FDF4; border-color: #146133; color: #146133; }
+  .vault-shell.mgmt-clean #btnShell,
+  .vault-shell.mgmt-clean #btnInsulation,
+  .vault-shell.mgmt-clean #btnProduce,
+  .vault-shell.mgmt-clean #btnResetView { display: none !important; }
+  .vault-shell.mgmt-clean .hud,
+  .vault-shell.mgmt-clean .bottom-bar,
+  .vault-shell.mgmt-clean .legend-panel { display: none !important; }
+  .vault-shell.mgmt-clean .viewport { background: #FFFFFF; }
 
   @media (max-width: 640px) {
     .toolbar { padding: 6px 8px; gap: 6px; }
@@ -160,36 +216,37 @@ _TEMPLATE = r"""<!DOCTYPE html>
 <body>
 <div class="vault-shell" id="vaultShell">
   <div class="toolbar">
+    <span class="vault-title">3D vault</span>
     <div class="cam-track" id="camTrack">
       <div class="cam-pill" id="camPill"></div>
-      <button class="cam-btn" data-cam="iso" title="Isometric view"><span>🧊</span><span class="tx">Isometric</span></button>
-      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span>🌀</span><span class="tx">M-Cycle Core</span></button>
-      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span>🕳️</span><span class="tx">Porous Floor</span></button>
-      <button class="cam-btn" data-cam="top" title="Top airflow"><span>🌬️</span><span class="tx">Top View</span></button>
+      <button class="cam-btn" data-cam="iso" title="Isometric view"><span class="tx">Isometric</span></button>
+      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span class="tx">Core</span></button>
+      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span class="tx">Floor</span></button>
+      <button class="cam-btn" data-cam="top" title="Top airflow"><span class="tx">Top</span></button>
     </div>
     <div class="layer-group">
-      <button id="btnExplode" class="tog-btn">❖ Exploded</button>
-      <button id="btnShell" class="tog-btn on">Shell</button>
-      <button id="btnInsulation" class="tog-btn insul-on">Insulation</button>
-      <button id="btnProduce" class="tog-btn on">Produce</button>
-      <button id="btnAirflow" class="tog-btn on">Airflow</button>
-      <button id="btnResetView" class="tog-btn" title="Reset camera to Isometric">↺ Reset View</button>
+      <div class="layers-wrap">
+        <button id="btnLayersMenu" class="tog-btn" type="button" aria-expanded="false">Layers ▾</button>
+        <div class="layers-menu" id="layersMenu">
+          <button id="btnExplode" class="tog-btn" type="button">Exploded</button>
+          <button id="btnShell" class="tog-btn on" type="button">Shell</button>
+          <button id="btnInsulation" class="tog-btn insul-on" type="button">Insulation</button>
+          <button id="btnProduce" class="tog-btn on" type="button">Produce</button>
+          <button id="btnAirflow" class="tog-btn on" type="button">Airflow</button>
+        </div>
+      </div>
+      <button id="btnResetView" class="tog-btn" type="button" title="Reset camera to Isometric">Reset</button>
     </div>
   </div>
 
   <div class="viewport" id="canvasContainer">
     <div class="hud">
-      <div class="hud-top">
-        <span class="hud-tag" id="hudTag"></span>
-        <span class="led-strip"><span class="led" id="ledG"></span><span class="led" id="ledY"></span><span class="led" id="ledR"></span></span>
-      </div>
-      <div class="hud-main">
-        <span class="hud-temp" id="hudTemp"></span>
-        <span class="hud-rh" id="hudRh"></span>
-        <span class="hud-grade" id="hudGrade"></span>
-      </div>
-      <div class="hud-sub">Shelf life <strong id="hudLife"></strong> · Supply <strong id="hudSupply"></strong></div>
-      <div class="hud-sub dim"><span id="pAmbWrap">Outside <span id="pAmb"></span> · </span>Flow <span id="pFlow"></span> · <span id="pInsul"></span></div>
+      <span class="hud-temp" id="hudTemp"></span>
+      <span class="hud-sep">·</span>
+      <span class="hud-rh" id="hudRh"></span>
+      <span class="hud-grade" id="hudGrade"></span>
+      <span class="hud-sep">·</span>
+      <span class="hud-sub">Supply <strong id="hudSupply"></strong></span>
     </div>
 
     <div class="legend-panel" id="legendPanel">
@@ -197,7 +254,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div class="leg-item"><span class="leg-dot" style="background:#0284C7;"></span>Cooled product air → bottom → up porous floor (<span id="lProd">60</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#0D9488;"></span>Wet channel counterflow (<span id="lWork">40</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#E11D48;"></span>Side wet exhaust (left &amp; right)</div>
-      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span><span id="lScrub">Passive KMnO<sub>4</sub> scrubber (no fan)</span></div>
+      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span><span id="lScrub">Active fan ethylene gas-purge</span></div>
     </div>
     <div class="callout" id="callout">
       <button class="co-x" id="calloutX">✕</button>
@@ -207,7 +264,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
     </div>
     <div class="bottom-bar">
       <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
-      <div class="hint">Drag: rotate · Scroll: zoom · Tap a part for details</div>
+      <div class="hint">Drag: rotate · Pinch / Scroll: zoom · Tap a part for details</div>
     </div>
     <div class="compact-hint">Drag to rotate</div>
   </div>
@@ -216,38 +273,42 @@ _TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const CFG = __CFG__;
 const isFarmerCompact = CFG.viewer_mode === 'farmer_compact';
+const isMgmtClean = CFG.viewer_mode === 'mgmt_clean';
 if (isFarmerCompact) {
   document.getElementById('vaultShell').classList.add('farmer-compact');
+} else if (isMgmtClean) {
+  document.getElementById('vaultShell').classList.add('mgmt-clean');
 }
 
-// ---------------- HUD ----------------
+// ---------------- HUD & LAYERS DROPDOWN ----------------
 const gradeColors = { A: '#15803D', B: '#D97706', C: '#EA580C', D: '#DC2626' };
 document.getElementById('btnResetView').addEventListener('click', () => setCameraPreset('iso', false));
 
-document.getElementById('hudTag').textContent = CFG.box_label + ' · ' + CFG.selected_batch;
-document.getElementById('hudTemp').textContent = CFG.temp_now.toFixed(1) + '°C';
+const btnLayersMenu = document.getElementById('btnLayersMenu');
+const layersMenu = document.getElementById('layersMenu');
+if (btnLayersMenu && layersMenu) {
+  btnLayersMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = layersMenu.classList.toggle('open');
+    btnLayersMenu.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+  document.addEventListener('click', (e) => {
+    if (!layersMenu.contains(e.target) && e.target !== btnLayersMenu) {
+      layersMenu.classList.remove('open');
+      btnLayersMenu.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+document.getElementById('hudTemp').textContent = 'Box ' + CFG.temp_now.toFixed(1) + '°C';
 document.getElementById('hudRh').textContent = CFG.rh_now.toFixed(0) + '% RH';
 const gEl = document.getElementById('hudGrade');
-gEl.textContent = 'GR ' + CFG.grade;
-gEl.style.background = gradeColors[CFG.grade] || '#1F7A4D';
-document.getElementById('hudLife').textContent = CFG.pred_rem.toFixed(1) + 'h';
+gEl.textContent = 'Grade ' + CFG.grade;
+gEl.style.background = gradeColors[CFG.grade] || '#15803D';
 document.getElementById('hudSupply').textContent = CFG.supply_temp.toFixed(1) + '°C';
-document.getElementById('ledG').style.background = CFG.grade === 'A' ? '#10B981' : '#D9D2C3';
-document.getElementById('ledY').style.background = (CFG.grade === 'B' || CFG.grade === 'C') ? '#F59E0B' : '#D9D2C3';
-document.getElementById('ledR').style.background = (CFG.grade === 'C' || CFG.grade === 'D') ? '#EF4444' : '#D9D2C3';
-const ambWrap = document.getElementById('pAmbWrap');
-if (CFG.show_ambient === false) {
-  if (ambWrap) ambWrap.style.display = 'none';
-} else {
-  document.getElementById('pAmb').textContent = CFG.ambient_temp.toFixed(1) + '°C';
-}
-document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(2) + ' L/s';
-document.getElementById('pInsul').textContent = CFG.wall_insul_mm.toFixed(0) + ' mm insul';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
 document.getElementById('lProd').textContent = (100 - CFG.work_split_pct);
-document.getElementById('lScrub').innerHTML = CFG.scrubber_mode === 'passive'
-  ? 'Passive KMnO<sub>4</sub> scrubber (no fan · -' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas)'
-  : (CFG.scrubber_mode === 'active' ? 'Active KMnO<sub>4</sub> scrubber fan loop' : 'KMnO<sub>4</sub> scrubber OFF');
+document.getElementById('lScrub').innerHTML = 'Active fan ethylene gas-purge (≥250 ppm boost → ≤180 ppm optimal)';
 
 document.getElementById('legendBtn').addEventListener('click', () => document.getElementById('legendPanel').classList.toggle('open'));
 
@@ -412,8 +473,8 @@ const PART_X = CORE_X_LEFT - 0.05;
 const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
-let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extWireGroup;
-let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null;
+let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extBottleGroup, extWireGroup;
+let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null, cadPipeGroup = null;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
@@ -442,11 +503,21 @@ function init3D() {
   container.insertBefore(renderer.domElement, container.firstChild);
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; controls.dampingFactor = 0.06; controls.minDistance = 2.6; controls.maxDistance = 18.0;
+  controls.enableDamping = true; controls.dampingFactor = 0.06; controls.minDistance = 2.0; controls.maxDistance = 22.0;
+  controls.enableZoom = true;
+  controls.zoomSpeed = 1.05;
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN
+  };
   if (isFarmerCompact) {
-    controls.enableZoom = false;
     controls.enablePan = false;
   }
+  // Prevent iOS Safari / Bluefy from hijacking two-finger pinch to zoom the outer page
+  renderer.domElement.style.touchAction = 'none';
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
+    renderer.domElement.addEventListener(evt, e => e.preventDefault(), { passive: false });
+  });
   controls.target.set(0, FOOT_H + BOX_H * 0.48 + (isFarmerCompact ? 0 : 0.62), 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xf1e7d3, 0.96));
@@ -603,11 +674,25 @@ function buildCrate() {
     buildInsulationLayerBox(insulationGroup, BOX_L - 2 * SHELL_T, BOX_W - 2 * SHELL_T, yStartIns, hAvailIns, INSUL_W, slabColor, 0.17, insulInfo);
   }
 
-  // ---------------- 3. LID + LID XPE FOIL + SOLAR + ESP32 ----------------
+  // ---------------- 3. LID + SILVER FOIL WRAP + SOLAR + SENSORS + EXTERNAL SIDE ATTACHMENTS ----------------
   lidGroup = new THREE.Group(); lidGroup.position.set(0, FOOT_H + BOX_H + 0.06, 0); shellGroup.add(lidGroup);
-  const lidT = Math.max(0.06, CFG.lid_hdpe_mm * MM * 1.4);
-  const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(BOX_L + 0.10, lidT, BOX_W + 0.10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, transparent: true, opacity: 0.78 }));
+  const lidT = Math.max(0.08, CFG.lid_hdpe_mm * MM * 1.5);
+  const isProtoMode = CFG.box_mode === 'prototype';
+  // Frosted white EPS lid body (semi-transparent ~0.52 so internal parts stay visible)
+  const lidSlab = new THREE.Mesh(
+    new THREE.BoxGeometry(BOX_L + 0.10, lidT, BOX_W + 0.10),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62, metalness: 0.04, transparent: true, opacity: isProtoMode ? 0.52 : 0.78 })
+  );
   lidSlab.castShadow = true; lidGroup.add(lidSlab);
+  // Reflective silver thermal foil wrap on top surface of prototype lid (surrounding the 2 solar panels)
+  if (isProtoMode) {
+    const lidFoilTop = new THREE.Mesh(
+      new THREE.BoxGeometry(BOX_L + 0.04, 0.016, BOX_W + 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.24, metalness: 0.72, transparent: true, opacity: 0.58 })
+    );
+    lidFoilTop.position.set(0, lidT / 2 + 0.008, 0);
+    lidGroup.add(lidFoilTop);
+  }
 
   // Lid underside insulation (5 mm XPE foil on prototype, or configurable lid foam on commercial)
   const lidInsT = Math.max(0.025, CFG.lid_insul_mm * MM);
@@ -676,20 +761,22 @@ function buildCrate() {
       live: CFG.gas_now.toFixed(0) + ' ppm'
     });
 
-    // --- 3. EXTERNAL ELECTRICAL BOX MOUNTED OUTSIDE LEFT WALL (Mainboard + ESP32) ---
+    // --- 3. EXTERNAL BLUE SEMI-TRANSPARENT ELECTRONICS ENCLOSURE (MOUNTED ON +Z SIDE WALL) ---
     extBoxGroup = new THREE.Group();
     const ebDepth = 0.40;
     const ebHeight = 1.02;
     const ebWidth = 1.24;
-    const ebBaseX = -BOX_L / 2 - ebDepth / 2 - 0.02;
-    const ebBaseY = FOOT_H + BOX_H * 0.55;
-    extBoxGroup.position.set(ebBaseX, ebBaseY, 0);
-    extBoxGroup.userData = { baseX: ebBaseX };
+    const ebBaseX = 1.56;
+    const ebBaseY = FOOT_H + BOX_H * 0.52;
+    const ebBaseZ = BOX_W / 2 + ebDepth / 2 + 0.02;
+    extBoxGroup.position.set(ebBaseX, ebBaseY, ebBaseZ);
+    extBoxGroup.rotation.y = Math.PI / 2;
+    extBoxGroup.userData = { baseX: ebBaseX, baseZ: ebBaseZ };
     crateGroup.add(extBoxGroup);
 
-    const encBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.08 });
-    const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.45 });
-    const encCoverMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.26, roughness: 0.15, depthWrite: false });
+    const encBodyMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.36, metalness: 0.10, transparent: true, opacity: 0.82 });
+    const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.30, metalness: 0.35 });
+    const encCoverMat = new THREE.MeshStandardMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.34, roughness: 0.16, depthWrite: false });
     // Backplate + 4 side walls of sealed enclosure
     const ebBack = new THREE.Mesh(new THREE.BoxGeometry(0.05, ebHeight, ebWidth), encBodyMat);
     ebBack.position.set(ebDepth / 2 - 0.025, 0, 0);
@@ -746,29 +833,88 @@ function buildCrate() {
       live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left'
     });
 
-    // --- 4. NEAT EXTERIOR CONDUIT / WIRES (Hidden cleanly during Exploded view) ---
+    // --- 3B. EXTERNAL CLEAR UPRIGHT WATER BOTTLE & TINY WHITE MICRO-PUMP (MOUNTED ON +Z SIDE WALL) ---
+    extBottleGroup = new THREE.Group();
+    const botR = 0.34;
+    const botH = 1.52;
+    const botBaseX = 0.34;
+    const botBaseY = FOOT_H + botH / 2 + 0.04;
+    const botBaseZ = BOX_W / 2 + botR + 0.08;
+    extBottleGroup.position.set(botBaseX, botBaseY, botBaseZ);
+    extBottleGroup.userData = { baseX: botBaseX, baseZ: botBaseZ };
+    crateGroup.add(extBottleGroup);
+
+    // Clear PET bottle body + tapered shoulder + blue cap + live water level
+    const petMat = new THREE.MeshPhysicalMaterial({ color: 0xf0f9ff, roughness: 0.12, metalness: 0.02, transparent: true, opacity: 0.36, depthWrite: false });
+    const botBody = new THREE.Mesh(new THREE.CylinderGeometry(botR, botR, botH * 0.78, 22), petMat);
+    botBody.position.y = -botH * 0.10;
+    const botShoulder = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.36, botR, botH * 0.18, 22), petMat);
+    botShoulder.position.y = botH * 0.38;
+    const botCap = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.38, botR * 0.38, 0.13, 18), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38 }));
+    botCap.position.y = botH * 0.50;
+    const waterFrac = Math.max(0.12, Math.min(0.95, CFG.water_pct / 100.0));
+    const waterFillH = botH * 0.72 * waterFrac;
+    const botWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(botR * 0.90, botR * 0.90, waterFillH, 20),
+      new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.12, transparent: true, opacity: 0.58 })
+    );
+    botWater.position.y = -botH * 0.47 + waterFillH / 2;
+    extBottleGroup.add(botBody, botShoulder, botCap, botWater);
+
+    // Tiny white micro-pump mounted cleanly beside the bottle
+    const miniPump = new THREE.Group();
+    miniPump.position.set(botR + 0.22, -botH * 0.22, -0.02);
+    const mpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.08 }));
+    mpBody.rotation.z = Math.PI / 2;
+    const mpHead = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.36 }));
+    mpHead.position.x = 0.20;
+    miniPump.add(mpBody, mpHead);
+    extBottleGroup.add(miniPump);
+
+    // Clean transparent feed tube: bottle cap -> tiny white micro-pump -> into internal M-Cycle plenum
+    const tubeMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, roughness: 0.15, transparent: true, opacity: 0.68 });
+    const feedCurve1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, botH * 0.54, 0),
+      new THREE.Vector3(botR + 0.14, botH * 0.50, 0),
+      new THREE.Vector3(botR + 0.24, -botH * 0.06, -0.02),
+    ]);
+    extBottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(feedCurve1, 18, 0.022, 8, false), tubeMat));
+    const feedCurve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(botR + 0.36, -botH * 0.22, -0.02),
+      new THREE.Vector3(botR + 0.46, botH * 0.36, -0.10),
+      new THREE.Vector3(botR + 0.42, botH * 0.58, -botR - 0.16),
+    ]);
+    extBottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(feedCurve2, 18, 0.022, 8, false), tubeMat));
+
+    tag(extBottleGroup, {
+      title: 'External Water Bottle & Mini Pump',
+      desc: 'Clear upright external reservoir feeding a compact white micro-pump that supplies the internal M-Cycle evaporative core.',
+      live: 'Water level est.: ' + CFG.water_pct.toFixed(0) + '% · Core evap ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h'
+    });
+
+    // --- 4. NEAT BLACK & RED EXTERIOR WIRING ROUTED TIGHTLY ALONG LID EDGE INTO BLUE ENCLOSURE ---
     extWireGroup = new THREE.Group();
     crateGroup.add(extWireGroup);
     const lidTopY = FOOT_H + BOX_H + 0.06 + lidT / 2;
     const ebTopY = ebBaseY + ebHeight / 2 + 0.03;
     const wireSolarCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-BOX_L * 0.43, lidTopY + 0.03, -0.22),
-      new THREE.Vector3(-BOX_L / 2 - 0.14, lidTopY - 0.02, -0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.26, -0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY, -0.22)
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY + 0.03, BOX_W * 0.35),
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.01, BOX_W / 2 + 0.09),
+      new THREE.Vector3(ebBaseX - 0.22, ebTopY + 0.22, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX - 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
-    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.020, 8, false), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 })));
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 })));
     const wireSensCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22),
-      new THREE.Vector3(-BOX_L / 2 - 0.16, FOOT_H + BOX_H - 0.18, 0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.22, 0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY, 0.22)
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01),
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.16, BOX_W / 2 + 0.10),
+      new THREE.Vector3(ebBaseX + 0.22, ebTopY + 0.20, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX + 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
-    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })));
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42 })));
     // Sealed side-wall grommet for under-lid sensor cable
     const wallGrom = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
-    wallGrom.rotation.z = Math.PI / 2;
-    wallGrom.position.set(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22);
+    wallGrom.rotation.x = Math.PI / 2;
+    wallGrom.position.set(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01);
     extWireGroup.add(wallGrom);
   } else {
     // Commercial Wholesale Bin lid solar + controller (unchanged)
@@ -885,34 +1031,13 @@ function buildCrate() {
     mcycleGroup.add(upperHood);
     tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws ambient air from the top right short-wall cut-out straight down into the top axial fan.', live: CFG.show_ambient === false ? 'Internal sensor mode (no external probe)' : ('Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH') });
 
-    // Slim rectangular Water Reservoir trough mounted at TOP of the Partition (cooling-space side, exact FKT sketch!)
+    // Water tank trough removed (replaced by external L-shaped pipe manifold feed)
     const resThickX = 0.36;
     const resH = 0.44;
     const resSpanZ = CORE_W * 0.84;
     const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
     const resX = PART_X - 0.04 - resThickX / 2;
     const resZCenter = CORE_CENTER_Z + CORE_W * 0.07;
-    const resGroup = new THREE.Group();
-    resGroup.position.set(resX, resY, resZCenter);
-    const resShell = new THREE.Mesh(
-      new THREE.BoxGeometry(resThickX, resH, resSpanZ),
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, roughness: 0.18 })
-    );
-    resGroup.add(resShell);
-    const resWaterH = (resH - 0.05) * Math.max(0.10, CFG.water_pct / 100.0);
-    const resWater = new THREE.Mesh(
-      new THREE.BoxGeometry(resThickX - 0.05, resWaterH, resSpanZ - 0.06),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 })
-    );
-    resWater.position.y = -resH / 2 + 0.025 + resWaterH / 2;
-    resGroup.add(resWater);
-    resGroup.userData.keepWithCad = true;
-    mcycleGroup.add(resGroup);
-    tag(resGroup, {
-      title: 'Top partition water reservoir (' + CFG.reservoir_l.toFixed(1) + ' L · FKT sketch)',
-      desc: 'Slim covered trough mounted along the top of the partition on the cooling-space side. Feeds the 5V mini peristaltic dosing pump without stealing short-wall core width.',
-      live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
-    });
 
     // 5V Mini Peristaltic Dosing Pump mounted neatly beside rear end of top trough (isolated from fan blast!)
     const pumpGroup = new THREE.Group();
@@ -1184,37 +1309,8 @@ function buildCrate() {
     }
   }
 
-  // ---------------- 6. PASSIVE KMnO4 SCRUBBER HUNG ON SIDE WALL (NO FAN!) ----------------
-  scrubberGroup = new THREE.Group();
-  if (IS_SHORT) {
-    // Hung on upper back wall of cooling space (left compartment, clear of top partition reservoir!)
-    scrubberGroup.position.set(prodXMin + prodLenX * 0.34, FOOT_H + BOX_H - 0.54, prodZBack + 0.22);
-    scrubberGroup.rotation.y = Math.PI / 2;
-  } else {
-    scrubberGroup.position.set(IN_L / 2 - 0.28, FOOT_H + BOX_H - 0.56, prodZMid + prodDepth * 0.08);
-  }
-  crateGroup.add(scrubberGroup);
-  if (CFG.scrubber_mode === 'active') {
-    const microFan = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 0.36), fanMat);
-    microFan.position.set(0, 0, -0.34); scrubberGroup.add(microFan);
-  }
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
-  const cap1 = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.04, 18), capMat);
-  cap1.rotation.x = Math.PI / 2; cap1.position.set(0, 0, -0.22); scrubberGroup.add(cap1);
-  const cap2 = cap1.clone(); cap2.position.z = 0.26; scrubberGroup.add(cap2);
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.48, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.46, side: THREE.DoubleSide }));
-  cyl.rotation.x = Math.PI / 2; cyl.position.set(0, 0, 0.02); scrubberGroup.add(cyl);
-  const granColor = new THREE.Color(0x5c3a21).lerp(new THREE.Color(0x9333ea), CFG.scrubber_pct / 100.0);
-  const gran = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.42, 18), new THREE.MeshStandardMaterial({ color: granColor, roughness: 0.85 }));
-  gran.rotation.x = Math.PI / 2; gran.position.set(0, 0, 0.02); scrubberGroup.add(gran);
-  scrubberGroup.visible = (CFG.scrubber_mode !== 'off');
-  tag(scrubberGroup, {
-    title: CFG.scrubber_mode === 'passive' ? 'Passive KMnO4-biochar scrubber (no fan)' : 'Side-wall KMnO4-biochar scrubber',
-    desc: CFG.scrubber_mode === 'passive'
-      ? 'Perforated mesh cartridge hung on the upper side wall; removes ethylene passively via chamber airflow & diffusion (0 W fan heat).'
-      : 'Mounted along the upper side wall; oxidises ethylene below 0.1 ppm.',
-    live: (CFG.scrubber_mode === 'off' ? 'OFF' : ('-' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas')) + ' · Media life ' + CFG.scrubber_pct + '%'
-  });
+  // ---------------- 6. ETHYLENE CONTROL: ACTIVE FAN GAS-PURGE (NO KMnO4 SCRUBBER CARTRIDGE) ----------------
+  scrubberGroup = null;
 }
 
 // ---------------- Airflow Particles (Matches Sketch + AutoCAD Blue/Red Arrows!) ----------------
@@ -1393,10 +1489,12 @@ function getPortraitZoomMultiplier() {
 }
 function setCameraPreset(preset, instant) {
   const m = getPortraitZoomMultiplier();
-  const fm = isFarmerCompact ? m : m * 1.15;
+  const fm = isFarmerCompact ? m * 1.22 : m * 1.15;
   const yOff = isFarmerCompact ? 0 : 0.62;
   const cy = FOOT_H + BOX_H * 0.48;
-  const endPos = new THREE.Vector3(7.1 * fm, cy + 3.4 * fm + (isFarmerCompact ? 0 : 0.25), 7.2 * fm);
+  const endPos = isFarmerCompact
+    ? new THREE.Vector3(-2.0 * fm, cy + 2.8 * fm, 8.6 * fm)
+    : new THREE.Vector3(7.1 * fm, cy + 3.4 * fm + 0.25, 7.2 * fm);
   const endLook = new THREE.Vector3(0, cy + yOff, 0);
   if (preset === 'mcycle') {
     if (IS_SHORT) {
@@ -1457,12 +1555,19 @@ function animate(ts) {
     cadPortsGroup.position.x = currentExplode * 0.85;
     cadPortsGroup.position.y = currentExplode * 0.62;
   }
+  if (cadPipeGroup) {
+    cadPipeGroup.position.x = currentExplode * 0.85;
+    cadPipeGroup.position.y = currentExplode * 0.82;
+  }
   platesArray.forEach((pg, idx) => {
     if (IS_SHORT) { pg.position.x = pg.userData.baseX + currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.06); }
     else { pg.position.z = pg.userData.baseZ - currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.09); }
   });
   if (extBoxGroup) {
-    extBoxGroup.position.x = extBoxGroup.userData.baseX - currentExplode * 0.45;
+    extBoxGroup.position.z = extBoxGroup.userData.baseZ + currentExplode * 0.45;
+  }
+  if (extBottleGroup) {
+    extBottleGroup.position.z = extBottleGroup.userData.baseZ + currentExplode * 0.52;
   }
   if (extWireGroup) {
     extWireGroup.visible = currentExplode < 0.12 && showShell;
@@ -1517,12 +1622,13 @@ async function decodeCadGeo(part) {
 async function replaceWithExactCadMeshes(cadData) {
   try {
     const p = cadData.parts;
-    const [gShell, gFloor, gCore, gFan, gPorts] = await Promise.all([
+    const [gShell, gFloor, gCore, gFan, gPorts, gPipe] = await Promise.all([
       decodeCadGeo(p.shell),
       decodeCadGeo(p.porous_floor),
       decodeCadGeo(p.mcycle_core),
       decodeCadGeo(p.fan_hood),
       decodeCadGeo(p.drip_ports),
+      p.pipe_manifold ? decodeCadGeo(p.pipe_manifold) : Promise.resolve(null),
     ]);
 
     // Clear procedural box shell, floor, and M-Cycle plates while preserving lid, insulation, bananas, pump & scrubber!
@@ -1536,48 +1642,48 @@ async function replaceWithExactCadMeshes(cadData) {
     while (mcycleGroup.children.length) mcycleGroup.remove(mcycleGroup.children[0]);
     platesArray = [];
 
-    // 1. Exact AutoCAD Tapered Outer Crate Shell + Exhaust Vents + Partition (Translucent Frosted HDPE + Crisp Edges)
+    // 1. White Insulated EPS Cooler Box Shell + Air Vent Slots + Internal Partition (Frosted Semi-Transparent White)
     const cadShellMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6f4ec, roughness: 0.24, metalness: 0.04, transparent: true, opacity: 0.26,
+      color: 0xf8fafc, roughness: 0.68, metalness: 0.02, transparent: true, opacity: 0.44,
       side: THREE.DoubleSide, depthWrite: false
     });
     const cadShellMesh = new THREE.Mesh(gShell, cadShellMat);
     shellGroup.add(cadShellMesh);
     const shellEdges = new THREE.LineSegments(
       new THREE.EdgesGeometry(gShell, 24),
-      new THREE.LineBasicMaterial({ color: 0x1f7a4d, transparent: true, opacity: 0.52 })
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.34 })
     );
     shellGroup.add(shellEdges);
     tag(cadShellMesh, {
-      title: 'AutoCAD Prototype Crate Shell (Tapered HDPE + Vents + Partition)',
-      desc: 'Exact FKT AutoCAD outer enclosure (570×372×306 mm rim, tapered walls, side exhaust louvers, handles, and vertical cooling-core partition).',
+      title: 'White Insulated EPS Cooler Box + Air Vents + Partition',
+      desc: 'Thick-walled white insulated EPS prototype enclosure (470×330×300 mm) with intake/exhaust vent slots and internal multi-zone partition (~1/3 cooling core, ~2/3 banana storage).',
       live: 'Wall U = ' + CFG.u_side.toFixed(2) + ' W/m²K · Conduction ' + CFG.q_cond.toFixed(1) + ' W'
     });
 
-    // 2. Exact AutoCAD Perforated Porous Under-Plate (Always visible even when Produce is toggled OFF!)
-    const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.14 });
+    // 2. Perforated Blue/White Ventilation Floor Grid (Always visible even when Produce is toggled OFF!)
+    const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.36, metalness: 0.10 });
     const cadFloorMesh = new THREE.Mesh(gFloor, cadFloorMat);
     cadFloorMesh.receiveShadow = true;
     floorGroup.add(cadFloorMesh);
     floorGroup.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(gFloor, 35),
-      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 })
+      new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.45 })
     ));
     tag(cadFloorMesh, {
-      title: 'AutoCAD Perforated Porous Under-Plate (399 × 259 × 29 mm)',
-      desc: 'Exact CAD bottom distribution plate with angled support rails and perforated airflow holes channeling chilled product air upward through the bananas.',
+      title: 'Blue Perforated Ventilation Floor Grid (399 × 259 × 29 mm)',
+      desc: 'Raised blue perforated ventilation grid elevating bananas off the base while channeling chilled air evenly upward from the M-Cycle plenum.',
       live: 'Product flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
     });
 
-    // 3. Exact AutoCAD 10W / 10D M-Cycle Aluminum Plate Core (85 × 246 × 200 mm)
+    // 3. M-Cycle Evaporative Cooling Core wrapped in reflective silver foil / absorbent layers (85 × 246 × 200 mm)
     cadCoreGroup = new THREE.Group();
-    const cadCoreMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.64 });
+    const cadCoreMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.24, metalness: 0.72 });
     const cadCoreMesh = new THREE.Mesh(gCore, cadCoreMat);
     cadCoreMesh.castShadow = true;
     cadCoreGroup.add(cadCoreMesh);
     cadCoreGroup.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(gCore, 25),
-      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.48 })
+      new THREE.LineBasicMaterial({ color: 0x0f766e, transparent: true, opacity: 0.42 })
     ));
     mcycleGroup.add(cadCoreGroup);
     tag(cadCoreMesh, {
@@ -1616,7 +1722,26 @@ async function replaceWithExactCadMeshes(cadData) {
       live: CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h (' + dpmPerThread.toFixed(2) + ' drops/min/thread · ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min)'
     });
 
-    // Re-attach the animated 5V peristaltic pump + top partition reservoir trough aligned to the CAD partition (X ≈ 1.11)!
+    // 6. Updated AutoCAD L-Shaped Water Pipe Manifold (63 × 309 × 179 mm) mounted alongside fan
+    if (gPipe) {
+      cadPipeGroup = new THREE.Group();
+      const cadPipeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.30, metalness: 0.25, side: THREE.DoubleSide });
+      const cadPipeMesh = new THREE.Mesh(gPipe, cadPipeMat);
+      cadPipeMesh.castShadow = true;
+      cadPipeGroup.add(cadPipeMesh);
+      cadPipeGroup.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(gPipe, 26),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 })
+      ));
+      mcycleGroup.add(cadPipeGroup);
+      tag(cadPipeMesh, {
+        title: 'AutoCAD L-Shaped Distribution Pipe Manifold (63 × 309 × 179 mm)',
+        desc: 'Multi-tube feed manifold spanning across the top of the M-Cycle core with vertical L-drop leg beside the external electrical box.',
+        live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h · ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min'
+      });
+    }
+
+    // Re-attach the animated 5V peristaltic pump (water tank trough removed)
     keepInMcycle.forEach(ch => {
       ch.position.x -= 0.16;
       mcycleGroup.add(ch);
@@ -1630,13 +1755,17 @@ async function replaceWithExactCadMeshes(cadData) {
       lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
       if (lidGroup.parent !== shellGroup) shellGroup.add(lidGroup);
     }
-    const cadShiftX = -(5.70 - BOX_L) / 2;
+    const cadShiftZ = (3.72 - BOX_W) / 2;
     if (extBoxGroup) {
-      extBoxGroup.userData.baseX = extBoxGroup.userData.baseX + cadShiftX;
-      extBoxGroup.position.x = extBoxGroup.userData.baseX;
+      extBoxGroup.userData.baseZ = extBoxGroup.userData.baseZ + cadShiftZ;
+      extBoxGroup.position.z = extBoxGroup.userData.baseZ;
+    }
+    if (extBottleGroup) {
+      extBottleGroup.userData.baseZ = extBottleGroup.userData.baseZ + cadShiftZ;
+      extBottleGroup.position.z = extBottleGroup.userData.baseZ;
     }
     if (extWireGroup) {
-      extWireGroup.position.x = cadShiftX;
+      extWireGroup.position.z = cadShiftZ;
     }
     if (insulationGroup) {
       insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);
@@ -1810,7 +1939,7 @@ def render_vault_3d(
         "drops_per_min": round(eff_dpm, 1),
         "pump_pulse_sec_5min": round(eff_pulse, 1),
         "show_ambient": bool(show_ambient),
-        "viewer_mode": "farmer_compact" if viewer_mode == "farmer_compact" else "full",
+        "viewer_mode": viewer_mode if viewer_mode in ("farmer_compact", "mgmt_clean") else "full",
         "cad_meshes": _load_prototype_cad_meshes() if box_mode == "prototype" else None,
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))

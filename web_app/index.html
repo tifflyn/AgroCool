@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>AgroCool Bio-Vault | 3D Digital Twin &amp; Farmer Monitor</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/agrocool_favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700;800&display=swap"
+    rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Reliable CDNs: Supabase JS v2 + Plotly.js (exact 1:1 chart parity with Streamlit) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.plot.ly/plotly-2.32.0.min.js"></script>
+</head>
+
+<body class="mode-farmer">
+  <div class="app-shell">
+    <!-- Shared Top Navbar (exact 1:1 with ui/interactions.py) -->
+    <div class="ag-nav-wrap" id="agNavWrap">
+      <div class="ag-navbar">
+        <div class="ag-brand" id="agBrandBtn" role="button" tabindex="0">
+          <div class="ag-logo">
+            <svg width="32" height="32" viewBox="0 0 48 48" fill="none" aria-label="AgroCool Bio-Vault">
+              <g class="ag-logo-ring" transform="rotate(-90 24 24)" stroke-width="4.5" stroke-linecap="round">
+                <circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83" />
+                <circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83"
+                  stroke-dashoffset="-25" />
+                <circle cx="24" cy="24" r="17" pathLength="100" stroke="#15803D" stroke-dasharray="17 83"
+                  stroke-dashoffset="-50" />
+                <circle cx="24" cy="24" r="17" pathLength="100" stroke="#0F766E" stroke-opacity=".5"
+                  stroke-dasharray="17 83" stroke-dashoffset="-75" />
+              </g>
+              <path class="ag-logo-drop" d="M24 14c-5 6-7 9-7 12.5a7 7 0 0014 0C31 23 29 20 24 14z" fill="#0F766E" />
+            </svg>
+          </div>
+          <div>
+            <div class="ag-brand-name">AgroCool<span class="ag-brand-sub"> Bio-Vault</span></div>
+            <div class="ag-brand-tag">Chill the harvest, <strong>grow the profit</strong></div>
+          </div>
+        </div>
+        <div class="ag-nav-right">
+          <div class="spring-track" id="agModeTrack" data-active="farmer">
+            <div class="spring-pill" id="agModePill"></div>
+            <button type="button" class="mode-item active" data-mode="farmer">Farmer</button>
+            <button type="button" class="mode-item" data-mode="management">Management</button>
+          </div>
+        </div>
+      </div>
+      <div class="ag-subnav-row hidden" id="agSubnavRow">
+        <div class="spring-track" id="agNavTrack" data-active="overview">
+          <div class="spring-pill" id="agNavPill"></div>
+          <button type="button" class="nav-item active" data-nav="overview">Overview &amp; 3D Vault</button>
+          <button type="button" class="nav-item" data-nav="trends">Batch Trends</button>
+          <button type="button" class="nav-item" data-nav="roi">ROI &amp; Climate</button>
+          <button type="button" class="nav-item" data-nav="hardware">Edge-AI &amp; Hardware</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main Dynamic View Root -->
+    <main id="appRoot"></main>
+
+    <!-- Shared Footer Slogan across Farmer Mode & all Management Mode pages -->
+    <div class="farmer-footer-slogan">Chill the harvest, <strong>grow the profit</strong></div>
+
+    <!-- Persistent Zero-Reload 3D Iframes (NEVER moved in DOM — positioned over active slot so WebGL & OrbitControls NEVER reset) -->
+    <iframe id="vault3dProtoFrame" class="vault3d-frame"
+      src="./vault3d.html?box_mode=prototype&viewer_mode=farmer_compact" title="AgroCool 3D Prototype Bio-Vault"
+      style="position:absolute; left:0; top:0; width:400px; height:246px; z-index:20; visibility:hidden; pointer-events:none;"></iframe>
+    <iframe id="vault3dCommFrame" class="vault3d-frame" src="./vault3d.html?box_mode=commercial&viewer_mode=full"
+      title="AgroCool 3D Commercial 480L Bin"
+      style="position:absolute; left:0; top:0; width:600px; height:625px; z-index:20; visibility:hidden; pointer-events:none;"></iframe>
+  </div>
+
+  <!-- Modal Overlay (Mark Sold, Edit Sale, ROI Formula Dialog) -->
+  <div class="ag-modal-backdrop" id="agModalBackdrop" role="dialog" aria-modal="true">
+    <div class="ag-modal-card" id="agModalContent"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="ag-toast-wrap" id="agToastWrap"></div>
+
+  <!-- Step 2 BLE Hook Placeholder (hidden in Step 1) -->
+  <div id="ble-status-corner" aria-hidden="true"></div>
+
+  <script src="./physics.js"></script>
+  <script src="./app.js"></script>
+</body>
+
+</html>
