@@ -95,9 +95,12 @@ from ui.vault_3d import render_vault_3d
 # ============================================================================
 # 1. PAGE CONFIG, THEME, STATE
 # ============================================================================
+SHOW_DEMO_MENU = True
+
+_FAVICON_PATH = Path(__file__).resolve().parent / "assets" / "agrocool_favicon.svg"
 st.set_page_config(
-    page_title="AgroCool Bio-vault | 3D Digital Twin & Farmer Monitor",
-    page_icon="🥭",
+    page_title="AgroCool Bio-Vault | 3D Digital Twin & Farmer Monitor",
+    page_icon=str(_FAVICON_PATH) if _FAVICON_PATH.exists() else ":material/eco:",
     layout="wide",
     initial_sidebar_state="collapsed",
 )
@@ -137,9 +140,23 @@ DEFAULT_STATE = {
     "farmer_scrubber_replaced_at": {},
     "farmer_grade_preview_on": False,
     "farmer_grade_preview_rem_h": 64.0,
+    "farmer_page_mode": "Real Data",
+    "farmer_sales": [],
+    "farmer_empty_crates": {},
+    "farmer_sold_batches": [],
+    "farmer_demo_sales": [
+        {"crate_id": "Crate 01", "batch_id": "B01_Demo_A", "fruit": "Banana", "weight_kg": 7.5, "grade_at_sale": "A", "estimated_value_rm": 34.50, "amount_rm": 34.50, "sold_at": "2026-12-12T10:15:00"},
+        {"crate_id": "Crate 02", "batch_id": "B02_Demo_A", "fruit": "Banana", "weight_kg": 7.5, "grade_at_sale": "A", "estimated_value_rm": 34.50, "amount_rm": 36.00, "sold_at": "2026-12-16T11:30:00"},
+        {"crate_id": "Crate 03", "batch_id": "B03_Demo_B", "fruit": "Banana", "weight_kg": 7.5, "grade_at_sale": "B", "estimated_value_rm": 31.80, "amount_rm": 32.50, "sold_at": "2026-12-20T09:45:00"},
+        {"crate_id": "Crate 01", "batch_id": "B04_Demo_A", "fruit": "Banana", "weight_kg": 7.5, "grade_at_sale": "A", "estimated_value_rm": 34.50, "amount_rm": 38.00, "sold_at": "2026-12-23T14:20:00"},
+    ],
+    "farmer_demo_empty_crates": {},
+    "farmer_custom_fruit": {},
+    "farmer_custom_weight": {},
+    "farmer_added_crates": {"Real Data": [], "Demo Data": []},
     "show_legacy_seeded": False,
-    "live_auto_refresh": False,
-    "live_refresh_interval": "3s",
+    "live_auto_refresh": True,
+    "live_refresh_interval": "30s",
     "cam_preset": "iso",
     "exploded_3d": False,
     "heatwave": False,
@@ -172,7 +189,7 @@ DEFAULT_STATE = {
     "comm_scrubber": True,
     # Shared ROI & OPEX defaults (Net BOM CAPEX excl. tools + 3-item consumables OPEX)
     "custom_crop_presets": {},
-    "roi_preset": "Banana (Pisang Berangan / Mas)",
+    "roi_preset": "Banana",
     "roi_capex": 640.56,
     "roi_p_normal": 5.00,
     "roi_batch_kg": 7.5,
@@ -196,6 +213,9 @@ for _k in (
     "farmer_fan_override", "farmer_pump_override", "farmer_pump_last_pulse_sec", "farmer_pump_last_pulse_at",
     "farmer_water_refilled_at", "farmer_scrubber_replaced_at",
     "farmer_grade_preview_on", "farmer_grade_preview_rem_h",
+    "farmer_page_mode", "farmer_sales", "farmer_empty_crates", "farmer_sold_batches",
+    "farmer_demo_sales", "farmer_demo_empty_crates",
+    "farmer_custom_fruit", "farmer_custom_weight", "farmer_added_crates",
     "show_legacy_seeded", "live_auto_refresh", "live_refresh_interval",
     "data_source", "sel_batch", "sel_step", "ambient_ref", "ambient_rh", "vtot_ls", "work_split_pct", "scrubber_on",
     "proto_work_split", "proto_fan_speed", "proto_n_wet",
@@ -234,7 +254,7 @@ ADVICE = {
 }
 GRADE_COLOR = {"A": LEAF, "B": "#D97706", "C": "#EA580C", "D": TOMATO}
 
-BANANA_KEY = "Banana (Pisang Berangan / Mas)"
+BANANA_KEY = "Banana"
 CROP_PRESETS = {
     BANANA_KEY: {
         "price_rm_kg": 5.00,
@@ -1017,10 +1037,10 @@ def render_3d(ctx: dict, height: int, produce_kg: float = 7.5, viewer_mode: str 
 
 
 FARMER_CRATE_SPECS = [
-    ("Crate 01", "Berangan Banana", 7.5, BANANA_KEY, "A", 66.0),
-    ("Crate 02", "Berangan Banana", 7.5, BANANA_KEY, "B", 34.0),
-    ("Crate 03", "Berangan Banana", 7.5, BANANA_KEY, "C", 15.0),
-    ("Crate 04", "Berangan Banana", 7.5, BANANA_KEY, "D", 4.0),
+    ("Crate 01", "Banana", 7.5, BANANA_KEY, "A", 66.0),
+    ("Crate 02", "Banana", 7.5, BANANA_KEY, "B", 34.0),
+    ("Crate 03", "Banana", 7.5, BANANA_KEY, "C", 15.0),
+    ("Crate 04", "Banana", 7.5, BANANA_KEY, "D", 4.0),
 ]
 
 FARMER_GRADE_THEMES = {
@@ -1079,11 +1099,15 @@ def _pick_farmer_crates(df: pd.DataFrame, weights: dict) -> list[dict]:
 
     intake_modes = st.session_state.get("farmer_intake_mode", {})
     thermal_offsets = st.session_state.get("farmer_thermal_offset", {})
+    custom_fruits = st.session_state.get("farmer_custom_fruit", {})
+    custom_weights = st.session_state.get("farmer_custom_weight", {})
 
     picked = []
     for crate_idx, batch_id in enumerate(cooled_batches):
         spec = FARMER_CRATE_SPECS[crate_idx % len(FARMER_CRATE_SPECS)]
         _, crop_short, weight_kg, preset_key, _, _ = spec
+        crop_short = str(custom_fruits.get(("Real Data", crate_idx), crop_short))
+        weight_kg = float(custom_weights.get(("Real Data", crate_idx), weight_kg))
         crate_id = f"Crate {crate_idx + 1:02d}"
         batch_df = df[df["BatchID"] == batch_id].reset_index(drop=True)
         max_idx = max(0, len(batch_df) - 1)
@@ -1391,33 +1415,316 @@ def _banana_stage_svg(grade_letter: str) -> str:
     )
 
 
+def _format_updated_ago_short(df: pd.DataFrame, batch_id) -> str:
+    """Compute 'Updated just now / 2 min ago / 1 h ago / 2 d ago' from the latest reading timestamp."""
+    if df.empty or "Created_At" not in df.columns:
+        return "Updated just now"
+    sub = df[df["BatchID"] == batch_id]["Created_At"].dropna()
+    if sub.empty:
+        return "Updated just now"
+    try:
+        latest_ts = pd.to_datetime(sub.iloc[-1], utc=True)
+        now_utc = pd.Timestamp.now(tz="UTC")
+        diff_min = max(0, int((now_utc - latest_ts).total_seconds() // 60))
+        if diff_min < 1:
+            return "Updated just now"
+        if diff_min < 60:
+            return f"Updated {diff_min} min ago"
+        diff_hr = diff_min // 60
+        if diff_hr < 48:
+            return f"Updated {diff_hr} h ago"
+        return f"Updated {diff_hr // 24} d ago"
+    except Exception:  # noqa: BLE001
+        return "Updated just now"
+
+
+def _build_farmer_demo_crates() -> tuple[list[dict], pd.DataFrame]:
+    """Build 4 representative Demo Data crates covering Grades A, B, C, and D with realistic telemetry."""
+    specs = [
+        ("Crate 01", "B01_Demo_A", "Banana", 7.5, 23.4, 87.0, 145.0, 220.0, 66.0, "A", 82, 92, 4, 10),
+        ("Crate 02", "B02_Demo_B", "Banana", 7.5, 25.8, 84.0, 265.0, 680.0, 34.0, "B", 60, 84, 6, 10),
+        ("Crate 03", "B03_Demo_C", "Banana", 7.5, 28.4, 79.0, 440.0, 1280.0, 14.0, "C", 36, 72, 8, 10),
+        ("Crate 04", "B04_Demo_D", "Banana", 7.5, 31.6, 71.0, 690.0, 1960.0, 4.0, "D", 18, 58, 10, 10),
+    ]
+    now = datetime.now()
+    rows = []
+    crates = []
+    intake_modes = st.session_state.get("farmer_intake_mode", {})
+    thermal_offsets = st.session_state.get("farmer_thermal_offset", {})
+    custom_fruits = st.session_state.get("farmer_custom_fruit", {})
+    custom_weights = st.session_state.get("farmer_custom_weight", {})
+
+    for idx, (cid, bid, crop, kg, t_end, rh_end, gas_end, th_end, rem_end, grd, wp, sp, step, mx_step) in enumerate(specs):
+        crop = str(custom_fruits.get(("Demo Data", idx), crop))
+        kg = float(custom_weights.get(("Demo Data", idx), kg))
+        # Generate 6 smooth points for sparklines
+        for k in range(6):
+            frac = k / 5.0
+            ts = (now - timedelta(minutes=15 * (5 - k))).isoformat(timespec="seconds")
+            rows.append({
+                "BatchID": bid,
+                "Temp": round(t_end - 0.6 * (1.0 - frac), 2),
+                "RH": round(rh_end + 1.5 * (1.0 - frac), 1),
+                "Gas": round(gas_end * (0.7 + 0.3 * frac), 1),
+                "Thermal_Hours": round(th_end * (0.6 + 0.4 * frac), 1),
+                "Remaining_Hours": round(rem_end + 4.0 * (1.0 - frac), 1),
+                "Created_At": ts,
+            })
+        intake_mode = intake_modes.get(idx)
+        offset_val = float(thermal_offsets.get(idx, 0.0)) if intake_mode is not None else 0.0
+        eff_rem = rem_end if intake_mode is None else (88.0 if intake_mode == "fresh" else 56.0)
+        eff_grade = classify_grade(eff_rem)
+        ctx = {
+            "batch": bid,
+            "step": step,
+            "max_step": mx_step,
+            "progress": step / max(1, mx_step),
+            "temp": t_end,
+            "rh": rh_end,
+            "gas": gas_end,
+            "thermal": th_end + offset_val,
+            "thermal_offset": offset_val,
+            "actual_rem": eff_rem,
+            "pred_rem": eff_rem,
+            "grade": eff_grade,
+            "water_pct": wp,
+            "scrubber_pct": sp,
+            "ambient": float(st.session_state.ambient_ref),
+            "solar_charging": None,
+            "battery_pct": None,
+            "battery_v": None,
+        }
+        crates.append({
+            "crate_id": cid,
+            "crop_short": crop,
+            "weight_kg": kg,
+            "preset_key": BANANA_KEY,
+            "intake_mode": intake_mode,
+            "thermal_offset": offset_val,
+            "ctx": ctx,
+            "orig_idx": idx,
+        })
+    return crates, pd.DataFrame(rows)
+
+
+def _append_added_farmer_crates(
+    crates: list[dict],
+    df_active: pd.DataFrame,
+    page_mode: str,
+) -> tuple[list[dict], pd.DataFrame]:
+    """Append farmer-created crates (from Start New Batch) with realistic initial simulated telemetry."""
+    added_map = st.session_state.get("farmer_added_crates", {})
+    added_list = list(added_map.get(page_mode, [])) if isinstance(added_map, dict) else []
+    if not added_list:
+        return crates, df_active
+
+    custom_fruits = st.session_state.get("farmer_custom_fruit", {})
+    custom_weights = st.session_state.get("farmer_custom_weight", {})
+    now = datetime.now()
+    extra_rows = []
+    out_crates = list(crates)
+
+    for entry in added_list:
+        idx = len(out_crates)
+        cid = f"Crate {idx + 1:02d}"
+        bid = str(entry.get("batch_id") or f"B{idx + 1:02d}_New")
+        crop = str(custom_fruits.get((page_mode, idx), entry.get("fruit", "Banana")))
+        kg = float(custom_weights.get((page_mode, idx), entry.get("weight_kg", 7.5)))
+        intake_mode = entry.get("intake_mode", "fresh")
+        offset_val = float(entry.get("thermal_offset", 0.0))
+        is_day_old = intake_mode == "day_old"
+
+        # Initial simulated telemetry (fake data until live sensors bind to the new crate)
+        t_end = 24.8 if is_day_old else 23.2
+        rh_end = 85.0 if is_day_old else 87.0
+        gas_end = 215.0 if is_day_old else 120.0
+        th_end = 740.0 if is_day_old else 60.0
+        rem_end = 56.0 if is_day_old else 84.0
+        eff_grade = classify_grade(rem_end)
+        wp = 96 if is_day_old else 100
+        sp = 98 if is_day_old else 100
+
+        for k in range(6):
+            frac = k / 5.0
+            ts = (now - timedelta(minutes=10 * (5 - k))).isoformat(timespec="seconds")
+            extra_rows.append({
+                "BatchID": bid,
+                "Temp": round(t_end + 0.5 * (1.0 - frac), 2),
+                "RH": round(rh_end - 1.2 * (1.0 - frac), 1),
+                "Gas": round(gas_end * (0.85 + 0.15 * frac), 1),
+                "Thermal_Hours": round(th_end * (0.8 + 0.2 * frac), 1),
+                "Remaining_Hours": round(rem_end + 1.5 * (1.0 - frac), 1),
+                "Created_At": ts,
+            })
+
+        ctx = {
+            "batch": bid,
+            "step": 0,
+            "max_step": 10,
+            "progress": 0.05 if not is_day_old else 0.25,
+            "temp": t_end,
+            "rh": rh_end,
+            "gas": gas_end,
+            "thermal": th_end,
+            "thermal_offset": offset_val,
+            "actual_rem": rem_end,
+            "pred_rem": rem_end,
+            "grade": eff_grade,
+            "water_pct": wp,
+            "scrubber_pct": sp,
+            "ambient": float(st.session_state.ambient_ref),
+            "solar_charging": None,
+            "battery_pct": None,
+            "battery_v": None,
+        }
+        out_crates.append({
+            "crate_id": cid,
+            "crop_short": crop,
+            "weight_kg": kg,
+            "preset_key": BANANA_KEY,
+            "intake_mode": intake_mode,
+            "thermal_offset": offset_val,
+            "ctx": ctx,
+            "orig_idx": idx,
+        })
+
+    df_merged = pd.concat([df_active, pd.DataFrame(extra_rows)], ignore_index=True) if extra_rows else df_active
+    return out_crates, df_merged
+
+
+@st.dialog("Mark batch as sold")
+def show_mark_sold_dialog(
+    *,
+    active_idx: int,
+    crate_id: str,
+    batch_id: str,
+    fruit: str,
+    weight_kg: float,
+    grade_at_sale: str,
+    estimated_value_rm: float,
+    sales_state_key: str = "farmer_sales",
+    empty_state_key: str = "farmer_empty_crates",
+    page_mode: str = "Real Data",
+) -> None:
+    cur_kg = float(max(0.1, round(float(weight_kg), 2)))
+    st.markdown(f"**{crate_id} · {fruit} ({cur_kg:.1f} kg · Grade {grade_at_sale})**")
+    sold_kg = st.number_input(
+        "Weight sold (kg)",
+        min_value=0.1,
+        max_value=cur_kg,
+        value=cur_kg,
+        step=0.5,
+        format="%.1f",
+        key=f"sale_kg_input_{sales_state_key}_{active_idx}",
+    )
+    prorated_est = round(float(estimated_value_rm) * (float(sold_kg) / cur_kg), 2)
+    st.caption(f"Estimated for {sold_kg:.1f} kg: RM {prorated_est:.2f} (full crate {cur_kg:.1f} kg: RM {estimated_value_rm:.2f})")
+    amount_rm = st.number_input(
+        "Amount received (RM)",
+        min_value=0.01,
+        value=float(max(0.01, prorated_est)),
+        step=0.50,
+        format="%.2f",
+        key=f"sale_amount_input_{sales_state_key}_{active_idx}",
+    )
+    remaining_kg = round(cur_kg - float(sold_kg), 2)
+    if remaining_kg > 0.05:
+        st.info(f"Partial sale: {remaining_kg:.1f} kg will remain active in {crate_id}.")
+    else:
+        st.warning("Full sale: confirming archives this batch and empties the crate until you start a new batch.")
+    c_ok, c_cancel = st.columns(2, gap="small")
+    if c_ok.button("Confirm sale", key=f"confirm_sale_btn_{sales_state_key}_{active_idx}", type="primary", use_container_width=True):
+        sale_rec = {
+            "crate_id": crate_id,
+            "batch_id": str(batch_id),
+            "fruit": fruit,
+            "weight_kg": round(float(sold_kg), 2),
+            "grade_at_sale": str(grade_at_sale),
+            "estimated_value_rm": prorated_est,
+            "amount_rm": round(float(amount_rm), 2),
+            "sold_at": datetime.now().isoformat(timespec="seconds"),
+        }
+        sales = list(st.session_state.get(sales_state_key, []))
+        sales.append(sale_rec)
+        st.session_state[sales_state_key] = sales
+        if remaining_kg > 0.05:
+            st.session_state.farmer_custom_weight[(page_mode, active_idx)] = remaining_kg
+            st.session_state[empty_state_key][active_idx] = False
+            st.session_state._sale_toast_msg = (
+                f"Partial sale recorded: {sold_kg:.1f} kg for RM {sale_rec['amount_rm']:.2f} "
+                f"({remaining_kg:.1f} kg remaining)"
+            )
+        else:
+            archived = list(st.session_state.get("farmer_sold_batches", []))
+            archived.append({"batch_id": str(batch_id), "crate_id": crate_id, "sold_at": sale_rec["sold_at"]})
+            st.session_state.farmer_sold_batches = archived
+            st.session_state[empty_state_key][active_idx] = True
+            st.session_state._sale_toast_msg = f"Sale recorded: {sold_kg:.1f} kg for RM {sale_rec['amount_rm']:.2f}"
+        st.rerun()
+    if c_cancel.button("Cancel", key=f"cancel_sale_btn_{sales_state_key}_{active_idx}", use_container_width=True):
+        st.rerun()
+
+
+@st.dialog("Edit sale amount")
+def show_edit_sale_dialog(sale_idx: int, sales_state_key: str = "farmer_sales") -> None:
+    sales = list(st.session_state.get(sales_state_key, []))
+    if sale_idx < 0 or sale_idx >= len(sales):
+        st.warning("Sale record not found.")
+        return
+    rec = sales[sale_idx]
+    sold_date = str(rec.get("sold_at", ""))[:10]
+    st.markdown(f"**{rec.get('crate_id', 'Crate')} · {rec.get('fruit', 'Banana')} ({float(rec.get('weight_kg', 0)):.1f} kg)**")
+    st.caption(f"Sold on {sold_date} · Estimated: RM {float(rec.get('estimated_value_rm', 0)):.2f}")
+    new_amt = st.number_input(
+        "Amount received (RM)",
+        min_value=0.01,
+        value=float(max(0.01, round(float(rec.get("amount_rm", 0.01)), 2))),
+        step=0.50,
+        format="%.2f",
+        key=f"edit_sale_amt_{sales_state_key}_{sale_idx}",
+    )
+    c_save, c_cancel = st.columns(2, gap="small")
+    if c_save.button("Save", key=f"save_sale_amt_{sales_state_key}_{sale_idx}", type="primary", use_container_width=True):
+        sales[sale_idx] = {**rec, "amount_rm": round(float(new_amt), 2)}
+        st.session_state[sales_state_key] = sales
+        st.session_state._sale_toast_msg = f"Sale updated: RM {float(new_amt):.2f}"
+        st.rerun()
+    if c_cancel.button("Cancel", key=f"cancel_edit_sale_{sales_state_key}_{sale_idx}", use_container_width=True):
+        st.rerun()
+
+
 def _render_banana_ripeness_strip(active_grade: str) -> str:
-    """4-stage banana ripeness visual strip with auto photo loading and shaded SVG fallback."""
+    """4-stage banana reference cards: full color, 75% opacity inactive, NO grayscale, single border, fixed-size image box."""
     stages = [("A", "Fresh"), ("B", "Peak"), ("C", "Ripe"), ("D", "Overripe")]
+    gt_g = FARMER_GRADE_THEMES.get(active_grade, FARMER_GRADE_THEMES["A"])
     tiles = []
     for g, lbl in stages:
         is_act = g == active_grade
-        gt = FARMER_GRADE_THEMES.get(g, FARMER_GRADE_THEMES["A"])
         uri = _load_ripeness_asset_uri(g)
         vis_html = (
-            f'<img src="{uri}" alt="Grade {g} {lbl}" style="width:54px; height:34px; object-fit:contain; border-radius:6px;" />'
+            f'<img src="{uri}" alt="Grade {g} {lbl}" />'
             if uri else _banana_stage_svg(g)
         )
-        b_col = gt["primary"] if is_act else "#E2E8E4"
-        b_w = "2px" if is_act else "1px"
-        bg_col = gt["tint"] if is_act else "#F8FAF9"
         cls = "ripeness-tile active" if is_act else "ripeness-tile inactive"
+        tile_style = f' style="border:2px solid {gt_g["primary"]};"' if is_act else ""
+        title_col = gt_g["text"] if is_act else "#334155"
+        sub_col = gt_g["text"] if is_act else "#475569"
+        now_html = (
+            f'<span class="ripeness-now" style="color:{gt_g["text"]}; background:{gt_g["tint"]};">Now</span>'
+            if is_act else '<span style="height:20px; display:inline-block;"></span>'
+        )
         tiles.append(
-            f'<div class="{cls}" style="border:{b_w} solid {b_col}; background:{bg_col};">'
+            f'<div class="{cls}"{tile_style}>'
+            f'{now_html}'
             f'<div class="ripeness-vis">{vis_html}</div>'
-            f'<div class="ripeness-grade" style="color:{gt["text"] if is_act else "#334155"};">Grade {g}</div>'
-            f'<div class="ripeness-label" style="color:{gt["text"] if is_act else "#475569"};">{lbl}</div>'
+            f'<div class="ripeness-grade" style="color:{title_col};">Grade {g}</div>'
+            f'<div class="ripeness-label" style="color:{sub_col};">{lbl}</div>'
             f'</div>'
         )
     return (
         f'<div style="padding-top:12px; border-top:1px solid #E2E8E4;">'
         f'<div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">'
-        f'<span style="font-size:0.75rem; font-weight:700; color:#475569;">Color reference</span>'
+        f'<span style="font-size:13px; font-weight:700; color:#475569;">Color reference</span>'
         f'<span class="kpi-tip" tabindex="0" data-tip="Visual reference only. Grade is predicted from temperature, humidity, and gas readings." aria-label="Info">?</span>'
         f'</div>'
         f'<div class="ripeness-strip">{"".join(tiles)}</div>'
@@ -1425,24 +1732,44 @@ def _render_banana_ripeness_strip(active_grade: str) -> str:
     )
 
 
-def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
-    if df.empty or "BatchID" not in df.columns:
-        if st.session_state.get("data_source") == SRC_UPLOAD:
-            st.info("No trial file uploaded yet. Switch to Management Mode → **Upload file** to load a `.csv`/`.json` log, or switch Dataset back to **Live (Supabase)**.")
-        else:
-            err = st.session_state.get("_sb_error", "")
-            detail = f" ({err})" if err else ""
-            st.warning(f"Could not fetch live Supabase readings{detail}. Click **Refresh** or switch to Management Mode → **Upload file**.")
-        return
-    _, n_cooled, n_control = summarize_batch_counts(df)
-    crates = _pick_farmer_crates(df, weights)
-    if not crates:
-        st.warning("No cooled AgroCool vault batches found in the active dataset. Switch to Management Mode to inspect control batches.")
-        return
-    for idx, item in enumerate(crates):
-        item["orig_idx"] = idx
+def _switch_farmer_page_mode(target_mode: str) -> None:
+    st.session_state.farmer_page_mode = target_mode
+    if target_mode == "Real Data":
+        st.session_state.farmer_grade_preview_on = False
 
-    # Keep cooled crates in ascending order; urgent Grade C/D cards are highlighted in red
+
+def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
+    # Two clean Farmer Mode page versions: Real Data vs Demo Data (1-click toggle at right end of filter bar)
+    page_mode = st.session_state.get("farmer_page_mode", "Real Data")
+    is_demo_page = page_mode == "Demo Data"
+
+    if is_demo_page:
+        crates, df_active = _build_farmer_demo_crates()
+        sales_state_key = "farmer_demo_sales"
+        empty_state_key = "farmer_demo_empty_crates"
+    else:
+        sales_state_key = "farmer_sales"
+        empty_state_key = "farmer_empty_crates"
+        if df.empty or "BatchID" not in df.columns:
+            if st.session_state.get("data_source") == SRC_UPLOAD:
+                st.info("No trial file uploaded yet. Switch to Management Mode → **Upload file** to load a `.csv`/`.json` log, or switch Dataset back to **Live (Supabase)**.")
+            else:
+                err = st.session_state.get("_sb_error", "")
+                detail = f" ({err})" if err else ""
+                st.warning(f"Could not fetch live Supabase readings{detail}. Click **Refresh** or switch to Management Mode → **Upload file**.")
+            return
+        crates = _pick_farmer_crates(df, weights)
+        df_active = df
+        if not crates:
+            st.warning("No cooled AgroCool vault batches found in the active dataset. Switch to Management Mode to inspect control batches.")
+            return
+        for idx, item in enumerate(crates):
+            item["orig_idx"] = idx
+
+    # Append any new crates started via "Start New Batch"
+    crates, df_active = _append_added_farmer_crates(crates, df_active, page_mode)
+
+    # Keep cooled crates in ascending order; urgent Grade C/D cards are highlighted
     crates_sorted = crates
 
     n_urgent = sum(1 for it in crates_sorted if it["ctx"]["grade"] in ("C", "D"))
@@ -1480,143 +1807,289 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
 
     sel = crates[active_idx]
     ctx = sel["ctx"]
-    preview_on = bool(st.session_state.get("farmer_grade_preview_on", False))
+    preview_on = is_demo_page and bool(st.session_state.get("farmer_grade_preview_on", False))
     active_grade_for_theme = (
         classify_grade(float(st.session_state.get("farmer_grade_preview_rem_h", 64.0)))
         if preview_on else ctx["grade"]
     )
-    gt = FARMER_GRADE_THEMES.get(active_grade_for_theme, FARMER_GRADE_THEMES["A"])
+    gt_green = FARMER_GRADE_THEMES["A"]
+    gt_decision = FARMER_GRADE_THEMES.get(active_grade_for_theme, gt_green)
 
-    # Dynamic Full-Page 4-Grade Theme (Farmer Mode ONLY — Management Mode untouched)
+    # Fixed Grade-A Green Page Theme; ONLY Primary Decision card shifts border/accent color for Grades B-D
     st.markdown(
         f'<style>'
         f':root {{'
-        f'  --grade-primary:{gt["primary"]}; --grade-accent:{gt["accent"]}; --grade-text:{gt["text"]};'
-        f'  --grade-tint:{gt["tint"]}; --grade-border:{gt["border"]}; --grade-card-border:{gt["card_border"]};'
-        f'  --grade-bg:{gt["bg"]}; --grade-wash:{gt["wash"]};'
+        f'  --grade-primary:{gt_green["primary"]}; --grade-accent:{gt_green["accent"]}; --grade-text:{gt_green["text"]};'
+        f'  --grade-tint:{gt_green["tint"]}; --grade-border:{gt_green["border"]}; --grade-card-border:#E2E8E4;'
+        f'  --grade-bg:{gt_green["bg"]}; --grade-wash:{gt_green["wash"]};'
         f'}}'
         f'.stApp {{'
         f'  background:var(--grade-bg) !important;'
         f'  background-image:radial-gradient(circle at 10% 4%, var(--grade-wash), transparent 48%),'
         f'                   radial-gradient(circle at 90% 96%, var(--grade-wash), transparent 46%) !important;'
-        f'  transition:background-color 250ms ease !important;'
         f'}}'
-        f'.ag-navbar {{ border-color:var(--grade-card-border) !important; transition:border-color 250ms ease !important; }}'
-        f'.ag-navbar::before {{ background:var(--grade-primary) !important; transition:background-color 250ms ease !important; }}'
-        f'.crate-card.active {{ border:2px solid var(--grade-primary) !important; background:var(--grade-tint) !important; transition:background-color 250ms ease, border-color 250ms ease !important; }}'
+        f'.ag-navbar {{ border-color:#E2E8E4 !important; }}'
+        f'.ag-navbar::before {{ background:var(--grade-primary) !important; }}'
+        f'.crate-card.active {{ border:2px solid {gt_decision["primary"]} !important; background:{gt_decision["tint"]} !important; box-shadow:0 2px 8px rgba(15,23,42,0.035) !important; transition:border-color 250ms ease, background-color 250ms ease !important; }}'
         f'.cf-pill.active:not(.urgent-pill) {{ background:var(--grade-primary) !important; border-color:var(--grade-primary) !important; color:#FFFFFF !important; }}'
-        f'.st-key-farmer_decision_card {{ border:1.5px solid var(--grade-primary) !important; transition:border-color 250ms ease !important; }}'
-        f'.st-key-farmer_snapshot_card, .st-key-farmer_roi_card, .st-key-farmer_bento_0, .st-key-farmer_bento_1, .st-key-farmer_bento_2 {{'
-        f'  border:1px solid var(--grade-card-border) !important; transition:border-color 250ms ease !important;'
+        f'.st-key-farmer_decision_card {{ border:2px solid {gt_decision["primary"]} !important; transition:border-color 250ms ease !important; }}'
+        f'.st-key-farmer_snapshot_card, .st-key-farmer_roi_card, .st-key-farmer_bento_0, .st-key-farmer_bento_1, .st-key-farmer_bento_2, .st-key-farmer_earnings_card {{'
+        f'  border:1px solid #E2E8E4 !important;'
         f'}}'
+        f'.st-key-farmer_crate_strip_card {{'
+        f'  background:#FFFFFF !important; border:1px solid #E2E8E4 !important; border-left:4px solid #15803D !important;'
+        f'  border-radius:14px !important; padding:16px 20px 18px 20px !important;'
+        f'  box-shadow:0 2px 8px rgba(15,23,42,0.035) !important;'
+        f'}}'
+        f'.st-key-farmer_crate_strip_card > [data-testid="stVerticalBlock"] {{ gap:4px !important; padding-bottom:4px !important; }}'
         f'</style>',
         unsafe_allow_html=True,
     )
-    trust_lbl, is_live_pulse = _format_updated_ago(df, ctx["batch"])
-    is_preview_data = bool(st.session_state.get("_is_preview_data"))
-    if is_preview_data:
-        sb_status = f'<span style="color:#D97706;">●</span> Preview Data (Not Live) · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
-    elif st.session_state.data_source == SRC_LIVE and st.session_state.get("_sb_online"):
-        sb_status = f'<span style="color:#15803D;">●</span> Live Supabase · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
-    else:
-        sb_status = f'<span style="color:#D97706;">●</span> Uploaded trial · {len(df)} readings · {n_cooled} cooled ({n_control} control in Management)'
 
-    render_preview_data_banner()
+    _sale_toast = st.session_state.pop("_sale_toast_msg", None)
+    if _sale_toast:
+        st.toast(_sale_toast)
+    if st.session_state.pop("_live_new_row_toast", False):
+        st.toast("New reading received from Supabase — view updated.")
 
-    # --- Top Row: Grade Filter Pills + Grade Preview + Start New Batch ---
-    cards_html = []
-    for item in visible_crates:
-        c_ctx = item["ctx"]
-        g = c_ctx["grade"]
-        is_urgent = g in ("C", "D")
-        cls_parts = ["crate-card"]
-        if is_urgent:
-            cls_parts.append("urgent")
-        if item["orig_idx"] == active_idx:
-            cls_parts.append("active")
-        item_trust, item_live = _format_updated_ago(df, c_ctx["batch"])
-        dot_cls = "live-dot-pulse" if item_live else ""
-        dot_col = "#15803D" if item_live else "#D97706"
-        pill_bg = "#F0FDF4" if item_live else "#FEF3C7"
-        pill_fg = "#166534" if item_live else "#92400E"
-        cards_html.append(
-            f'<div class="{" ".join(cls_parts)}" data-ag-action="farmer_crate_{item["orig_idx"]}" role="button" tabindex="0">'
-            f'<div><div class="crate-id" style="font-size:0.75rem; color:#475569;">{item["crate_id"]} · {c_ctx["batch"]}</div>'
-            f'<div class="crate-crop" style="font-size:1.0rem;">{item["crop_short"]} · {item["weight_kg"]:.1f} kg</div></div>'
-            f'<span class="crate-pill" style="display:inline-flex; align-items:center; gap:7px; background:{pill_bg}; color:{pill_fg}; font-size:0.75rem;">'
-            f'<span class="{dot_cls}" style="width:7px; height:7px; border-radius:50%; background:{dot_col}; display:inline-block;"></span>'
-            f'{item_trust}</span>'
-            f'</div>'
+    is_preview_data = is_demo_page or bool(st.session_state.get("_is_preview_data"))
+    active_crate = crates[active_idx]
+    crate_is_empty = bool(st.session_state.get(empty_state_key, {}).get(active_idx, False))
+
+    # Keep orange PREVIEW DATA (NOT LIVE) banner untouched (DO NOT TOUCH)
+    if is_demo_page:
+        st.markdown(
+            '<div style="background:#FFFBEB; border:1px solid #F59E0B; border-left:5px solid #D97706; '
+            'border-radius:12px; padding:10px 14px; margin:0 0 12px 0; display:flex; align-items:center; '
+            'justify-content:space-between; flex-wrap:wrap; gap:8px;">'
+            '<div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">'
+            '<span style="background:#FEF3C7; color:#92400E; border:1px solid #FCD34D; border-radius:999px; '
+            'padding:2px 10px; font-size:13px; font-weight:800; letter-spacing:0.04em; text-transform:uppercase;">'
+            'Demo Data</span>'
+            '<span style="font-size:13px; color:#78350F; font-weight:600;">'
+            'Interactive 4-crate showcase (Grades A–D) with sample earnings. Click Live Data for real Supabase telemetry.</span>'
+            '</div></div>',
+            unsafe_allow_html=True,
         )
+    else:
+        render_preview_data_banner()
 
-    bar_l, bar_prev, bar_r = st.columns([3.2, 1.05, 1.15], gap="small", vertical_alignment="center")
+    # Filter chips row (left) + Live Refresh (Demo page ONLY) + 1-click Demo / Live Data switch button (far right)
+    updated_ago_str = _format_updated_ago_short(df_active, ctx["batch"])
+    if is_demo_page:
+        bar_l, bar_demo_ctrl, bar_switch = st.columns([3.85, 1.25, 1.05], gap="small", vertical_alignment="center")
+    else:
+        bar_l, bar_switch = st.columns([5.10, 0.95], gap="small", vertical_alignment="center")
+
     with bar_l:
         st.markdown(
             f'<div class="crate-filter-bar" style="margin-bottom:0;">'
             f'<div class="crate-filter-pills">{filter_pills_html}</div>'
-            f'<div style="font-size:0.76rem; color:var(--muted); font-weight:600;">{sb_status}</div>'
             f'</div>',
             unsafe_allow_html=True,
         )
-    active_crate = crates[active_idx]
-    preview_on = bool(st.session_state.get("farmer_grade_preview_on", False))
-    with bar_prev:
-        prev_lbl = "Grade Preview · On" if preview_on else "Grade Preview"
-        with st.popover(prev_lbl, use_container_width=True):
-            st.toggle(
-                "Enable Grade Preview",
-                key="farmer_grade_preview_on",
-                help="Walk through Grades A, B, C, and D for judge demos without modifying live data.",
-            )
-            cur_prev_on = bool(st.session_state.get("farmer_grade_preview_on", False))
-            st.slider(
-                "Remaining shelf-life hours",
-                min_value=0.0,
-                max_value=80.0,
-                step=0.5,
-                key="farmer_grade_preview_rem_h",
-                disabled=not cur_prev_on,
-                help="Grade A ≥ 48 h · Grade B 24–48 h · Grade C 8–24 h · Grade D < 8 h",
-            )
-            q1, q2, q3, q4 = st.columns(4, gap="small")
-            q1.button("A", key="gp_jump_a", use_container_width=True, on_click=_set_grade_preview, args=(64.0,), help="Grade A · Fresh (64 h)")
-            q2.button("B", key="gp_jump_b", use_container_width=True, on_click=_set_grade_preview, args=(34.0,), help="Grade B · Sell Soon (34 h)")
-            q3.button("C", key="gp_jump_c", use_container_width=True, on_click=_set_grade_preview, args=(14.0,), help="Grade C · Urgent (14 h)")
-            q4.button("D", key="gp_jump_d", use_container_width=True, on_click=_set_grade_preview, args=(4.0,), help="Grade D · Spoiling (4 h)")
-            st.caption("Walkthrough simulation only — does not change live Supabase readings or crate controls.")
+    if is_demo_page:
+        with bar_demo_ctrl:
+            with st.container(key="farmer_demo_menu"):
+                with st.popover("Live Refresh", use_container_width=True):
+                    st.markdown("**Live Refresh**")
+                    demo_auto_on = st.toggle(
+                        "Auto-refresh",
+                        key="live_auto_refresh",
+                        help="Checks Supabase every 3s/15s/30s using a 1-row marker query. Updates the page only when a new reading arrives (no flicker).",
+                    )
+                    st.selectbox(
+                        "Interval",
+                        ["3s", "15s", "30s"],
+                        key="live_refresh_interval",
+                        disabled=not demo_auto_on,
+                    )
+                    if st.button("Refresh", key="farmer_manual_refresh", use_container_width=True):
+                        fetch_supabase_readings.clear()
+                        st.session_state.pop("_live_marker", None)
+                        st.session_state._live_last_checked = datetime.now().strftime("%H:%M:%S")
+                        st.rerun()
+                    if not demo_auto_on:
+                        st.caption("Auto-refresh off · Turn ON for 3s live pitch updates")
+                    else:
+                        st.caption(f"Auto-refresh active ({st.session_state.get('live_refresh_interval', '30s')})")
+                    st.divider()
+                    st.markdown("**Grade Preview**")
+                    st.toggle(
+                        "Enable Grade Preview",
+                        key="farmer_grade_preview_on",
+                        help="Walk through Grades A, B, C, and D for judge demos without modifying live data.",
+                    )
+                    cur_prev_on = bool(st.session_state.get("farmer_grade_preview_on", False))
+                    st.slider(
+                        "Remaining shelf-life hours",
+                        min_value=0.0,
+                        max_value=80.0,
+                        step=0.5,
+                        key="farmer_grade_preview_rem_h",
+                        disabled=not cur_prev_on,
+                        help="Grade A >= 48 h · Grade B 24-48 h · Grade C 8-24 h · Grade D < 8 h",
+                    )
+                    q1, q2, q3, q4 = st.columns(4, gap="small")
+                    q1.button("A", key="gp_jump_a", use_container_width=True, on_click=_set_grade_preview, args=(64.0,), help="Grade A · Fresh (64 h)")
+                    q2.button("B", key="gp_jump_b", use_container_width=True, on_click=_set_grade_preview, args=(34.0,), help="Grade B · Sell Soon (34 h)")
+                    q3.button("C", key="gp_jump_c", use_container_width=True, on_click=_set_grade_preview, args=(14.0,), help="Grade C · Urgent (14 h)")
+                    q4.button("D", key="gp_jump_d", use_container_width=True, on_click=_set_grade_preview, args=(4.0,), help="Grade D · Spoiling (4 h)")
+        with bar_switch:
+            with st.container(key="farmer_page_toggle"):
+                st.button(
+                    "Live Data",
+                    icon=":material/sensors:",
+                    key="farmer_switch_to_live_btn",
+                    on_click=_switch_farmer_page_mode,
+                    args=("Real Data",),
+                    use_container_width=True,
+                )
+    else:
+        with bar_switch:
+            with st.container(key="farmer_page_toggle"):
+                st.button(
+                    "Demo",
+                    icon=":material/science:",
+                    key="farmer_switch_to_demo_btn",
+                    on_click=_switch_farmer_page_mode,
+                    args=("Demo Data",),
+                    use_container_width=True,
+                )
 
-    with bar_r:
-        with st.popover("+ Start New Batch", use_container_width=True):
-            st.markdown(f"**{active_crate['crate_id']} · {active_crate['crop_short']} ({active_crate['weight_kg']:.1f} kg)**")
-            st.caption("Reset storage clock to start of cooled trial with initial field heat exposure.")
-            intake_opts = [
-                "Freshly Picked — starts at 0 °C·h",
-                "1-Day Old — ~24 h ambient exposure, +740 °C·h",
-            ]
-            default_opt = 1 if active_crate["intake_mode"] == "day_old" else 0
-            choice = st.radio(
-                "Produce condition at intake",
-                intake_opts,
-                index=default_opt,
-                key=f"intake_radio_{active_idx}",
+    # Background auto-refresh poller (Demo page ONLY)
+    if (
+        is_demo_page
+        and bool(st.session_state.get("live_auto_refresh", True))
+        and not preview_on
+    ):
+        _iv = st.session_state.get("live_refresh_interval", "30s")
+        with st.container(key="farmer_bg_poller"):
+            if _iv == "3s":
+                _live_poller_3s()
+            elif _iv == "15s":
+                _live_poller_15s()
+            else:
+                _live_poller_30s()
+
+    # Crate strip: crisp white card with 4px left green bar, single status/sync pill (no duplicate preview warning), and filled-green "+ New Batch"
+    if is_demo_page:
+        strip_status_txt = f"Demo showcase · {len(crates)} crates"
+        strip_dot_col = "#15803D"
+        strip_pill_bg, strip_pill_fg, strip_pill_bd = "#F0FDF4", "#166534", "#BBF7D0"
+        dot_cls = ""
+    else:
+        _, item_live = _format_updated_ago(df_active, ctx["batch"])
+        strip_status_txt = f"Live · {updated_ago_str}" if item_live else updated_ago_str
+        strip_dot_col = "#15803D" if item_live else "#64748B"
+        strip_pill_bg = "#F0FDF4" if item_live else "#F8FAF9"
+        strip_pill_fg = "#166534" if item_live else "#475569"
+        strip_pill_bd = "#BBF7D0" if item_live else "#E2E8E4"
+        dot_cls = "live-dot-pulse" if item_live else ""
+
+    crate_crop_line = "Crate empty" if crate_is_empty else f"{sel['crop_short']} · {sel['weight_kg']:.1f} kg"
+    with st.container(border=True, key="farmer_crate_strip_card"):
+        cs_info, cs_tag, cs_btn = st.columns([3.15, 1.45, 1.15], gap="small", vertical_alignment="center")
+        cs_info.markdown(
+            f'<div><div class="crate-id" style="font-size:13px; color:#475569;">{sel["crate_id"]} · {ctx["batch"]}</div>'
+            f'<div class="crate-crop" style="font-size:1.05rem; color:#0F172A;">{crate_crop_line}</div></div>',
+            unsafe_allow_html=True,
+        )
+        cs_tag.markdown(
+            f'<div style="display:flex; justify-content:flex-end;">'
+            f'<span class="crate-pill" style="display:inline-flex; align-items:center; gap:7px; background:{strip_pill_bg}; color:{strip_pill_fg}; border:1px solid {strip_pill_bd}; font-size:13px;">'
+            f'<span class="{dot_cls}" style="width:7px; height:7px; border-radius:50%; background:{strip_dot_col}; display:inline-block;"></span>'
+            f'{strip_status_txt}</span></div>',
+            unsafe_allow_html=True,
+        )
+        with cs_btn:
+            with st.container(key="farmer_start_batch_btn"):
+                with st.popover("+ New Batch", use_container_width=True):
+                    next_num = len(crates) + 1
+                    st.markdown(f"**Add Crate {next_num:02d} · New Batch**")
+                    st.caption("Creates a new crate box with initial simulated sensor readings.")
+                    fruit_in = st.text_input(
+                        "Fruit",
+                        value="Banana",
+                        key=f"intake_fruit_{page_mode}_{next_num}",
+                    )
+                    weight_in = st.number_input(
+                        "Weight (kg)",
+                        min_value=0.1,
+                        max_value=50.0,
+                        value=7.5,
+                        step=0.5,
+                        format="%.1f",
+                        key=f"intake_weight_{page_mode}_{next_num}",
+                    )
+                    intake_opts = [
+                        "Freshly Picked — starts at 0 °C·h",
+                        "1-Day Old — ~24 h ambient exposure, +740 °C·h",
+                    ]
+                    choice = st.radio(
+                        "Produce condition at intake",
+                        intake_opts,
+                        index=0,
+                        key=f"intake_radio_{page_mode}_{next_num}",
+                    )
+                    can_add_more = len(crates) < 12
+                    if not can_add_more:
+                        st.caption("Maximum of 12 crates reached.")
+                    if st.button(
+                        "Confirm & Start Batch",
+                        key=f"confirm_intake_{page_mode}_{next_num}",
+                        type="primary",
+                        disabled=not can_add_more,
+                        use_container_width=True,
+                    ):
+                        is_day_old = choice.startswith("1-Day Old")
+                        clean_fruit = fruit_in.strip() or "Banana"
+                        slug = "".join(ch for ch in clean_fruit if ch.isalnum())[:12] or "Batch"
+                        added_map = dict(st.session_state.get("farmer_added_crates", {"Real Data": [], "Demo Data": []}))
+                        mode_list = list(added_map.get(page_mode, []))
+                        mode_list.append({
+                            "batch_id": f"B{next_num:02d}_{slug}",
+                            "fruit": clean_fruit,
+                            "weight_kg": round(float(weight_in), 2),
+                            "intake_mode": "day_old" if is_day_old else "fresh",
+                            "thermal_offset": 740.0 if is_day_old else 0.0,
+                            "created_at": datetime.now().isoformat(timespec="seconds"),
+                        })
+                        added_map[page_mode] = mode_list
+                        st.session_state.farmer_added_crates = added_map
+                        new_idx = len(crates)
+                        st.session_state.farmer_crate_idx = new_idx
+                        st.session_state.farmer_grade_filter = "all"
+                        st.session_state[empty_state_key][new_idx] = False
+                        st.session_state._sale_toast_msg = f"Added Crate {next_num:02d} · {clean_fruit} ({float(weight_in):.1f} kg)"
+                        st.rerun()
+                    added_for_mode = st.session_state.get("farmer_added_crates", {}).get(page_mode, [])
+                    if added_for_mode:
+                        if st.button("Remove Added Crates", key=f"clear_added_crates_{page_mode}", use_container_width=True):
+                            added_map = dict(st.session_state.get("farmer_added_crates", {"Real Data": [], "Demo Data": []}))
+                            added_map[page_mode] = []
+                            st.session_state.farmer_added_crates = added_map
+                            st.session_state.farmer_crate_idx = 0
+                            st.rerun()
+
+    # Multi-crate switcher (always visible in Demo Data with 4 Grade A-D crates, or when >1 real crate exists)
+    if len(visible_crates) > 1:
+        cards_html = []
+        for item in visible_crates:
+            c_ctx = item["ctx"]
+            g = c_ctx["grade"]
+            g_t = FARMER_GRADE_THEMES.get(g, FARMER_GRADE_THEMES["A"])
+            cls_parts = ["crate-card"]
+            if item["orig_idx"] == active_idx:
+                cls_parts.append("active")
+            cards_html.append(
+                f'<div class="{" ".join(cls_parts)}" data-ag-action="farmer_crate_{item["orig_idx"]}" role="button" tabindex="0">'
+                f'<div><div class="crate-id" style="font-size:13px; color:#475569;">{item["crate_id"]}</div>'
+                f'<div class="crate-crop" style="font-size:0.95rem;">{item["crop_short"]} · {item["weight_kg"]:.1f} kg</div></div>'
+                f'<span class="crate-pill" style="background:{g_t["tint"]}; color:{g_t["text"]}; border:1px solid {g_t["border"]}; font-size:13px;">Grade {g} · {int(round(c_ctx["pred_rem"]))}h</span>'
+                f'</div>'
             )
-            if st.button("Confirm & Start Batch", key=f"confirm_intake_{active_idx}", use_container_width=True):
-                is_day_old = choice.startswith("1-Day Old")
-                st.session_state.farmer_intake_mode[active_idx] = "day_old" if is_day_old else "fresh"
-                st.session_state.farmer_thermal_offset[active_idx] = 740.0 if is_day_old else 0.0
-                st.rerun()
-            if active_crate["intake_mode"] is not None:
-                if st.button("Restore Demo Crate", key=f"restore_intake_{active_idx}", use_container_width=True):
-                    st.session_state.farmer_intake_mode[active_idx] = None
-                    st.session_state.farmer_thermal_offset[active_idx] = 0.0
-                    st.rerun()
-
-    render_live_refresh_controls(
-        key_prefix="farmer",
-        paused_reason="Grade Preview active" if preview_on else None,
-    )
-
-    st.markdown(f'<div class="crate-strip">{"".join(cards_html)}</div>', unsafe_allow_html=True)
+        st.markdown(f'<div class="crate-strip">{"".join(cards_html)}</div>', unsafe_allow_html=True)
 
     sel = crates[active_idx]
     ctx = sel["ctx"]
@@ -1686,7 +2159,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         rh_word, rh_pill_cls = "Humid", "badge-red"
 
     # Real-data-only sparklines from active batch telemetry (hidden cleanly if <2 points)
-    active_b_df = df[df["BatchID"] == ctx["batch"]].reset_index(drop=True)
+    active_b_df = df_active[df_active["BatchID"] == ctx["batch"]].reset_index(drop=True)
     temp_spark_svg = _render_inline_sparkline(
         active_b_df["Temp"].tolist() if "Temp" in active_b_df.columns else [],
         ideal_low=22.0,
@@ -1706,7 +2179,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             with st.container(border=True, key="farmer_snapshot_card"):
                 hero_ctx = dict(ctx_live)
                 hero_ctx["batch"] = f"{sel['crate_id']} · {sel['crop_short']}"
-                render_3d(hero_ctx, 298, produce_kg=sel["weight_kg"], viewer_mode="farmer_compact")
+                render_3d(hero_ctx, 246, produce_kg=sel["weight_kg"], viewer_mode="farmer_compact")
 
                 st.markdown(
                     f'<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:6px;">'
@@ -1787,7 +2260,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                                     on_click=_exit_grade_preview,
                                 )
                             elif is_manual:
-                                if st.button("Reset to ML Auto", key=f"reset_ml_auto_top_{active_idx}", use_container_width=True):
+                                if st.button("Reset to Auto", key=f"reset_ml_auto_top_{active_idx}", use_container_width=True):
                                     st.session_state.farmer_fan_override[active_idx] = "Auto"
                                     st.session_state.farmer_pump_override[active_idx] = "Auto"
                                     st.session_state.farmer_pump_last_pulse_sec[active_idx] = 0
@@ -1796,74 +2269,40 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 else:
                     st.markdown(
                         f'<div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">'
-                        f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.75rem; color:#334155;">Primary Decision</div>'
+                        f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155;">Primary Decision</div>'
                         f'<div style="display:flex; flex-wrap:wrap; align-items:center; gap:8px;">'
-                        f'<span class="led-pill" style="margin-top:0; font-size:0.75rem; color:#334155;">'
+                        f'<span class="led-pill" style="margin-top:0; font-size:13px; color:#334155;">'
                         f'<span class="led-dot {led_pulse_cls}" style="background:{led_col};"></span>Crate light</span>'
                         f'{ctrl_badge_html}{intake_badge_html}</div></div>',
                         unsafe_allow_html=True,
                     )
 
-                st.markdown(
-                    f'<div>'
-                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:18px; flex-wrap:wrap; margin:4px 0 10px 0;">'
-                    f'<div style="flex:1; min-width:210px;">'
-                    f'<div style="display:flex; align-items:baseline; gap:8px;">'
-                    f'<span style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:clamp(2.6rem,4.2vw,3.4rem); font-weight:800; color:#0F172A; letter-spacing:-0.03em; line-height:1;">~{whole_hrs}</span>'
-                    f'<span style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:1.35rem; font-weight:500; color:#475569;">hrs</span>'
-                    f'</div>'
-                    f'<div style="font-size:clamp(1.4rem,2.1vw,1.68rem); font-weight:800; color:#0F172A; line-height:1.2; margin-top:8px; letter-spacing:-0.02em;">{short_action}</div>'
-                    f'</div>'
-                    f'{ring_svg_html}'
-                    f'</div>'
-                    f'{ripeness_html}'
-                    f'</div>',
-                    unsafe_allow_html=True,
-                )
-
-            # Level 2 Card: Balanced EST. CRATE VALUE & NET GAIN (Left value + Right Open vs AgroCool comparison mini-bar)
-            roi_help_tip = (
-                f"Gross gain RM {farmer_roi['gross_benefit_batch']:.2f} − OPEX RM {farmer_roi['opex_per_batch']:.2f}/batch · "
-                f"{sel['weight_kg']:.1f} kg {sel['crop_short']} (RM {farmer_roi['p_batch_achieved']:.2f}/kg). Click for full formula."
-            )
-            with st.container(border=True, key="farmer_roi_card"):
-                net_gain = farmer_roi["net_protected_gain_batch"]
-                gain_bg = gt_act["tint"] if net_gain >= 0 else "#FEE2E2"
-                gain_fg = gt_act["text"] if net_gain >= 0 else "#B91C1C"
-                gain_sign = "+" if net_gain >= 0 else "-"
-                open_val = max(0.0, float(farmer_roi["open_crate_rev_batch"]))
-                agro_val = max(0.0, float(farmer_roi["est_crate_value_batch"]))
-                max_bar_val = max(open_val, agro_val, 1.0)
-                open_bar_pct = int(round((open_val / max_bar_val) * 100.0))
-                agro_bar_pct = int(round((agro_val / max_bar_val) * 100.0))
-
-                fh_l, fh_r = st.columns([0.90, 0.10], vertical_alignment="center")
-                fh_l.markdown(
-                    '<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.75rem; color:#334155;">Est. Crate Value &amp; Net Gain</div>',
-                    unsafe_allow_html=True,
-                )
-                if fh_r.button("?", key="roi_help_farmer_batch", help=roi_help_tip):
-                    show_farmer_roi_dialog(farmer_roi, sel["crate_id"], sel["crop_short"])
-
-                st.markdown(
-                    f'<div style="display:grid; grid-template-columns:1.05fr 0.95fr; gap:18px; align-items:center; margin-top:4px;">'
-                    f'<div>'
-                    f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:2.05rem; font-weight:800; color:#0F172A; line-height:1.08;">RM {agro_val:.2f}</div>'
-                    f'<div class="micro-roi-gain" style="margin-top:8px; font-size:0.80rem; padding:5px 11px; background:{gain_bg}; color:{gain_fg}; border:1px solid {gt_act["border"]};">'
-                    f'{gain_sign}RM {abs(net_gain):.2f} vs open crate</div>'
-                    f'</div>'
-                    f'<div style="border-left:1px solid #E2E8E4; padding-left:16px; display:flex; flex-direction:column; gap:8px;">'
-                    f'<div><div style="display:flex; justify-content:space-between; font-size:0.75rem; font-weight:700; color:#475569; margin-bottom:3px;">'
-                    f'<span>Open crate</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {open_val:.2f}</span></div>'
-                    f'<div style="width:100%; height:7px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
-                    f'<div class="care-fill" style="width:{open_bar_pct}%; height:100%; background:#CBD5E1; border-radius:999px;"></div></div></div>'
-                    f'<div><div style="display:flex; justify-content:space-between; font-size:0.75rem; font-weight:700; color:{gt_act["text"]}; margin-bottom:3px;">'
-                    f'<span>AgroCool</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {agro_val:.2f}</span></div>'
-                    f'<div style="width:100%; height:7px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
-                    f'<div class="care-fill" style="width:{agro_bar_pct}%; height:100%; background:{gt_act["primary"]}; border-radius:999px;"></div></div></div>'
-                    f'</div></div>',
-                    unsafe_allow_html=True,
-                )
+                if crate_is_empty:
+                    st.markdown(
+                        f'<div style="padding:26px 4px 18px 4px;">'
+                        f'<div style="font-size:28px; font-weight:700; color:#0F172A; line-height:1.25; letter-spacing:-0.02em;">'
+                        f'Crate is empty. Start a new batch when you are ready to load.</div>'
+                        f'<div style="font-size:13px; color:#475569; margin-top:10px;">Use the green Start New Batch button above to begin tracking a new harvest.</div>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                else:
+                    st.markdown(
+                        f'<div>'
+                        f'<div style="display:flex; justify-content:space-between; align-items:center; gap:18px; flex-wrap:wrap; margin:4px 0 10px 0;">'
+                        f'<div style="flex:1; min-width:210px;">'
+                        f'<div style="font-size:30px; font-weight:700; color:#0F172A; line-height:1.18; letter-spacing:-0.02em;">{short_action}</div>'
+                        f'<div style="display:flex; align-items:baseline; gap:6px; margin-top:8px;">'
+                        f'<span style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:1.85rem; font-weight:800; color:#334155; letter-spacing:-0.02em; line-height:1;">~{whole_hrs}</span>'
+                        f'<span style="font-family:\'Plus Jakarta Sans\',sans-serif; font-size:1.05rem; font-weight:600; color:#475569;">hrs left</span>'
+                        f'</div>'
+                        f'</div>'
+                        f'{ring_svg_html}'
+                        f'</div>'
+                        f'{ripeness_html}'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
 
     st.write("")
 
@@ -1880,15 +2319,15 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 fan_state_txt = "Auto" if fan_ov == "Auto" else f"{fan_ov} · Manual"
                 pump_state_txt = "Auto" if pump_ov == "Auto" else ("ON · Manual" if pump_ov == "Pump ON" else "OFF · Manual")
                 pump_high_rh_warn = (pump_ov == "Pump ON") and (rh > 92.0)
-                ctrl_hdr_txt = "Manual override active" if is_manual else "ML Auto active · No action needed"
-                ctrl_hdr_bg = "#FEF3C7" if is_manual else gt_act["tint"]
-                ctrl_hdr_fg = "#92400E" if is_manual else gt_act["text"]
-                ctrl_hdr_bd = "#FDE68A" if is_manual else gt_act["border"]
+                ctrl_hdr_txt = "Manual override active" if is_manual else "Crate is looking after itself"
+                ctrl_hdr_bg = "#FEF3C7" if is_manual else gt_green["tint"]
+                ctrl_hdr_fg = "#92400E" if is_manual else gt_green["text"]
+                ctrl_hdr_bd = "#FDE68A" if is_manual else gt_green["border"]
 
                 st.markdown(
-                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; white-space:nowrap;">Control Panel</div>'
-                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'<div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">'
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; white-space:nowrap;">Control Panel</div>'
+                    f'<span style="font-size:13px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; '
                     f'background:{ctrl_hdr_bg}; color:{ctrl_hdr_fg}; border:1px solid {ctrl_hdr_bd};">{ctrl_hdr_txt}</span>'
                     f'</div>',
                     unsafe_allow_html=True,
@@ -1904,11 +2343,11 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 with fr_r:
                     with st.popover("Fan Control", use_container_width=True):
                         is_fan_manual = fan_ov != "Auto"
-                        fan_mode_tag = "ML Auto" if not is_fan_manual else f"Manual ({fan_ov})"
+                        fan_mode_tag = "Auto" if not is_fan_manual else f"Manual ({fan_ov})"
                         st.markdown(f"**Fan Backup:** `{fan_mode_tag}`")
                         fan_mode_choice = st.radio(
                             "Fan control mode",
-                            ["ML Auto", "Manual"],
+                            ["Auto", "Manual"],
                             index=1 if is_fan_manual else 0,
                             horizontal=True,
                             label_visibility="collapsed",
@@ -1920,17 +2359,17 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             0, 100,
                             value=int(cur_slider_val),
                             step=5,
-                            disabled=(fan_mode_choice == "ML Auto"),
+                            disabled=(fan_mode_choice == "Auto"),
                             key=f"fan_speed_slider_{crate_key_slug}",
                         )
-                        new_fan_ov = "Auto" if fan_mode_choice == "ML Auto" else f"{int(slider_val)}%"
+                        new_fan_ov = "Auto" if fan_mode_choice == "Auto" else f"{int(slider_val)}%"
                         if new_fan_ov != fan_ov:
                             st.session_state.farmer_fan_override[active_idx] = new_fan_ov
                             st.rerun()
                         if fan_mode_choice == "Manual":
-                            st.caption(f"Fan locked to **{int(slider_val)}%**. ML freshness monitoring continues.")
+                            st.caption(f"Fan locked to **{int(slider_val)}%**. Freshness monitoring continues.")
                         else:
-                            st.caption("Managed automatically by Edge-AI.")
+                            st.caption("Managed automatically by the crate.")
 
                 if pump_high_rh_warn:
                     st.markdown(
@@ -1950,7 +2389,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     with pr_r:
                         pump_btn_lbl = "Pump Control !" if pump_high_rh_warn else "Pump Control"
                         with st.popover(pump_btn_lbl, use_container_width=True):
-                            pump_mode_tag = "ML Auto" if pump_ov == "Auto" else f"Manual ({pump_ov})"
+                            pump_mode_tag = "Auto" if pump_ov == "Auto" else f"Manual ({pump_ov})"
                             st.markdown(f"**Pump Backup:** `{pump_mode_tag}`")
                             pump_opts = ["Auto", "Pump ON", "Pump OFF"]
                             pump_choice = st.radio(
@@ -1981,21 +2420,21 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
             with st.container(border=True, key="farmer_bento_1"):
                 maint_status = next_action(ctx_live)
                 maint_ok = maint_status.startswith("All good")
-                maint_bg = gt_act["tint"] if maint_ok else "#FEF3C7"
-                maint_fg = gt_act["text"] if maint_ok else "#92400E"
-                maint_bd = gt_act["border"] if maint_ok else "#FDE68A"
-                w_col = "#DC2626" if water_pct < 10 else ("#D97706" if water_pct < 25 else gt_act["primary"])
-                s_col = "#DC2626" if scrubber_pct < 10 else ("#D97706" if scrubber_pct < 25 else gt_act["accent"])
+                maint_bg = gt_green["tint"] if maint_ok else "#FEF3C7"
+                maint_fg = gt_green["text"] if maint_ok else "#92400E"
+                maint_bd = gt_green["border"] if maint_ok else "#FDE68A"
+                w_col = "#DC2626" if water_pct < 10 else ("#D97706" if water_pct < 25 else gt_green["primary"])
+                s_col = "#DC2626" if scrubber_pct < 10 else ("#D97706" if scrubber_pct < 25 else gt_green["accent"])
 
                 st.markdown(
                     f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; display:flex; align-items:center; white-space:nowrap;">Maintenance<span class="est-pill">Est.</span></div>'
-                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; display:flex; align-items:center; white-space:nowrap;">Maintenance<span class="est-pill">Est.</span></div>'
+                    f'<span style="font-size:13px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; '
                     f'background:{maint_bg}; color:{maint_fg}; border:1px solid {maint_bd};">{maint_status}</span>'
                     f'</div>'
-                    f'<div class="care-row" style="margin-top:12px;"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Water tank</span><span style="color:{gt_act["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
+                    f'<div class="care-row" style="margin-top:12px;"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Water tank</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{water_pct}%; background:{w_col};"></div></div></div>'
-                    f'<div class="care-row"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>KMnO₄ absorber</span><span style="color:{gt_act["text"]}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
+                    f'<div class="care-row"><div class="care-head" style="font-size:13px; color:#334155;"><span>Freshness filter (KMnO₄)</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{scrubber_pct}%; background:{s_col};"></div></div></div>'
                     f'</div>',
                     unsafe_allow_html=True,
@@ -2023,11 +2462,11 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 batt_v = ctx.get("battery_v")
                 if sol_chg is not None:
                     sol_hdr_txt = "Solar active · Charging" if sol_chg else "On battery"
-                    sol_hdr_bg = gt_act["tint"] if sol_chg else "#F1F5F9"
-                    sol_hdr_fg = gt_act["text"] if sol_chg else "#475569"
-                    sol_hdr_bd = gt_act["border"] if sol_chg else "#CBD5E1"
+                    sol_hdr_bg = gt_green["tint"] if sol_chg else "#F1F5F9"
+                    sol_hdr_fg = gt_green["text"] if sol_chg else "#475569"
+                    sol_hdr_bd = gt_green["border"] if sol_chg else "#CBD5E1"
                     sol_input_txt = "Charging" if sol_chg else "Idle (on battery)"
-                    sol_input_col = gt_act["text"] if sol_chg else "#475569"
+                    sol_input_col = gt_green["text"] if sol_chg else "#475569"
                 else:
                     sol_hdr_txt = "Standby · Sensor pending"
                     sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
@@ -2037,16 +2476,16 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 if batt_live is not None:
                     batt_txt = f"{batt_live:.0f}%" + (f" · {batt_v:.2f} V" if batt_v is not None else "")
                     batt_bar_w = int(max(0, min(100, round(batt_live))))
-                    batt_bar_col = "#DC2626" if batt_bar_w < 15 else ("#D97706" if batt_bar_w < 30 else gt_act["primary"])
+                    batt_bar_col = "#DC2626" if batt_bar_w < 15 else ("#D97706" if batt_bar_w < 30 else gt_green["primary"])
                 else:
                     batt_txt = "-- %"
                     batt_bar_w = 0
-                    batt_bar_col = gt_act["primary"]
+                    batt_bar_col = gt_green["primary"]
 
                 st.markdown(
                     f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:0.74rem; color:#334155; white-space:nowrap;">Solar &amp; Battery</div>'
-                    f'<span style="font-size:11px; font-weight:700; padding:2px 8px; border-radius:999px; white-space:nowrap; '
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; white-space:nowrap;">Solar &amp; Battery</div>'
+                    f'<span style="font-size:13px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; '
                     f'background:{sol_hdr_bg}; color:{sol_hdr_fg}; border:1px solid {sol_hdr_bd};">{sol_hdr_txt}</span>'
                     f'</div>'
                     f'<div class="care-row" style="margin-top:12px;">'
@@ -2071,6 +2510,207 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                         }
                         st.json(esp_payload)
                         st.caption("UI preview — connect Supabase device_commands for two-way remote actuation.")
+
+    # --- Full-Width EST. CRATE VALUE & NET GAIN Card (directly above EARNINGS, matching width) ---
+    st.write("")
+    roi_help_tip = (
+        f"Gross gain RM {farmer_roi['gross_benefit_batch']:.2f} − OPEX RM {farmer_roi['opex_per_batch']:.2f}/batch · "
+        f"{sel['weight_kg']:.1f} kg {sel['crop_short']} (RM {farmer_roi['p_batch_achieved']:.2f}/kg). Click for full formula."
+    )
+    with st.container(border=True, key="farmer_roi_card"):
+        net_gain = farmer_roi["net_protected_gain_batch"]
+        gain_bg = gt_green["tint"] if net_gain >= 0 else "#FEE2E2"
+        gain_fg = gt_green["text"] if net_gain >= 0 else "#B91C1C"
+        gain_bd = gt_green["border"] if net_gain >= 0 else "#FCA5A5"
+        gain_sign = "+" if net_gain >= 0 else "-"
+        open_val = max(0.0, float(farmer_roi["open_crate_rev_batch"]))
+        agro_val = max(0.0, float(farmer_roi["est_crate_value_batch"]))
+        max_bar_val = max(open_val, agro_val, 1.0)
+        open_bar_pct = int(round((open_val / max_bar_val) * 100.0))
+        agro_bar_pct = int(round((agro_val / max_bar_val) * 100.0))
+        if is_demo_page:
+            roi_telemetry_src = "Demo showcase dataset"
+        elif st.session_state.get("_is_preview_data"):
+            roi_telemetry_src = "Local preview dataset (awaiting ESP32 Supabase)"
+        elif st.session_state.get("data_source") == SRC_UPLOAD:
+            roi_telemetry_src = "Uploaded CSV/JSON trial file"
+        else:
+            roi_telemetry_src = "Live Supabase (public.readings)"
+        roi_source_note = (
+            f"Data source: FAMA Malaysia fresh farm-gate / retail price reference ({preset['fama_range']}) · "
+            f"Telemetry: {roi_telemetry_src}"
+        )
+
+        fh_l, fh_r = st.columns([0.94, 0.06], vertical_alignment="center")
+        fh_l.markdown(
+            '<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155;">Est. Crate Value &amp; Net Gain</div>',
+            unsafe_allow_html=True,
+        )
+        if fh_r.button("?", key="roi_help_farmer_batch", help=roi_help_tip):
+            show_farmer_roi_dialog(farmer_roi, sel["crate_id"], sel["crop_short"])
+
+        if crate_is_empty:
+            st.markdown(
+                f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:2.05rem; font-weight:800; color:#475569; line-height:1.1; margin-top:4px;">--</div>'
+                f'<div style="font-size:13px; color:#475569; margin-top:6px;">No active batch in crate</div>'
+                f'<div style="font-size:13px; color:#64748B; margin-top:12px; padding-top:8px; border-top:1px solid #EEF2EF;">{roi_source_note}</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                f'<div style="display:grid; grid-template-columns:0.42fr 0.58fr; gap:24px; align-items:center; margin-top:6px;">'
+                f'<div>'
+                f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:2.2rem; font-weight:800; color:#0F172A; line-height:1.08;">RM {agro_val:.2f}</div>'
+                f'<div class="micro-roi-gain" style="margin-top:8px; font-size:13px; padding:5px 12px; background:{gain_bg}; color:{gain_fg}; border:1px solid {gain_bd};">'
+                f'{gain_sign}RM {abs(net_gain):.2f} vs open crate</div>'
+                f'</div>'
+                f'<div style="border-left:1px solid #E2E8E4; padding-left:22px; display:flex; flex-direction:column; gap:10px;">'
+                f'<div><div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; color:#475569; margin-bottom:4px;">'
+                f'<span>Open crate</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {open_val:.2f}</span></div>'
+                f'<div style="width:100%; height:8px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
+                f'<div class="care-fill" style="width:{open_bar_pct}%; height:100%; background:#CBD5E1; border-radius:999px;"></div></div></div>'
+                f'<div><div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; color:{gt_green["text"]}; margin-bottom:4px;">'
+                f'<span>AgroCool</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {agro_val:.2f}</span></div>'
+                f'<div style="width:100%; height:8px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
+                f'<div class="care-fill" style="width:{agro_bar_pct}%; height:100%; background:{gt_green["primary"]}; border-radius:999px;"></div></div></div>'
+                f'</div></div>'
+                f'<div style="font-size:13px; color:#64748B; margin-top:12px; padding-top:8px; border-top:1px solid #EEF2EF;">{roi_source_note}</div>',
+                unsafe_allow_html=True,
+            )
+
+    # --- Section E: Full-Width EARNINGS Card (Farmer Mode) ---
+    st.write("")
+    sales_list = list(st.session_state.get(sales_state_key, []))
+    total_earned = sum(float(s["amount_rm"]) for s in sales_list)
+    n_sold = len(sales_list)
+    batch_word = "batch" if n_sold == 1 else "batches"
+
+    with st.container(border=True, key="farmer_earnings_card"):
+        st.markdown(
+            '<div class="farmer-eyebrow" style="margin-bottom:8px; font-size:13px; color:#334155;">Earnings</div>',
+            unsafe_allow_html=True,
+        )
+        e_left, e_right = st.columns([0.38, 0.62], gap="large", vertical_alignment="top")
+        with e_left:
+            st.markdown(
+                f'<div style="font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#475569;">Total Earned</div>'
+                f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:2.15rem; font-weight:800; color:#0F172A; line-height:1.1; margin-top:4px;">RM {total_earned:,.2f}</div>'
+                f'<div style="font-size:13px; color:#475569; margin:4px 0 14px 0;">from {n_sold} {batch_word}</div>',
+                unsafe_allow_html=True,
+            )
+            if st.button(
+                "Mark batch as sold",
+                key=f"mark_sold_btn_{sales_state_key}_{active_idx}",
+                disabled=crate_is_empty,
+                use_container_width=True,
+            ):
+                show_mark_sold_dialog(
+                    active_idx=active_idx,
+                    crate_id=sel["crate_id"],
+                    batch_id=str(ctx["batch"]),
+                    fruit=sel["crop_short"],
+                    weight_kg=float(sel["weight_kg"]),
+                    grade_at_sale=grade,
+                    estimated_value_rm=float(farmer_roi["est_crate_value_batch"]),
+                    sales_state_key=sales_state_key,
+                    empty_state_key=empty_state_key,
+                    page_mode=page_mode,
+                )
+            if crate_is_empty:
+                st.caption("No active batch")
+
+            # Compact Sales Log below "Mark batch as sold" / "No active batch" with Edit & Delete icons
+            if sales_list:
+                st.markdown(
+                    '<div style="font-size:13px; font-weight:700; color:#334155; margin:12px 0 6px 0; padding-top:10px; border-top:1px solid #E2E8E4;">Sales log</div>',
+                    unsafe_allow_html=True,
+                )
+                for s_idx in range(len(sales_list) - 1, -1, -1):
+                    rec = sales_list[s_idx]
+                    raw_dt = str(rec.get("sold_at", ""))
+                    try:
+                        dt_disp = datetime.fromisoformat(raw_dt).strftime("%d %b %Y")
+                    except Exception:  # noqa: BLE001
+                        dt_disp = raw_dt[:10] if raw_dt else "--"
+                    kg_disp = float(rec.get("weight_kg", 0.0))
+                    amt_disp = float(rec.get("amount_rm", 0.0))
+                    r_info, r_edit, r_del = st.columns([3.4, 0.55, 0.55], gap="small", vertical_alignment="center")
+                    r_info.markdown(
+                        f'<div style="font-size:13px; color:#0F172A; line-height:1.35;">'
+                        f'<span style="color:#475569;">{dt_disp}</span> · '
+                        f'<span>{kg_disp:.1f} kg</span> · '
+                        f'<strong style="font-family:\'JetBrains Mono\',monospace;">RM {amt_disp:,.2f}</strong>'
+                        f'</div>',
+                        unsafe_allow_html=True,
+                    )
+                    with r_edit:
+                        with st.container(key=f"sale_edit_{sales_state_key}_{s_idx}"):
+                            if st.button("", icon=":material/edit:", key=f"btn_sale_edit_{sales_state_key}_{s_idx}", help="Edit amount"):
+                                show_edit_sale_dialog(s_idx, sales_state_key=sales_state_key)
+                    with r_del:
+                        with st.container(key=f"sale_del_{sales_state_key}_{s_idx}"):
+                            if st.button("", icon=":material/delete:", key=f"btn_sale_del_{sales_state_key}_{s_idx}", help="Delete record"):
+                                updated_sales = [x for j, x in enumerate(sales_list) if j != s_idx]
+                                st.session_state[sales_state_key] = updated_sales
+                                st.session_state._sale_toast_msg = "Sale record deleted"
+                                st.rerun()
+
+        with e_right:
+            if not sales_list:
+                st.markdown(
+                    '<div style="height:175px; display:flex; align-items:center; justify-content:center; '
+                    'background:#F8FAF9; border:1px dashed #CBD5E1; border-radius:12px; color:#475569; font-size:14px; font-weight:600; text-align:center; padding:16px;">'
+                    'No sales yet. Your earnings will appear here.</div>',
+                    unsafe_allow_html=True,
+                )
+            else:
+                labels = [f"#{i + 1} · {s['batch_id']}" for i, s in enumerate(sales_list)]
+                amounts = [float(s["amount_rm"]) for s in sales_list]
+                cum_totals = list(np.cumsum(amounts))
+                fig_e = go.Figure()
+                fig_e.add_trace(
+                    go.Bar(
+                        x=labels,
+                        y=amounts,
+                        name="Batch sale (RM)",
+                        marker_color="#15803D",
+                        text=[f"RM {v:,.2f}" for v in amounts],
+                        textposition="outside",
+                        textfont=dict(size=13, color="#0F172A"),
+                        cliponaxis=False,
+                    )
+                )
+                fig_e.add_trace(
+                    go.Scatter(
+                        x=labels,
+                        y=cum_totals,
+                        name="Cumulative (RM)",
+                        mode="lines+markers",
+                        line=dict(color="#0F766E", width=2.5),
+                        marker=dict(size=7, color="#0F766E"),
+                    )
+                )
+                max_y = max(cum_totals) if cum_totals else 10.0
+                fig_e.update_layout(
+                    template="plotly_white",
+                    paper_bgcolor="#FFFFFF",
+                    plot_bgcolor="#FFFFFF",
+                    height=220,
+                    margin=dict(l=46, r=16, t=34, b=36),
+                    font=dict(family="Plus Jakarta Sans, sans-serif", size=13, color="#334155"),
+                    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0, font=dict(size=13)),
+                    yaxis=dict(range=[0, max_y * 1.22], gridcolor="#EEF2EF", zeroline=False, tickprefix="RM "),
+                    xaxis=dict(showgrid=False, zeroline=False),
+                )
+                st.plotly_chart(fig_e, width="stretch", config={"displayModeBar": False}, key="farmer_earnings_chart")
+            if is_preview_data:
+                st.caption("Preview data")
+
+    # D3: Centered footer slogan (exact wording, no full stop, "grow the profit" bold)
+    st.markdown(
+        '<div class="farmer-footer-slogan">Chill the harvest, <strong>grow the profit</strong></div>',
+        unsafe_allow_html=True,
+    )
 
 
 @st.cache_data

@@ -146,7 +146,9 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .vault-shell.farmer-compact .bottom-bar,
   .vault-shell.farmer-compact .legend-panel,
   .vault-shell.farmer-compact .callout { display: none !important; }
-  .vault-shell.farmer-compact .viewport { background: #FFFFFF; }
+  .vault-shell.farmer-compact .viewport {
+    background: linear-gradient(180deg, #E3EAE6 0%, #CBD7D1 100%);
+  }
   .vault-shell.farmer-compact .compact-hint { display: inline-block; }
 
   /* Management Clean Flat Mode: "3D vault" + 6 segmented buttons (Isometric|Core|Floor|Top|Exploded|Airflow) */
@@ -1420,10 +1422,12 @@ function getPortraitZoomMultiplier() {
 }
 function setCameraPreset(preset, instant) {
   const m = getPortraitZoomMultiplier();
-  const fm = isFarmerCompact ? m : m * 1.15;
+  const fm = isFarmerCompact ? m * 1.22 : m * 1.15;
   const yOff = isFarmerCompact ? 0 : 0.62;
   const cy = FOOT_H + BOX_H * 0.48;
-  const endPos = new THREE.Vector3(7.1 * fm, cy + 3.4 * fm + (isFarmerCompact ? 0 : 0.25), 7.2 * fm);
+  const endPos = isFarmerCompact
+    ? new THREE.Vector3(-2.0 * fm, cy + 2.8 * fm, 8.6 * fm)
+    : new THREE.Vector3(7.1 * fm, cy + 3.4 * fm + 0.25, 7.2 * fm);
   const endLook = new THREE.Vector3(0, cy + yOff, 0);
   if (preset === 'mcycle') {
     if (IS_SHORT) {

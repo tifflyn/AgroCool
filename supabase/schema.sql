@@ -41,3 +41,40 @@ begin
       using (true);
   end if;
 end $$;
+
+-- Non-destructive Earnings / Sales table (preserves earnings history across soft-archived batches)
+create table if not exists public.sales (
+  id                 bigint generated always as identity primary key,
+  sold_at            timestamptz not null default now(),
+  crate_id           text not null default 'crate-01',
+  batch_id           text not null,
+  fruit              text not null default 'Berangan Banana',
+  weight_kg          real not null check (weight_kg > 0),
+  grade_at_sale      text not null check (grade_at_sale in ('A', 'B', 'C', 'D')),
+  estimated_value_rm real not null check (estimated_value_rm >= 0),
+  amount_rm          real not null check (amount_rm > 0)
+);
+
+create index if not exists sales_sold_at_idx
+  on public.sales (sold_at desc);
+
+alter table public.sales enable row level security;
+
+revoke all on public.sales from anon, authenticated;
+grant select on public.sales to anon, authenticated;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_policies
+    where schemaname = 'public'
+      and tablename = 'sales'
+      and policyname = 'sales_public_read'
+  ) then
+    create policy "sales_public_read"
+      on public.sales
+      for select
+      to anon, authenticated
+      using (true);
+  end if;
+end $$;
