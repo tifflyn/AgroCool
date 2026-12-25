@@ -29,7 +29,8 @@ html, body {
   color: var(--ink);
   background: var(--cream);
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
+  min-height: 100dvh;
 }
 
 body.mode-farmer {
@@ -471,9 +472,26 @@ body.mode-farmer .ag-navbar::before {
 details.ag-expander {
   background: #FFFFFF; border: 1px solid var(--line); border-radius: 14px; margin: 12px 0; overflow: hidden;
 }
+/* Ensure all grid & flex children shrink cleanly without overflowing narrow viewports */
+.farmer-hero-grid > *,
+.farmer-bottom-grid > *,
+.mgmt-vault-grid > *,
+.mgmt-headline-grid > *,
+.mgmt-kpi-grid-4 > *,
+.roi-layout > *,
+.roi-sec-grid > *,
+.grid-2 > *,
+.grid-3 > *,
+.impact-grid > *,
+.mgmt-op-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
 details.ag-expander > summary {
   padding: 12px 16px; font-weight: 700; font-size: 0.9rem; cursor: pointer; list-style: none;
-  display: flex; align-items: center; justify-content: space-between; user-select: none;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; user-select: none;
+  white-space: normal; line-height: 1.35; overflow-wrap: anywhere;
 }
 details.ag-expander > summary::after { content: "▾"; font-size: 0.95rem; color: #475569; transition: transform .18s ease; }
 details.ag-expander[open] > summary::after { transform: rotate(180deg); }
@@ -614,17 +632,28 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
 }
 
 @media (max-width: 640px) {
-  .app-shell { padding: 10px 10px 28px; }
-  .ag-navbar { flex-direction: column; align-items: stretch; padding: 12px 12px 10px; gap: 8px; }
+  .app-shell { padding: 12px 14px calc(96px + env(safe-area-inset-bottom)); }
+  .ag-navbar { flex-direction: column; align-items: stretch; padding: 12px 14px 10px; gap: 8px; }
   .ag-nav-right { width: 100%; justify-content: space-between; }
   #agModeTrack { flex: 1; display: flex; }
   #agModeTrack .mode-item { flex: 1; text-align: center; padding: 7px 6px; font-size: 0.8rem; }
   .cmd-label, .cmd-kbd { display: none; }
   .cmd-trigger::before { content: "Search"; font-size: 0.78rem; }
-  .ag-subnav-row { width: 100%; }
-  #agNavTrack { width: 100%; overflow-x: auto; scrollbar-width: none; }
-  #agNavTrack::-webkit-scrollbar { display: none; }
-  .nav-item { padding: 7px 10px; font-size: 0.78rem; }
+  /* 2x2 grid for Management sub-tabs so all 4 tabs are 100% visible with zero clipping */
+  .ag-subnav-row { width: 100%; overflow: visible; }
+  #agNavTrack {
+    width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px;
+    padding: 4px; overflow: visible;
+  }
+  #agNavPill { display: none !important; }
+  .nav-item {
+    padding: 8px 6px; font-size: 0.78rem; text-align: center; white-space: normal; line-height: 1.25;
+    display: flex; align-items: center; justify-content: center; min-height: 36px;
+  }
+  .nav-item.active {
+    background: var(--leaf); color: #FFFFFF;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.2), 0 2px 0 #14532D;
+  }
   .mgmt-strip-grid { grid-template-columns: 1fr; }
   .mgmt-headline-grid, .mgmt-kpi-grid-4, .roi-sec-grid { grid-template-columns: 1fr; }
   .ripeness-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -634,5 +663,6 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
   .flow-grid { grid-template-columns: 1fr; gap: 4px; }
   .flow-arrow { transform: rotate(90deg); }
   .seg-control { width: 100%; display: flex; }
-  .seg-btn { flex: 1; font-size: 0.76rem; padding: 7px 6px; text-align: center; }
+  .seg-btn { flex: 1; font-size: 0.76rem; padding: 7px 6px; text-align: center; white-space: normal; line-height: 1.25; }
+  .kpi-badge { white-space: normal; max-width: 100%; line-height: 1.35; overflow-wrap: anywhere; }
 }

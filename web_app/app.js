@@ -460,7 +460,13 @@
 
     const slot = document.getElementById(_active3dMount.slotId);
     if (!slot) return;
-    slot.style.height = `${_active3dMount.heightPx}px`;
+    const isMob = window.innerWidth <= 640;
+    const dynH = _active3dMount.slotId === 'mgmt3dSlot'
+      ? (isMob ? Math.round(Math.min(440, Math.max(320, window.innerWidth * 0.92))) : 625)
+      : (isMob ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246);
+    _active3dMount.heightPx = dynH;
+    slot.style.height = `${dynH}px`;
+    slot.style.minHeight = '0';
 
     const sr = shell.getBoundingClientRect();
     const tr = slot.getBoundingClientRect();
@@ -1077,7 +1083,7 @@
           <div class="roi-val-grid">
             <div>
               <div class="mono" style="font-size:2.15rem; font-weight:800; color:#0F172A; line-height:1.08;">RM ${agroVal.toFixed(2)}</div>
-              <div style="display:inline-block; margin-top:8px; padding:5px 12px; border-radius:999px; font-size:13px; font-weight:700; background:${netGain >= 0 ? gtGreen.tint : '#FEE2E2'}; color:${netGain >= 0 ? gtGreen.text : '#B91C1C'}; border:1px solid ${netGain >= 0 ? gtGreen.border : '#FCA5A5'};">
+              <div style="display:inline-block; margin-top:8px; padding:8px 12px; border-radius:12px; max-width:100%; line-height:1.35; font-size:13px; font-weight:700; background:${netGain >= 0 ? gtGreen.tint : '#FEE2E2'}; color:${netGain >= 0 ? gtGreen.text : '#B91C1C'}; border:1px solid ${netGain >= 0 ? gtGreen.border : '#FCA5A5'};">
                 ${netGain >= 0 ? '+' : '-'}RM ${Math.abs(netGain).toFixed(2)} net vs ambient (RM ${farmerRoi.gross_benefit_batch.toFixed(2)} − RM ${farmerRoi.opex_per_batch.toFixed(2)} OPEX)
               </div>
             </div>
@@ -1093,8 +1099,8 @@
             </div>
           </div>
         `}
-        <div style="font-size:13px; color:#64748B; margin-top:12px; padding-top:8px; border-top:1px solid #EEF2EF;">
-          Data source: FAMA Malaysia price reference (${esc(preset.fama_range)}) · Telemetry: ${esc(telSrc)}
+        <div style="font-size:13px; color:#64748B; margin-top:12px; padding-top:8px; border-top:1px solid #EEF2EF; line-height:1.45;">
+          Data source: FAMA Malaysia price reference · ${esc(preset.fama_range)} · Telemetry: ${esc(telSrc)}
         </div>
       </div>
 
@@ -1657,7 +1663,7 @@
       </div>
 
       <div class="mgmt-vault-grid">
-        <div id="mgmt3dSlot" style="width:100%; min-height:625px;"></div>
+        <div id="mgmt3dSlot" style="width:100%; height:auto; min-height:0;"></div>
         <div>${kpis.html}</div>
       </div>
 
@@ -2135,7 +2141,7 @@
         <div>
           <div class="sec-title" style="margin-top:0;">ESP32 Ridge shelf-life model weights</div>
           <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:2px 0 10px;">
-            <span class="kpi-badge badge-amber">ESP32 Firmware Weights · Prototype baseline (pending field calibration)</span>
+            <span class="kpi-badge badge-amber" style="white-space:normal; max-width:100%; border-radius:12px; padding:5px 10px; line-height:1.35; overflow-wrap:anywhere;">ESP32 Firmware Weights · Prototype baseline (pending field calibration)</span>
             <span style="font-size:12.5px; color:#475569; font-weight:600;">${rows.length} rows · ${batches.length} batches in view</span>
           </div>
 
