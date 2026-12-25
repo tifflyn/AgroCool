@@ -739,9 +739,9 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
     Matches FKT sketch layout:
     - Cooling core on the RIGHT short-side wall (263 mm interior width -> 240 mm plate width with side seals)
     - Vertical partition with slim water reservoir trough mounted along top of partition on cooling-space side
-    - 10W / 9D (20 × 1.0 mm Al plates, 3.0 mm gap -> 77.0 mm stack depth, leaving ~319 mm cooling space)
+    - 10W / 10D (21 × 1.0 mm Al plates, 3.0 mm gap -> 81.0 mm stack depth, leaving ~315 mm cooling space)
     - 240 × 200 mm pads (0.96 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
-    - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 20 mm XPE foil lid
+    - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 5 mm XPE foil lid
     - External ESP32/regulator outside lid (~0.05 W internal sensors) + passive KMnO4 scrubber (0 W fan heat)
     """
     base = dict(
@@ -758,7 +758,7 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         coir_mm=25.0,
         coroplast_mm=3.0,
         lid_hdpe_mm=3.0,
-        lid_insul_mm=20.0,
+        lid_insul_mm=5.0,
         lid_insul_k=K_XPE_FOIL,
         shell_hdpe_mm=2.5,
         core_orientation="short_wall",

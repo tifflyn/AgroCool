@@ -49,15 +49,15 @@ $$R_{\text{wall,total}} = \underbrace{\frac{1}{h_{\text{dry}}}}_{0.02982} + \und
 
 Because **`95.7%` of the thermal bottleneck is the dry-channel air convection boundary layer** ($1/h_{\text{dry}} = 0.02982\text{ m}^2\text{·K/W}$), a thin `0.05–0.13 mm` V-Tech adhesive film is **~75× less insulating than a `0.50 mm` air pocket** caused by a separating pad.
 
-Simulated impact on the finalized `10W / 10D` prototype (`33 °C`, `58% RH`, `65%` fan, `r = 30%`, full load) from [`physics/mcycle_solver.py`](../../physics/mcycle_solver.py):
+Simulated impact on the finalized `10W / 10D` prototype (`33 °C`, `58% RH`, `65%` fan, `r = 30%`, `5 mm` XPE Al-foil lid, full load) from [`physics/mcycle_solver.py`](../../physics/mcycle_solver.py):
 
 | Plate–Cellulose Interface Condition | Added Resistance ($\Delta R$) | Wall $R$ Increase | Supply Temp ($T_{\text{sup}}$) | Chamber Temp ($T_{\text{box}}$) | Penalty ($\Delta T_{\text{box}}$) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
-| **Ideal zero-gap contact** *(baseline)* | `0.00000 m²·K/W` | `0.0%` | `24.48 °C` | `26.19 °C` | `—` |
-| **`0.05 mm` thin V-Tech contact adhesive** | `+0.00025 m²·K/W` | `+0.8%` | `24.50 °C` | **`26.20 °C`** | **`+0.01 °C`** *(negligible)* |
-| **`0.13 mm` V-Tech contact adhesive** | `+0.00065 m²·K/W` | `+2.1%` | `24.51 °C` | **`26.22 °C`** | **`+0.02 °C`** *(negligible)* |
-| **`0.50 mm` air gap** *(pad peeling — Trial 1)* | `+0.01923 m²·K/W` | **`+61.7%`** | `25.31 °C` | `26.90 °C` | **`+0.71 °C`** |
-| **`1.00 mm` air gap** *(pad sagging — Trial 1)* | `+0.03846 m²·K/W` | **`+123.4%`** | `26.06 °C` | `27.55 °C` | **`+1.36 °C`** |
+| **Ideal zero-gap contact** *(baseline)* | `0.00000 m²·K/W` | `0.0%` | `24.48 °C` | `26.42 °C` | `—` |
+| **`0.05 mm` thin V-Tech contact adhesive** | `+0.00025 m²·K/W` | `+0.8%` | `24.50 °C` | **`26.43 °C`** | **`+0.01 °C`** *(negligible)* |
+| **`0.13 mm` V-Tech contact adhesive** | `+0.00065 m²·K/W` | `+2.1%` | `24.51 °C` | **`26.44 °C`** | **`+0.02 °C`** *(negligible)* |
+| **`0.50 mm` air gap** *(pad peeling — Trial 1)* | `+0.01923 m²·K/W` | **`+61.7%`** | `25.31 °C` | `27.10 °C` | **`+0.69 °C`** |
+| **`1.00 mm` air gap** *(pad sagging — Trial 1)* | `+0.03846 m²·K/W` | **`+123.4%`** | `26.06 °C` | `27.73 °C` | **`+1.31 °C`** |
 
 > **Engineering Conclusion:** Eliminating pad separation with a razor-thin (`0.05–0.13 mm`) V-Tech contact adhesive layer incurs only **`+0.01–0.02 °C`** theoretical conduction loss while recovering **`0.7–1.3 °C`** of real-world cooling lost to air-gap delamination.
 
