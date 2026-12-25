@@ -46,8 +46,8 @@ In our earlier design iteration, a passive **KMnO₄–biochar scrubber cartridg
    - This eliminates chemical scrubber saturation drift and sensor-masking bias in the freshness grading model.
 2. **Closed-Loop Ethylene Fan-Purge Override (Hysteresis Control):**
    - **Normal Cooling Mode (ML Optimal):** Under normal low-gas conditions, the ESP32 runs the `8025` fan at the **ML-optimized Eco-Fan PWM** (`55–65%`, minimizing chamber temperature and battery power).
-   - **High-Ethylene Purge Mode:** Whenever the MQ-135 reading exceeds the **high-ethylene trigger threshold (`Gas ≥ Gas_purge_high`)**, the ESP32 overrides the Eco-Fan setpoint and **ramps the fan speed up** to actively flush stagnant ethylene gas out through the chamber exhaust relief vent.
-   - **Automatic Fallback to ML Cooling:** Once the purged headspace concentration drops below the **lower safe reset threshold (`Gas ≤ Gas_purge_low`)**, the ESP32 smoothly hands fan control back to the **ML optimal cooling PWM** — using hysteresis (`Gas_purge_low < Gas_purge_high`) to prevent rapid fan speed oscillation.
+   - **High-Ethylene Purge Mode:** Whenever the MQ-135 reading reaches the **high-ethylene trigger threshold (`Gas ≥ 250 ppm`, `GAS_PURGE_ON_PPM`)**, the ESP32 overrides the Eco-Fan setpoint and **boosts fan PWM to `≥ 85–100%`** (`GAS_PURGE_MIN_FAN_PCT = 85%`) to actively flush stagnant ethylene gas out through the chamber exhaust relief vent.
+   - **Automatic Fallback to ML Cooling:** Once the purged headspace concentration drops to or below the **lower safe reset threshold (`Gas ≤ 180 ppm`, `GAS_PURGE_OFF_PPM`)**, the ESP32 smoothly hands fan control back to the **ML optimal cooling PWM** — using a **`70 ppm` hysteresis deadband** (`180–250 ppm`) to prevent rapid fan speed oscillation.
 
 ### Airflow & Control Architecture
 
@@ -56,8 +56,8 @@ flowchart LR
     FLOOR["Porous Under-Plate<br/>Chilled Air Rising Upward"] --> FRUIT["Packed Banana Stack<br/>(7.5 kg Full Load)"]
     FRUIT -->|"Unmasked Rising Plume"| GAS["MQ-135 Gas Sensor (Center-Top)<br/>Direct Headspace Ethylene/VOC Read"]
     GAS --> ESP["ESP32 Edge Controller<br/>Temp + RH + Gas + Thermal_Hours"]
-    ESP -->|"Gas ≥ High Threshold"| PURGE["High-Speed Fan Purge Mode<br/>Blows Out Ethylene via Relief Vent"]
-    ESP -->|"Gas ≤ Reset Threshold"| MLFAN["Fallback to ML Eco-Fan PWM<br/>(55–65% Optimal Cool Air)"]
+    ESP -->|"Gas ≥ 250 ppm"| PURGE["High-Speed Fan Purge Mode<br/>Boosts Fan to ≥ 85–100% PWM"]
+    ESP -->|"Gas ≤ 180 ppm (70 ppm deadband)"| MLFAN["Fallback to ML Eco-Fan PWM<br/>(55–65% Optimal Cool Air)"]
     ESP --> GRADE["Unbiased Grade A–D<br/>(2.4-inch SPI TFT Display)"]
 ```
 
@@ -110,16 +110,16 @@ At each 15-minute sensor interval ($\Delta t = 0.25\text{ h}$), the ESP32 update
 
 $$\text{Thermal\_Hours}(t) = \sum_{i=1}^{N} T_i \cdot \Delta t_i \quad [\text{°C}\cdot\text{h}]$$
 
-#### Equation 3 — Gas-Triggered Fan-Purge Override With Hysteresis (Scrubber-Free Ethylene Control)
-Instead of a consumable KMnO₄ scrubber, the ESP32 actively flushes elevated ethylene using a two-threshold hysteresis override on top of the ML optimal cooling fan speed (`Fan_ML`):
+#### Equation 3 — Gas-Triggered Fan-Purge Override With Hysteresis (`firmware/ml_export/model_weights.h`, `agrocool-ml-v1.1-gas-purge`)
+Instead of a consumable KMnO₄ scrubber, the ESP32 actively flushes elevated ethylene using a two-threshold hysteresis override (`70 ppm` deadband) on top of the ML optimal cooling fan speed (`Fan_ML`):
 
 $$\text{Fan\_PWM}(t) = \begin{cases}
-\text{Fan\_Purge}\;(\text{High Speed}) & \text{if } \text{Gas}(t) \ge \text{Gas}_{\text{high}} \\
-\text{Fan\_ML}(T, \text{RH}, \text{Gas}) & \text{if } \text{Gas}(t) \le \text{Gas}_{\text{low}} \\
-\text{hold previous state} & \text{if } \text{Gas}_{\text{low}} < \text{Gas}(t) < \text{Gas}_{\text{high}}
+\max\!\big(85\%,\;\text{Fan\_ML}(t)\big)\;\;[\text{up to } 100\%] & \text{if } \text{Gas}(t) \ge 250\text{ ppm} \\
+\text{Fan\_ML}(T, \text{RH}, \text{Gas}) & \text{if } \text{Gas}(t) \le 180\text{ ppm} \\
+\text{hold previous purge state} & \text{if } 180\text{ ppm} < \text{Gas}(t) < 250\text{ ppm}
 \end{cases}$$
 
-*(Where $\text{Gas}_{\text{low}} < \text{Gas}_{\text{high}}$ forms a hysteresis deadband: once high-speed airflow blows ethylene out of the chamber below $\text{Gas}_{\text{low}}$, fan control automatically falls back to the ML Eco-Fan PWM curve for optimal cold-air delivery.)*
+*(Implemented in `firmware/ml_export/model_weights.h` as `GAS_PURGE_ON_PPM = 250.0f`, `GAS_PURGE_OFF_PPM = 180.0f`, and `GAS_PURGE_MIN_FAN_PCT = 85`: once high-speed airflow blows ethylene out of the chamber to `≤ 180 ppm`, fan control automatically falls back to the ML Ridge cooling PWM curve for optimal cold-air delivery.)*
 
 #### Equation 4 — Offline ESP32 Ridge Regression Shelf-Life Formula
 Raw-space unscaled linear equation executed directly in ESP32 C++ (`ml/train_model.py` baseline weights — will be updated after real *Pisang Berangan* trial):
