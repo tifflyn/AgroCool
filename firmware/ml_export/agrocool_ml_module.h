@@ -39,12 +39,13 @@ struct SensorInput {
 };
 
 struct MlOutput {
-    bool        valid;          // false if any sensor input was NaN/Inf/out-of-bounds
-    float       remaining_hrs;  // Predicted remaining shelf life in hours (>= 0.0f)
-    char        grade;          // 'A' (>=48h), 'B' (>=24h), 'C' (>=8h), 'D' (<8h)
-    int         fan_duty_pct;   // Variable fan speed command: integer 0..100
-    bool        pump_on;        // Binary water pump command: true=ON, false=OFF
-    const char* model_version;  // Embedded MODEL_VERSION tag
+    bool        valid;            // false if any sensor input was NaN/Inf/out-of-bounds
+    float       remaining_hrs;    // Predicted remaining shelf life in hours (>= 0.0f)
+    char        grade;            // 'A' (>=48h), 'B' (>=24h), 'C' (>=8h), 'D' (<8h)
+    int         fan_duty_pct;     // Variable fan speed command: integer 0..100
+    bool        gas_purge_active; // true when fan is boosted to purge elevated ethylene gas
+    bool        pump_on;          // Binary water pump command: true=ON, false=OFF
+    const char* model_version;    // Embedded MODEL_VERSION tag
 };
 
 // ----------------------------------------------------------------------------
@@ -90,7 +91,19 @@ inline char classifyGrade(float remaining_hrs) {
     return 'D';
 }
 
-inline int computeFanDutyPct(float temp_c, float rh_pct, float gas_value) {
+inline bool computeGasPurgeActive(float gas_value, bool prev_purge_active = false) {
+    if (!isFiniteFloat(gas_value) || gas_value < 0.0f) return false;
+    if (gas_value >= GAS_PURGE_ON_PPM) return true;
+    if (gas_value <= GAS_PURGE_OFF_PPM) return false;
+    return prev_purge_active;
+}
+
+inline int computeFanDutyPct(
+    float temp_c,
+    float rh_pct,
+    float gas_value,
+    bool  prev_purge_active = false
+) {
     if (!isFiniteFloat(temp_c) || !isFiniteFloat(rh_pct) || !isFiniteFloat(gas_value)) {
         return 0;  // Fail-safe
     }
@@ -103,6 +116,10 @@ inline int computeFanDutyPct(float temp_c, float rh_pct, float gas_value) {
     if (clamped > static_cast<float>(FAN_MAX_DUTY_PCT)) clamped = static_cast<float>(FAN_MAX_DUTY_PCT);
 
     int duty = static_cast<int>(std::floor(clamped + 0.5f));
+    const bool purge_active = computeGasPurgeActive(gas_value, prev_purge_active);
+    if (purge_active && duty < GAS_PURGE_MIN_FAN_PCT) {
+        duty = GAS_PURGE_MIN_FAN_PCT;
+    }
     if (duty > 0 && FAN_MIN_NONZERO_DUTY_PCT > 0 && duty < FAN_MIN_NONZERO_DUTY_PCT) {
         duty = FAN_MIN_NONZERO_DUTY_PCT;
     }
@@ -136,24 +153,26 @@ inline bool computePumpOn(float temp_c, float rh_pct, bool prev_pump_on) {
     return prev_pump_on;
 }
 
-inline MlOutput runInference(const SensorInput& in, bool prev_pump_on) {
+inline MlOutput runInference(const SensorInput& in, bool prev_pump_on, bool prev_purge_active = false) {
     MlOutput out;
     out.model_version = MODEL_VERSION;
 
     if (!isValidSensorInput(in)) {
-        out.valid         = false;
-        out.remaining_hrs = 0.0f;
-        out.grade         = 'D';
-        out.fan_duty_pct  = 0;
-        out.pump_on       = false;  // Fail-safe OFF
+        out.valid            = false;
+        out.remaining_hrs    = 0.0f;
+        out.grade            = 'D';
+        out.fan_duty_pct     = 0;
+        out.gas_purge_active = false;
+        out.pump_on          = false;  // Fail-safe OFF
         return out;
     }
 
-    out.valid         = true;
-    out.remaining_hrs = predictRemainingHours(in.temp_c, in.rh_pct, in.gas_value, in.thermal_hours);
-    out.grade         = classifyGrade(out.remaining_hrs);
-    out.fan_duty_pct  = computeFanDutyPct(in.temp_c, in.rh_pct, in.gas_value);
-    out.pump_on       = computePumpOn(in.temp_c, in.rh_pct, prev_pump_on);
+    out.valid            = true;
+    out.remaining_hrs    = predictRemainingHours(in.temp_c, in.rh_pct, in.gas_value, in.thermal_hours);
+    out.grade            = classifyGrade(out.remaining_hrs);
+    out.gas_purge_active = computeGasPurgeActive(in.gas_value, prev_purge_active);
+    out.fan_duty_pct     = computeFanDutyPct(in.temp_c, in.rh_pct, in.gas_value, prev_purge_active);
+    out.pump_on          = computePumpOn(in.temp_c, in.rh_pct, prev_pump_on);
     return out;
 }
 

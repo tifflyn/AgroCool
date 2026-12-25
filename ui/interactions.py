@@ -1234,11 +1234,7 @@ def render_navbar(active_nav: str, view_mode: str, animate_now: bool, heatwave: 
 
     farmer_cls = "active" if view_mode == "farmer" else ""
     mgmt_cls = "active" if is_mgmt else ""
-    search_btn_html = (
-        '<button type="button" class="cmd-trigger" data-ag-cmd-open="1" title="Quick search (Ctrl+K)">'
-        '<span class="cmd-label">Search</span><span class="cmd-kbd">Ctrl K</span></button>'
-        if is_mgmt else ""
-    )
+    search_btn_html = ""
 
     navbar_html = (
         f'<div class="ag-nav-wrap" id="agNavWrap">'

@@ -212,10 +212,10 @@ class BoxSimulationConfig:
     fan_speed_pct: float = 65.0
     work_split_pct: float = 30.0                  # r = V_working / V_total [%]
     override_flow_ls: float | None = None         # Optional manual total flow override [L/s]
-    # Scrubber: "passive" (no fan, natural/product airflow over KMnO4-biochar cartridge), "active" (with fan), or "off"
-    scrubber_mode: str = "passive"
-    scrubber_on: bool = True                      # Kept for backwards compatibility (True when scrubber_mode != "off")
-    scrubber_watts: float = 0.0                   # 0 W for passive scrubber (no fan!)
+    # Ethylene control: "fan_purge" (ML active fan ventilation purge, KMnO4 scrubber removed) or "off"
+    scrubber_mode: str = "fan_purge"
+    scrubber_on: bool = False
+    scrubber_watts: float = 0.0
     electronics_watts: float = 0.05               # ESP32 & regulator mounted OUTSIDE lid; only internal sensors (~0.05 W)
     reservoir_liters: float = 1.5
     baseline_gas_ppm: float = 220.0               # Unscrubbed headspace VOC/ethylene baseline [ppm]
@@ -571,8 +571,8 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
 
     fan_spec = FAN_PRESETS.get(cfg.fan_model, FAN_PRESETS["8025 5V Axial (80×80×25 mm)"])
     total_fan_watts = float(fan_spec["watts"]) * cfg.n_fans * ((cfg.fan_speed_pct / 100.0) ** 2.2)
-    # Effective scrubber mode (passive = 0 W fan heat; active = scrubber_watts; off = 0 W)
-    scrub_mode = cfg.scrubber_mode if cfg.scrubber_on else "off"
+    # Effective ethylene control mode (KMnO4 scrubber removed; ML active fan ventilation purge)
+    scrub_mode = "fan_purge" if cfg.scrubber_mode in ("fan_purge", "passive") else ("active" if (cfg.scrubber_on and cfg.scrubber_mode == "active") else "off")
     q_scrub_fan = cfg.scrubber_watts if scrub_mode == "active" else 0.0
     # Only the product-air fraction of intake fan heat + internal sensor/active-scrubber heat enters chamber
     # (ESP32 & voltage regulator are mounted outside the insulated lid -> ~0.05 W internal sensor probes only)
@@ -602,15 +602,14 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
     w_ch = w_in + m_transp_kgs / max(m_dot_prod, 1e-5)
     rh_ch = min(96.0, max(45.0, relative_humidity_from_w(t_ch, w_ch)))
 
-    # Passive / active KMnO4-biochar scrubber ethylene & VOC attenuation factor
+    # Active fan ethylene gas-purge ventilation dilution (replaces KMnO4 scrubber)
     inner_vol_m3 = max(0.005, (cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e9)
     chamber_ach = ((v_prod_ls / 1000.0) * 3600.0) / inner_vol_m3
-    if scrub_mode == "passive":
-        # Passive mesh cartridge relies on diffusion + gentle chamber airflow rising past the side wall:
-        # typically achieves 32%–46% VOC/ethylene reduction with 0 W fan power and 0 W heat gain.
-        scrub_eff = min(0.46, max(0.30, 0.30 + 0.16 * (chamber_ach / (chamber_ach + 60.0))))
+    if scrub_mode == "fan_purge":
+        # Higher fan speed (e.g., 85-100% ML gas-purge boost) increases ACH and flushes ethylene headspace
+        purge_boost = 0.22 if cfg.fan_speed_pct >= 80.0 else 0.0
+        scrub_eff = min(0.50, max(0.12, 0.12 + 0.16 * (chamber_ach / (chamber_ach + 60.0)) + purge_boost))
     elif scrub_mode == "active":
-        # Forced-fan cartridge achieves ~65–72% VOC/ethylene reduction at the cost of fan heat.
         scrub_eff = 0.68
     else:
         scrub_eff = 0.0
@@ -774,8 +773,8 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
         n_fans=1,
         fan_speed_pct=65.0,
         work_split_pct=30.0,
-        scrubber_mode="passive",
-        scrubber_on=True,
+        scrubber_mode="fan_purge",
+        scrubber_on=False,
         scrubber_watts=0.0,
         electronics_watts=0.05,
         reservoir_liters=1.5,

@@ -22,8 +22,8 @@
 namespace AgroCoolML {
 
 // --- Provenance & Metadata ---
-static constexpr const char* MODEL_VERSION         = "agrocool-ml-v1.0";
-static constexpr const char* MODEL_EXPORTED_UTC    = "2026-12-24T08:03:22Z";
+static constexpr const char* MODEL_VERSION         = "agrocool-ml-v1.1-gas-purge";
+static constexpr const char* MODEL_EXPORTED_UTC    = "2026-12-25T15:55:36Z";
 static constexpr const char* MODEL_DATA_PROVENANCE = "sample_file:data/sample_trial.json_rows:41_batches:6";
 static constexpr const char* SHELF_VALIDATION_MODE = "group_shuffle_split";
 static constexpr float       SHELF_EVAL_MAE_HRS    = 2.5471f;
@@ -46,15 +46,22 @@ static constexpr float GRADE_C_MIN_HOURS = 8.0f;  // >=  8 h -> 'C' (Urgent)
 
 // --- 3. Variable Fan Speed Ridge Model (Unscaled Raw Units -> 0..100%) ---
 // fan_raw = FAN_BIAS + FAN_W_TEMP*T + FAN_W_RH*RH + FAN_W_GAS*Gas
-static constexpr float FAN_BIAS               = -55.032108f;
-static constexpr float FAN_W_TEMP             = 3.575808f;
-static constexpr float FAN_W_RH               = 0.179231f;
-static constexpr float FAN_W_GAS              = 0.020921f;
+static constexpr float FAN_BIAS               = -39.075799f;
+static constexpr float FAN_W_TEMP             = 3.013818f;
+static constexpr float FAN_W_RH               = 0.152734f;
+static constexpr float FAN_W_GAS              = 0.044841f;
 static constexpr int   FAN_MIN_DUTY_PCT       = 0;
 static constexpr int   FAN_MAX_DUTY_PCT       = 100;
 // Optional software floor for non-zero fan duty (0 = disabled).
 // Set e.g. 25 if your physical fan stalls at very low duty cycles.
 static constexpr int   FAN_MIN_NONZERO_DUTY_PCT = 0;
+
+// --- 3B. Active Fan Ethylene Gas-Purge Hysteresis (Replaces KMnO4 Scrubber) ---
+// When MQ-135 gas >= GAS_PURGE_ON_PPM, fan boosts to >= GAS_PURGE_MIN_FAN_PCT (up to 100%).
+// Once gas drops <= GAS_PURGE_OFF_PPM, fan returns smoothly to optimal Ridge cooling speed.
+static constexpr float GAS_PURGE_ON_PPM       = 250.0f;
+static constexpr float GAS_PURGE_OFF_PPM      = 180.0f;
+static constexpr int   GAS_PURGE_MIN_FAN_PCT  = 85;
 
 // --- 4. Binary Water Pump ON/OFF Hysteresis Thresholds ---
 // Zero mL/min flow-rate calibration required. Fails safe to OFF (false) on NaN.
@@ -80,11 +87,11 @@ struct MlParityVector {
 
 static constexpr size_t ML_PARITY_VECTOR_COUNT = 5;
 static constexpr MlParityVector ML_PARITY_VECTORS[ML_PARITY_VECTOR_COUNT] = {
-    {"cool_fresh_grade_a", 23.200f, 86.000f, 140.000f, 120.000f, false, 84.9756f, 'A', 46, false},
-    {"warm_cooling_demand", 28.500f, 72.000f, 240.000f, 520.000f, false, 43.9664f, 'B', 65, true},
-    {"hysteresis_hold_on", 24.800f, 84.000f, 320.000f, 950.000f, true, 47.2817f, 'B', 55, true},
-    {"high_rh_mold_cutoff", 29.000f, 94.000f, 480.000f, 1400.000f, true, 22.2607f, 'C', 76, false},
-    {"hot_high_gas_urgent", 33.500f, 62.000f, 720.000f, 2200.000f, false, 0.0000f, 'D', 91, true},
+    {"cool_fresh_grade_a", 23.200f, 86.000f, 140.000f, 120.000f, false, 84.9756f, 'A', 50, false},
+    {"warm_cooling_demand", 28.500f, 72.000f, 240.000f, 520.000f, false, 43.9664f, 'B', 69, true},
+    {"hysteresis_hold_on", 24.800f, 84.000f, 320.000f, 950.000f, true, 47.2817f, 'B', 85, true},
+    {"high_rh_mold_cutoff", 29.000f, 94.000f, 480.000f, 1400.000f, true, 22.2607f, 'C', 85, false},
+    {"hot_high_gas_urgent", 33.500f, 62.000f, 720.000f, 2200.000f, false, 0.0000f, 'D', 100, true},
 };
 
 }  // namespace AgroCoolML

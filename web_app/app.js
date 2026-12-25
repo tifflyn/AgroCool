@@ -26,7 +26,7 @@
       remaining_hours: 'remaining_hours',
     },
     HISTORY_LIMIT: 2000,
-    POLL_INTERVAL_MS: 8000,
+    POLL_INTERVAL_MS: 3000, // 3-second ESP32 telemetry cadence
     OFFLINE_TIMEOUT_SEC: 120,
   };
 
@@ -47,7 +47,7 @@
     RH_DELTA_PCT: 2.0,
     GAS_DELTA_PPM: 10.0,
     HEARTBEAT_SEC: 300,     // 5 minutes heartbeat even if readings are steady
-    MIN_COOLDOWN_MS: 3000,  // Anti-spam throttle (bypassed for first packet, actuator toggle, or Grade change)
+    MIN_COOLDOWN_MS: 2500,  // Compatible with 3-second ESP32 cadence (bypassed for first packet, actuator toggle, or Grade change)
   };
 
   // =========================================================================
@@ -75,6 +75,8 @@
     blePendingRetry: false,
     recentUploadedIds: new Set(),
     recentUploadedFingerprints: [],
+    expandedPanels: {},
+    lastDataFingerprint: '',
 
     // Navigation
     viewMode: 'farmer',          // 'farmer' | 'management'
@@ -148,7 +150,7 @@
     roiSpoilAmb: 30,
     roiSpoilCool: 8,
     roiDistressBonus: 1.00,
-    roiKmno4Cost: 4.00,
+    roiKmno4Cost: 0.0,
     roiKmno4Life: 3,
     roiCelluloseCost: 20.71,
     roiCelluloseLifeMo: 6,
@@ -232,6 +234,13 @@
     </svg>`;
   }
 
+  function fmtMonths(val) {
+    if (val == null || !Number.isFinite(Number(val))) return 'N/A';
+    const v = Number(val);
+    const fixed = v.toFixed(1);
+    return fixed === '1.0' ? '1.0 month' : `${fixed} months`;
+  }
+
   function renderGradeRingSvg(grade, remHours, nxt, hrsToNext) {
     let frac = 0.5;
     if (grade === 'A') frac = Math.min(1, Math.max(0.06, (remHours - 48) / 48));
@@ -242,14 +251,14 @@
     const r = 44, circ = 2 * Math.PI * r, off = circ * (1 - frac);
     const subLbl = nxt ? `Drops to Grade ${nxt} in ~${Math.round(hrsToNext)} h` : `End in ~${Math.round(Math.max(0, remHours))} h`;
     return `<div style="display:flex; flex-direction:column; align-items:center; flex-shrink:0;">
-      <svg width="108" height="108" viewBox="0 0 108 108" aria-label="Grade ${grade}">
+      <svg class="grade-ring-svg" viewBox="0 0 108 108" aria-label="Grade ${grade}">
         <circle cx="54" cy="54" r="${r}" fill="#FFFFFF" stroke="#E5ECE8" stroke-width="7"/>
         <circle cx="54" cy="54" r="${r}" fill="none" stroke="${gt.primary}" stroke-width="7" stroke-linecap="round"
                 stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" transform="rotate(-90 54 54)"/>
         <text x="54" y="42" text-anchor="middle" style="font-family:'Plus Jakarta Sans',sans-serif; font-size:10px; font-weight:800; letter-spacing:0.1em; fill:#475569;">GRADE</text>
         <text x="54" y="72" text-anchor="middle" style="font-family:'Plus Jakarta Sans',sans-serif; font-size:34px; font-weight:800; fill:${gt.text};">${grade}</text>
       </svg>
-      <div class="mono" style="font-size:0.72rem; font-weight:700; color:${gt.text}; background:${gt.tint}; border:1px solid ${gt.border}; border-radius:999px; padding:2px 9px; margin-top:4px; white-space:nowrap;">${subLbl}</div>
+      <div class="mono" style="font-size:0.70rem; font-weight:700; color:${gt.text}; background:${gt.tint}; border:1px solid ${gt.border}; border-radius:999px; padding:2px 8px; margin-top:4px; white-space:nowrap;">${subLbl}</div>
     </div>`;
   }
 
@@ -461,9 +470,25 @@
     const slot = document.getElementById(_active3dMount.slotId);
     if (!slot) return;
     const isMob = window.innerWidth <= 640;
-    const dynH = _active3dMount.slotId === 'mgmt3dSlot'
-      ? (isMob ? Math.round(Math.min(440, Math.max(320, window.innerWidth * 0.92))) : 625)
-      : (isMob ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246);
+    let dynH;
+    if (_active3dMount.slotId === 'mgmt3dSlot') {
+      if (isMob) {
+        dynH = Math.round(Math.min(440, Math.max(320, window.innerWidth * 0.92)));
+      } else {
+        const kpiCol = document.getElementById('mgmtKpiCol');
+        const kpiCards = kpiCol ? kpiCol.querySelectorAll('.kpi-card') : null;
+        if (kpiCol && kpiCards && kpiCards.length && window.innerWidth > 960) {
+          const topY = kpiCol.getBoundingClientRect().top;
+          const botY = kpiCards[kpiCards.length - 1].getBoundingClientRect().bottom;
+          const measured = Math.round(botY - topY);
+          dynH = measured >= 360 ? measured : 560;
+        } else {
+          dynH = 560;
+        }
+      }
+    } else {
+      dynH = isMob ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246;
+    }
     _active3dMount.heightPx = dynH;
     slot.style.height = `${dynH}px`;
     slot.style.minHeight = '0';
@@ -533,7 +558,6 @@
     const isMgmt = appState.viewMode === 'management';
     document.body.classList.toggle('mode-farmer', !isMgmt);
     document.getElementById('agSubnavRow').classList.toggle('hidden', !isMgmt);
-    document.getElementById('agCmdOpenBtn').classList.toggle('hidden', !isMgmt);
 
     document.querySelectorAll('#agModeTrack .mode-item').forEach((b) => {
       b.classList.toggle('active', b.dataset.mode === appState.viewMode);
@@ -558,17 +582,17 @@
       font: { family: 'Plus Jakarta Sans, sans-serif', color: '#334155', size: 12 },
       paper_bgcolor: '#FFFFFF',
       plot_bgcolor: '#FFFFFF',
-      margin: { l: 52, r: 24, t: 48, b: 50 },
+      margin: { l: 56, r: 18, t: 48, b: 56 },
       showlegend: true,
       legend: { orientation: 'h', yanchor: 'bottom', y: 1.04, xanchor: 'left', x: 0, font: { size: 12 } },
-      xaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 12 } },
-      yaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 12 } },
+      xaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
+      yaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
     };
     const merged = Object.assign({}, base, layoutOverrides);
     merged.xaxis = Object.assign({}, base.xaxis, layoutOverrides.xaxis || {});
     merged.yaxis = Object.assign({}, base.yaxis, layoutOverrides.yaxis || {});
     merged.margin = Object.assign({}, base.margin, layoutOverrides.margin || {});
-    Plotly.react(el, traces, merged, { displayModeBar: false, responsive: true });
+    Plotly.react(el, traces, merged, { displayModeBar: false, responsive: true, scrollZoom: false });
   }
 
   // =========================================================================
@@ -904,12 +928,12 @@
               <div style="font-size:13px; color:#475569; margin-top:10px;">Use the green + New Batch button above to begin tracking a new harvest.</div>
             </div>
           ` : `
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:18px; flex-wrap:wrap; margin:6px 0 8px;">
-              <div style="flex:1; min-width:190px;">
-                <div style="font-size:clamp(24px,2.4vw,30px); font-weight:700; color:#0F172A; line-height:1.18; letter-spacing:-0.02em;">${shortAction}</div>
-                <div style="display:flex; align-items:baseline; gap:6px; margin-top:8px;">
-                  <span class="mono" style="font-size:1.85rem; font-weight:800; color:#334155;">~${Math.round(Math.max(0, dispRem))}</span>
-                  <span style="font-size:1.05rem; font-weight:600; color:#475569;">hrs left</span>
+            <div class="decision-main-row">
+              <div style="min-width:0;">
+                <div class="decision-headline">${shortAction}</div>
+                <div style="display:flex; align-items:baseline; gap:5px; margin-top:6px;">
+                  <span class="mono decision-hrs-num">~${Math.round(Math.max(0, dispRem))}</span>
+                  <span class="decision-hrs-unit">hrs left</span>
                 </div>
               </div>
               ${renderGradeRingSvg(grade, dispRem, cd.next, cd.hours)}
@@ -932,10 +956,10 @@
               <!-- Fan Row Tile -->
               <div class="bento-row-tile">
                 <div class="bento-row-left">
-                  <div class="bento-row-ico ${fanOv === 'Auto' ? 'active-green' : 'active-amber'}">${SVG.fan}</div>
+                  <div class="bento-row-ico ${fanOv !== 'Auto' || P.computeGasPurgeActive(ctx.gas) ? 'active-amber' : 'active-green'}">${SVG.fan}</div>
                   <div>
                     <div class="bento-row-title">Fan</div>
-                    <div class="bento-row-sub">${fanOv === 'Auto' ? `Auto · ${P.computeFanDutyPct(t, rh, ctx.gas)}%` : `${esc(fanOv)} · Manual`}</div>
+                    <div class="bento-row-sub">${fanOv === 'Auto' ? (P.computeGasPurgeActive(ctx.gas) ? `Gas purge · ${P.computeFanDutyPct(t, rh, ctx.gas)}%` : `Auto · ${P.computeFanDutyPct(t, rh, ctx.gas)}%`) : `${esc(fanOv)} · Manual`}</div>
                   </div>
                 </div>
                 <div class="popover-wrap auto-w">
@@ -988,24 +1012,39 @@
           </div>
         </div>
 
-        <!-- Card 2: Maintenance -->
+        <!-- Card 2: Maintenance (matched bento tile style) -->
         <div class="farmer-bento-card">
           <div>
             <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap;">
               <div class="farmer-eyebrow" style="display:flex; align-items:center;">Maintenance<span class="est-pill">Est.</span></div>
               <span style="font-size:12.5px; font-weight:700; padding:2px 9px; border-radius:999px; background:${maintOk ? gtGreen.tint : '#FEF3C7'}; color:${maintOk ? gtGreen.text : '#92400E'}; border:1px solid ${maintOk ? gtGreen.border : '#FDE68A'};">${esc(maintStatus)}</span>
             </div>
-            <div class="care-row">
-              <div class="care-head"><span>Water tank</span><span class="mono" style="color:${gtGreen.text};">${cons.water_pct}% · ~${cons.water_days_left.toFixed(1)} d</span></div>
-              <div class="care-track"><div class="care-fill" style="width:${cons.water_pct}%; background:${wCol};"></div></div>
-            </div>
-            <div class="care-row">
-              <div class="care-head"><span>Freshness filter (KMnO₄)</span><span class="mono" style="color:${gtGreen.text};">${cons.scrubber_pct}% · ~${cons.scrubber_days_left.toFixed(0)} d</span></div>
-              <div class="care-track"><div class="care-fill" style="width:${cons.scrubber_pct}%; background:${sCol};"></div></div>
-            </div>
-            <div class="care-row">
-              <div class="care-head"><span>Battery (6-month)</span><span class="mono" style="color:${gtGreen.text};">${battPct}% · ~${battDaysLeft.toFixed(0)} d</span></div>
-              <div class="care-track"><div class="care-fill" style="width:${battPct}%; background:${bCol};"></div></div>
+            <div class="bento-item-stack">
+              <div class="bento-solar-tile">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <div class="bento-row-left">
+                    <div class="bento-row-ico ${cons.water_pct < 25 ? 'active-amber' : 'active-green'}" style="width:30px; height:30px;">${SVG.droplet}</div>
+                    <div class="bento-row-title">Water tank</div>
+                  </div>
+                  <span class="mono" style="font-size:12.5px; font-weight:700; color:${cons.water_pct < 10 ? '#DC2626' : (cons.water_pct < 25 ? '#92400E' : gtGreen.text)};">${cons.water_pct}% · ~${cons.water_days_left.toFixed(1)} d</span>
+                </div>
+                <div class="care-track" style="height:7px;">
+                  <div class="care-fill" style="width:${cons.water_pct}%; background:${wCol};"></div>
+                </div>
+              </div>
+
+              <div class="bento-solar-tile">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                  <div class="bento-row-left">
+                    <div class="bento-row-ico ${battPct < 25 ? 'active-amber' : 'active-green'}" style="width:30px; height:30px;">${SVG.battery}</div>
+                    <div class="bento-row-title">Battery</div>
+                  </div>
+                  <span class="mono" style="font-size:12.5px; font-weight:700; color:${battPct < 10 ? '#DC2626' : (battPct < 25 ? '#92400E' : gtGreen.text)};">${battPct}% · ~${battDaysLeft.toFixed(0)} d</span>
+                </div>
+                <div class="care-track" style="height:7px;">
+                  <div class="care-fill" style="width:${battPct}%; background:${bCol};"></div>
+                </div>
+              </div>
             </div>
           </div>
           <div class="farmer-bento-foot">
@@ -1014,9 +1053,8 @@
               <div class="popover-body drop-up" id="popMaint">
                 <div style="font-weight:800; font-size:0.86rem; margin-bottom:8px;">${esc(sel.crate_id)} · Maintenance Resets</div>
                 <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="maint-reset" data-val="water">Refilled Water</button>
-                <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="maint-reset" data-val="scrubber">Replaced Scrubber</button>
-                <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="maint-reset" data-val="battery">Replaced Battery (6 mths)</button>
-                <div style="font-size:12px; color:#475569;">Resets the data-driven estimate timer (Water, KMnO₄ &amp; 6-month battery cycle).</div>
+                <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="maint-reset" data-val="battery">Replaced Battery</button>
+                <div style="font-size:12px; color:#475569;">Resets the data-driven estimate timer (Water &amp; battery cycle).</div>
               </div>
             </div>
           </div>
@@ -1100,7 +1138,7 @@
           </div>
         `}
         <div style="font-size:13px; color:#64748B; margin-top:12px; padding-top:8px; border-top:1px solid #EEF2EF; line-height:1.45;">
-          Data source: FAMA Malaysia price reference · ${esc(preset.fama_range)} · Telemetry: ${esc(telSrc)}
+          Data source: FAMA Malaysia price reference · ${esc(preset.fama_range)}
         </div>
       </div>
 
@@ -1124,8 +1162,6 @@
           </div>
         </div>
       </div>
-
-      <div class="farmer-footer-slogan">Chill the harvest, <strong>grow the profit</strong></div>
     `;
 
     // Mount persistent 3D prototype viewer in compact mode (zero-reset!)
@@ -1134,7 +1170,7 @@
       water_pct: cons.water_pct, scrubber_pct: cons.scrubber_pct,
       selected_batch: `${sel.crate_id} · ${sel.crop_short}`,
       ambient_temp: appState.ambientRef, supply_temp: Math.max(18, ctxLive.temp - 1.2),
-      work_split_pct: appState.protoWorkSplit, scrubber_mode: 'passive', scrubber_gas_reduction_pct: 44,
+      work_split_pct: appState.protoWorkSplit, scrubber_on: false, scrubber_mode: 'fan_purge', scrubber_gas_reduction_pct: Math.round(gasPurgeActive ? 35 : 14),
       viewer_mode: 'farmer_compact', ui_mode: 'farmer', show_ambient: false,
     });
 
@@ -1280,7 +1316,7 @@
         ${appState.dataSource === 'Live (Supabase)' ? `
           <div style="display:flex; align-items:center; gap:6px;">
             <div class="popover-wrap auto-w">
-              <button type="button" class="btn btn-strip" style="min-height:32px; height:32px; font-size:12px;" data-pop="popMgmtLiveChk">${liveLbl} ▾</button>
+              <button type="button" class="btn btn-strip mgmt-live-chk-lbl" style="min-height:32px; height:32px; font-size:12px;" data-pop="popMgmtLiveChk">${liveLbl} ▾</button>
               <div class="popover-body" id="popMgmtLiveChk">
                 <label class="toggle-row" style="margin-bottom:10px;">
                   <input type="checkbox" class="toggle-input" id="mAutoRefTog" ${appState.liveAutoRefresh ? 'checked' : ''} />
@@ -1321,7 +1357,7 @@
       coir_cost: appState.roiCoirCost, coir_life_months: appState.roiCoirLifeMo,
       battery_cost: appState.roiBatteryCost, battery_life_months: appState.roiBatteryLifeMo,
     });
-    const pbStr = roiM.payback_months != null ? `${roiM.payback_months.toFixed(1)} mths` : 'N/A';
+    const pbStr = fmtMonths(roiM.payback_months);
     const dataTag = appState.isPreviewData ? 'Preview · Sim' : 'Simulated';
 
     return `<div class="mgmt-headline-grid">
@@ -1343,7 +1379,7 @@
       <div class="mgmt-headline-card teal">
         <div class="mgmt-headline-lbl"><span>Net benefit / year</span><span class="kpi-badge badge-green">After OPEX</span></div>
         <div class="mgmt-headline-val">RM ${Math.round(roiM.annual_net_benefit).toLocaleString('en-MY')}/yr</div>
-        <div class="mgmt-headline-sub">RM ${roiM.net_benefit_mo.toFixed(2)}/mo net gain</div>
+        <div class="mgmt-headline-sub">RM ${roiM.net_benefit_mo.toFixed(2)}/month net gain</div>
       </div>
     </div>`;
   }
@@ -1403,16 +1439,18 @@
         badgeText: `Grade ${simGrade} · ${simRem.toFixed(1)} h left`,
         badgeCls: rhOk && simGrade === 'A' ? 'badge-green' : 'badge-amber',
         icon: SVG.leaf, iconBg: '#DCFCE7',
-        tooltip: `Edge-AI Ridge shelf-life prediction using simulated chamber temp (${sim.t_chamber_c.toFixed(1)}°C), RH (${sim.rh_chamber_pct.toFixed(1)}%), and passive KMnO₄ scrubber (${ctx.gas.toFixed(0)}→${sim.eff_gas_ppm.toFixed(0)} ppm).`,
-        subtitleHtml: sim.scrubber_gas_reduction_pct > 0 ? `Gas absorber adds <strong>+${scrubGainH.toFixed(1)} h</strong> (est. −${sim.scrubber_gas_reduction_pct.toFixed(0)}% ethylene)` : 'Gas absorber disabled (0% ethylene reduction)',
+        tooltip: `Edge-AI Ridge shelf-life prediction using simulated chamber temp (${sim.t_chamber_c.toFixed(1)}°C), RH (${sim.rh_chamber_pct.toFixed(1)}%), and active fan gas-purge ventilation (${ctx.gas.toFixed(0)}→${sim.eff_gas_ppm.toFixed(0)} ppm).`,
+        subtitleHtml: P.computeGasPurgeActive(ctx.gas)
+          ? `Active fan gas-purge: <strong>Purging</strong> (≥250 ppm → fan boosted)`
+          : `Active fan gas-purge: <strong>Standby</strong> (optimal cooling)`,
       }),
       kpiCardHtml({
         label: 'Cooling & consumables',
         valueHtml: `${sim.q_cooling_w.toFixed(1)} W<span class="kpi-value-tag">net cooling</span>`,
-        badgeHtml: `<div class="kpi-pill-row"><span class="kpi-badge badge-teal">Tank ${ctx.water_pct}% est.</span><span class="kpi-badge badge-green">Absorber ${ctx.scrubber_pct}% est.</span></div>`,
+        badgeHtml: `<div class="kpi-pill-row"><span class="kpi-badge badge-teal">Tank ${ctx.water_pct}% est.</span><span class="kpi-badge ${P.computeGasPurgeActive(ctx.gas) ? 'badge-amber' : 'badge-green'}">Fan purge: ${P.computeGasPurgeActive(ctx.gas) ? 'Active' : 'Standby'}</span></div>`,
         icon: SVG.droplet, iconBg: '#DCFCE7',
-        tooltip: `Net sensible cooling delivered to produce chamber: ${sim.q_cooling_w.toFixed(1)} W. Tank & Absorber % are usage-rate estimates.`,
-        subtitleHtml: `Core evaporation: <strong>${sim.evap_ml_hr.toFixed(1)} mL/h</strong> (physics est.)`,
+        tooltip: `Net sensible cooling delivered to produce chamber: ${sim.q_cooling_w.toFixed(1)} W. Tank % is a usage-rate estimate.`,
+        subtitleHtml: `Core evaporation: <strong>${sim.evap_ml_hr.toFixed(1)} mL/h</strong>`,
       }),
     ].join('');
 
@@ -1477,17 +1515,18 @@
 
     const pumpCardsHtml = [
       kpiCardHtml({ label: 'Water pump state', valueHtml: pumpOnEff ? 'ON' : 'OFF', badgeText: isProto && !appState.protoMlAuto ? 'Manual ON/OFF' : 'ML Auto · Binary ON/OFF', badgeCls: pumpOnEff ? 'badge-green' : 'badge-teal', icon: SVG.droplet, iconBg: pumpOnEff ? '#DCFCE7' : '#F1F5F9', subtitleHtml: pumpReason }),
-      kpiCardHtml({ label: 'Pump ON duration', valueHtml: `${effPumpMin} min / 15 min`, badgeText: `Duty ${Math.round((effPumpMin / 15) * 100)}% · ${pumpOnEff ? 'Active' : 'Standby'}`, badgeCls: pumpOnEff ? 'badge-teal' : 'badge-slate', icon: SVG.cpu, iconBg: '#CCFBF1', subtitleHtml: 'Binary ON/OFF schedule (no mL/min sensor)' }),
-      kpiCardHtml({ label: 'Fan speed (PWM)', valueHtml: `${cfg.fan_speed_pct.toFixed(0)}%`, badgeText: `${fanVNow.toFixed(2)} V eff. · ${fanMlAuto ? 'ML Ridge' : 'Manual'}`, badgeCls: fanMlAuto ? 'badge-green' : 'badge-amber', icon: SVG.wind, iconBg: '#DCFCE7', subtitleHtml: `Variable speed from Temp, RH & Gas (R² = ${P.ESP32_WEIGHTS.fan_r2.toFixed(3)})` }),
-      kpiCardHtml({ label: 'Core evaporation · Tank', valueHtml: `${sim.evap_ml_hr.toFixed(1)} mL/h`, badgeText: `~${tankH.toFixed(0)} h est. (${cfg.reservoir_liters.toFixed(1)} L tank)`, badgeCls: 'badge-teal', icon: SVG.droplet, iconBg: '#CCFBF1', subtitleHtml: 'Simulated pad evaporation rate' }),
+      kpiCardHtml({ label: 'Pump ON duration', valueHtml: `${effPumpMin} min / 15 min`, badgeText: `Duty ${Math.round((effPumpMin / 15) * 100)}% · ${pumpOnEff ? 'Active' : 'Standby'}`, badgeCls: pumpOnEff ? 'badge-teal' : 'badge-slate', icon: SVG.cpu, iconBg: '#CCFBF1', subtitleHtml: 'Binary ON/OFF schedule' }),
+      kpiCardHtml({ label: 'Fan speed (PWM)', valueHtml: `${cfg.fan_speed_pct.toFixed(0)}%`, badgeText: `${fanVNow.toFixed(2)} V eff. · ${fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'ML Gas Purge' : 'ML Ridge') : 'Manual'}`, badgeCls: fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'badge-amber' : 'badge-green') : 'badge-amber', icon: SVG.wind, iconBg: '#DCFCE7', subtitleHtml: `Boosts ≥85% at ≥250 ppm gas; optimal ≤180 ppm` }),
+      kpiCardHtml({ label: 'Core evaporation · Tank', valueHtml: `${sim.evap_ml_hr.toFixed(1)} mL/h`, badgeText: `~${tankH.toFixed(0)} h est. (${cfg.reservoir_liters.toFixed(1)} L tank)`, badgeCls: 'badge-teal', icon: SVG.droplet, iconBg: '#CCFBF1' }),
     ].join('');
 
-    // Engineering controls expander
+    // Engineering controls expander (persists open/closed state across live 3s ticks)
+    const engOpen = appState.expandedPanels.mcycle_eng ? 'open' : '';
     const engHtml = isProto ? `
-      <details class="ag-expander">
+      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
         <summary>M-Cycle Engineering Controls</summary>
         <div class="exp-body">
-          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:8px 0 6px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:8px 0 12px;">
             <div style="display:flex; align-items:center; gap:8px;">
               <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:#475569;">M-CYCLE &amp; ACTUATOR MODEL</span>
               <span class="kpi-badge ${appState.protoMlAuto && appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}">${appState.protoMlAuto && appState.protoMlEcoFan ? 'ML Auto Control' : 'Manual Override'}</span>
@@ -1497,7 +1536,6 @@
               <label class="toggle-row"><input type="checkbox" class="toggle-input" id="pMlEco" ${appState.protoMlEcoFan ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Fan Speed (0–100% PWM)</span></label>
             </div>
           </div>
-          <div style="font-size:12px; color:#64748B; margin-bottom:12px;">Adjust ambient conditions via <strong>Simulate Weather</strong> above to watch binary pump ON/OFF and variable fan PWM auto-adjust.</div>
           <div class="grid-3">
             <div>
               <label class="field-label">Working Air Split r (%): <strong class="mono">${appState.protoWorkSplit}%</strong></label>
@@ -1518,13 +1556,13 @@
           <div style="border-top:1px solid #E2E8E4; margin-top:12px; padding-top:10px;">
             <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:10px 14px; font-size:0.78rem; color:#475569;">
               <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
-              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber
+              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
             </div>
           </div>
         </div>
       </details>
     ` : `
-      <details class="ag-expander">
+      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
         <summary>M-Cycle Engineering Controls (Commercial 480L Bin)</summary>
         <div class="exp-body">
           <div class="grid-3" style="margin-top:8px;">
@@ -1547,10 +1585,9 @@
     const wbDiffTxt = pastWbB > 0.05 ? `−${pastWbB.toFixed(1)} °C colder` : `${Math.abs(pastWbB).toFixed(1)} °C within normal range`;
     const opBannerHtml = `<div class="mgmt-op-banner">
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">
-        <span style="font-size:13px; font-weight:800; color:#166534;">${isProto ? 'Prototype' : 'Commercial 480 L'} operating point · Simulated</span>
+        <span style="font-size:13px; font-weight:800; color:#166534;">${isProto ? 'Prototype' : 'Commercial 480 L'} operating point</span>
         <span style="font-size:12px; color:#475569;">Supply air ${sim.t_supply_c.toFixed(1)} °C vs wet-bulb ${sim.t_wb_c.toFixed(1)} °C</span>
       </div>
-      <div style="font-size:13px; color:#0F172A; margin-top:4px;">Simulated ${isProto ? 'prototype' : '480 L bin'} reaches its coldest steady-state box temperature at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air.</div>
       <div class="mgmt-op-grid">
         <div class="mgmt-op-chip"><div class="mgmt-op-chip-lbl">Optimal air split</div><div class="mgmt-op-chip-val">${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air</div></div>
         <div class="mgmt-op-chip"><div class="mgmt-op-chip-lbl">Box temperature</div><div class="mgmt-op-chip-val">${bestPt.t_chamber_c.toFixed(1)} °C</div></div>
@@ -1564,13 +1601,11 @@
       const dropC = Math.max(0, sim.t_amb_c - sim.t_supply_c);
       subtabHtml = `<div class="grid-2">
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A;">${isProto ? `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air` : 'Optimization map: Fans × Insulation thickness (°C)'}</div>
-          <div style="font-size:12px; color:#475569; margin:3px 0 6px;">${isProto ? 'Simulated split sweep (Prototype). Past the ★ star, too little cold air enters the box so it warms back up.' : '2-D chamber temperature sweep across fan count and wall/lid insulation thickness.'}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air` : 'Optimization map: Fans × Insulation thickness (°C)'}</div>
           <div id="mgmtChartLeft" style="width:100%; height:340px;"></div>
         </div>
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A;">${isProto ? `Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core` : `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air`}</div>
-          <div style="font-size:12px; color:#475569; margin:3px 0 6px;">${isProto ? 'Simulated 1-D counterflow profile: dry product air cools going down (teal) against rising wet exhaust (amber).' : 'Simulated working air split r (%) sweep — Commercial 480 L.'}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core` : `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air`}</div>
           <div id="mgmtChartRight" style="width:100%; height:340px;"></div>
         </div>
       </div>`;
@@ -1619,7 +1654,7 @@
         ['Top lid', `${cfg.lid_hdpe_mm} mm HDPE + ${cfg.lid_insul_mm} mm ${isProto ? 'XPE foil' : 'lid insulation'}`, sim.u_lid_wm2k.toFixed(3), sim.ua_lid_wk.toFixed(3), sim.q_lid_w.toFixed(2), false],
         [`Produce respiration (${cfg.produce_kg.toFixed(1)} kg)`, `Q10 = ${cfg.q10_resp.toFixed(1)} Arrhenius scaling at ${sim.t_chamber_c.toFixed(1)} °C`, '—', '—', sim.q_resp_w.toFixed(2), false],
         ['Fans & external electronics', `${cfg.n_fans} × ${cfg.fan_model} (${sim.total_fan_watts.toFixed(1)} W) · ESP32/regulator outside lid (~${cfg.electronics_watts.toFixed(2)} W internal sensors)`, '—', '—', sim.q_elec_w.toFixed(2), false],
-        ['Passive KMnO₄ scrubber (no fan)', sim.scrubber_mode === 'passive' ? `Passive mesh cartridge · −${sim.scrubber_gas_reduction_pct.toFixed(0)}% VOC/ethylene (${cfg.baseline_gas_ppm.toFixed(0)}→${sim.eff_gas_ppm.toFixed(0)} ppm, +${kpis.scrubGainH.toFixed(1)} h shelf life)` : 'Scrubber disabled', '—', '—', '0.00', false],
+        ['Active fan ethylene gas-purge', `ML fan boost ≥85% PWM at ≥250 ppm gas; returns to optimal cooling ≤180 ppm (−${sim.scrubber_gas_reduction_pct.toFixed(0)}% ventilation dilution)`, '—', '—', '0.00', false],
         ['TOTAL COOLING LOAD = M-CYCLE COOLING', `${nPlates}×${cfg.plate_thick_mm.toFixed(1)} mm Al (${cfg.n_wet_channels}W/${cfg.n_dry_channels}D, ${cfg.channel_gap_mm.toFixed(1)} mm gap, depth ${sim.mcycle_stack_depth_mm.toFixed(1)} mm, ${sim.total_wetted_area_m2.toFixed(2)} m² wet) · V̇=${sim.v_total_ls.toFixed(2)} L/s · ΔP=${sim.dp_system_pa.toFixed(1)} Pa`, '—', sim.ua_total_wk.toFixed(3), sim.q_total_load_w.toFixed(2), true],
       ];
       const imp = P.estimateVsOpenCrate(P.ESP32_WEIGHTS, ctx, sim, cfg, {
@@ -1664,12 +1699,11 @@
 
       <div class="mgmt-vault-grid">
         <div id="mgmt3dSlot" style="width:100%; height:auto; min-height:0;"></div>
-        <div>${kpis.html}</div>
+        <div id="mgmtKpiCol">${kpis.html}</div>
       </div>
 
       <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px 0 4px;">
         <div style="font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#334155;">Pump &amp; water</div>
-        <div class="mono" style="font-size:12px; color:#475569;">ESP32 ML controller: Fan Ridge R² = ${P.ESP32_WEIGHTS.fan_r2.toFixed(3)} · Shelf-life: ESP32 firmware baseline (pending field calibration)</div>
       </div>
       <div class="mgmt-kpi-grid-4">${pumpCardsHtml}</div>
 
@@ -1707,8 +1741,9 @@
           { x: [bestPt.r_pct], y: [bestPt.t_chamber_c], mode: 'markers', name: `Optimal r=${bestPt.r_pct}%`, marker: { size: 12, color: '#D97706', symbol: 'star', line: { color: '#0F172A', width: 1 } } },
         ], {
           height: 340,
-          xaxis: { title: 'Air sent to wet exhaust r (%)', tickvals: [20, 30, 40, 50, 60, 70], ticktext: ['20%', '30%', '40%', '50%', '60%', '70%'] },
-          yaxis: { title: 'Temperature (°C)', range: [yMin, yMax] },
+          margin: { l: 58, r: 16, t: 48, b: 56 },
+          xaxis: { title: { text: 'Wet exhaust split r (%)', standoff: 8 }, tickvals: [20, 30, 40, 50, 60, 70], ticktext: ['20%', '30%', '40%', '50%', '60%', '70%'] },
+          yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin, yMax] },
           shapes: [
             { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } },
             { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_dp_c, y1: sim.t_dp_c, line: { dash: 'dash', color: '#0F766E', width: 1.2 } },
@@ -1729,8 +1764,9 @@
           { x: sim.x_mm, y: sim.t_surf_profile, mode: 'lines', name: 'Wet cellulose pad surface', line: { color: '#15803D', width: 2, dash: 'dot' }, visible: 'legendonly' },
         ], {
           height: 340,
-          xaxis: { title: 'Distance down plate (mm · 0=top fan, max=bottom plenum)' },
-          yaxis: { title: 'Temperature (°C)', range: [yMin2, yMax2] },
+          margin: { l: 58, r: 16, t: 48, b: 56 },
+          xaxis: { title: { text: 'Distance down plate (mm)', standoff: 8 } },
+          yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin2, yMax2] },
           shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } }],
           annotations: [
             { xref: 'paper', x: 0.99, y: sim.t_wb_c, text: `WB ${sim.t_wb_c.toFixed(1)} °C`, showarrow: false, xanchor: 'right', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#475569' } },
@@ -2015,10 +2051,6 @@
           </div>
 
           <div style="margin-bottom:12px;">
-            <label class="field-label">Avg. produce per batch (kg): <strong class="mono">${effBatchKg.toFixed(1)} kg</strong></label>
-            <input type="range" class="range-slider" id="rBatchKg" min="1" max="35" step="0.5" value="${effBatchKg}" ${appState.roiSyncBoxes ? 'disabled' : ''} />
-          </div>
-          <div style="margin-bottom:12px;">
             <label class="field-label">Batches per month (per box): <strong class="mono">${appState.roiBatchesMo}</strong></label>
             <input type="range" class="range-slider" id="rBatchesMo" min="2" max="24" step="1" value="${appState.roiBatchesMo}" />
           </div>
@@ -2028,7 +2060,7 @@
             <div><label class="field-label">AgroCool loss (%)</label><input type="number" class="input-field" id="rSpoilCool" value="${appState.roiSpoilCool}" min="0" max="50" /><div style="font-size:11.5px; color:#64748B; margin-top:3px;">Source: <strong>team estimate</strong></div></div>
           </div>
 
-          <details class="ag-expander">
+          <details class="ag-expander" data-exp-id="roi_distress" ${appState.expandedPanels.roi_distress ? 'open' : ''}>
             <summary>Pricing &amp; distress-sale · P_distress RM ${m.p_distress.toFixed(2)}/kg (team estimate)</summary>
             <div class="exp-body">
               <label class="field-label" style="margin-top:8px;">Distress discount B (RM/kg)</label>
@@ -2037,20 +2069,18 @@
             </div>
           </details>
 
-          <details class="ag-expander">
-            <summary>Maintenance / OPEX · RM ${m.opex_mo.toFixed(2)}/mo (team estimate)</summary>
+          <details class="ag-expander" data-exp-id="roi_opex" ${appState.expandedPanels.roi_opex ? 'open' : ''}>
+            <summary>Maintenance / OPEX · RM ${m.opex_mo.toFixed(2)}/month (team estimate)</summary>
             <div class="exp-body">
               <div class="grid-2" style="gap:8px; margin-top:8px;">
-                <div><label class="field-label">KMnO₄ refill (RM)</label><input type="number" class="input-field" id="rKmno4Cost" value="${appState.roiKmno4Cost}" step="0.5" /></div>
-                <div><label class="field-label">KMnO₄ life (batches)</label><input type="number" class="input-field" id="rKmno4Life" value="${appState.roiKmno4Life}" min="1" /></div>
                 <div><label class="field-label">Cellulose pad (RM)</label><input type="number" class="input-field" id="rCellCost" value="${appState.roiCelluloseCost}" step="0.5" /></div>
-                <div><label class="field-label">Cellulose life (mths)</label><input type="number" class="input-field" id="rCellLife" value="${appState.roiCelluloseLifeMo}" min="1" /></div>
+                <div><label class="field-label">Cellulose life (months)</label><input type="number" class="input-field" id="rCellLife" value="${appState.roiCelluloseLifeMo}" min="1" /></div>
                 <div><label class="field-label">Coconut coir (RM)</label><input type="number" class="input-field" id="rCoirCost" value="${appState.roiCoirCost}" step="0.5" /></div>
-                <div><label class="field-label">Coir life (mths)</label><input type="number" class="input-field" id="rCoirLife" value="${appState.roiCoirLifeMo}" min="1" /></div>
+                <div><label class="field-label">Coir life (months)</label><input type="number" class="input-field" id="rCoirLife" value="${appState.roiCoirLifeMo}" min="1" /></div>
                 <div><label class="field-label">Battery replacement (RM)</label><input type="number" class="input-field" id="rBatCost" value="${appState.roiBatteryCost}" step="5" /></div>
-                <div><label class="field-label">Battery life (mths)</label><input type="number" class="input-field" id="rBatLife" value="${appState.roiBatteryLifeMo}" min="6" step="6" /></div>
+                <div><label class="field-label">Battery life (months)</label><input type="number" class="input-field" id="rBatLife" value="${appState.roiBatteryLifeMo}" min="6" step="6" /></div>
               </div>
-              <div style="font-size:12px; color:#64748B; margin-top:8px;">Electricity: <strong>RM 0</strong> (off-grid solar lid) · Water: <strong>negligible</strong> (&lt; RM 0.10/mo).</div>
+              <div style="font-size:12px; color:#64748B; margin-top:8px;">Electricity: <strong>RM 0</strong> (off-grid solar lid) · Ethylene control: <strong>RM 0</strong> (ML active fan gas-purge) · Water: <strong>negligible</strong> (&lt; RM 0.10/month).</div>
             </div>
           </details>
         </div>
@@ -2061,15 +2091,15 @@
               <span class="roi-sec-lbl">Payback period</span>
               <span class="kpi-badge ${effPb != null && effPb <= 12 ? 'badge-green' : 'badge-amber'}">${useFarmer ? 'From Farmer Earnings · Recovers within 1 yr' : (effPb != null && effPb <= 12 ? 'Recovers CAPEX within 1 year' : 'Longer than 12 months')}</span>
             </div>
-            <div class="mono" style="font-size:2.35rem; font-weight:800; color:#0F172A; line-height:1.1; margin:6px 0 8px;">${effPb != null ? `${effPb.toFixed(1)} mths` : 'N/A'}</div>
-            <div class="roi-sec-foot">CAPEX (RM ${m.capex.toFixed(2)}) ÷ monthly net benefit (RM ${effNetMo.toFixed(2)}/mo after OPEX) · ${useFarmer ? `Based on ${fSales.length} Farmer Mode sales (RM ${totalLoggedRm.toFixed(2)} logged)` : 'Projected from assumed inputs (no Farmer Mode sales recorded yet)'}</div>
+            <div class="mono" style="font-size:2.35rem; font-weight:800; color:#0F172A; line-height:1.1; margin:6px 0 8px;">${fmtMonths(effPb)}</div>
+            <div class="roi-sec-foot">CAPEX (RM ${m.capex.toFixed(2)}) ÷ monthly net benefit (RM ${effNetMo.toFixed(2)}/month after OPEX) · ${useFarmer ? `Based on ${fSales.length} Farmer Mode sales (RM ${totalLoggedRm.toFixed(2)} logged)` : 'Projected from assumed inputs (no Farmer Mode sales recorded yet)'}</div>
           </div>
 
           <div class="roi-sec-grid">
             <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">1-yr ROI</span><span class="kpi-badge ${effRoiPct >= 0 ? 'badge-teal' : 'badge-amber'}">Annual return</span></div><div class="roi-sec-val">${effRoiPct.toFixed(1)}%</div><div class="roi-sec-foot">1-year net profit divided by total CAPEX (RM ${m.capex.toFixed(2)}).</div></div>
-            <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">1-yr net profit (${fleetLbl})</span><span class="kpi-badge ${effProfit1yr >= 0 ? 'badge-green' : 'badge-amber'}">${useFarmer ? `Farmer Earnings (${fSales.length} logged)` : 'Projected'}</span></div><div class="roi-sec-val">RM ${effProfit1yr.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div><div class="roi-sec-foot">${useFarmer ? `Farmer Earnings: RM ${totalLoggedRm.toFixed(2)} (${totalLoggedKg.toFixed(1)} kg) annualized − OPEX − CAPEX.` : `12 × RM ${effNetMo.toFixed(2)}/mo projected net minus RM ${m.capex.toFixed(2)} CAPEX.`}</div></div>
+            <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">1-yr net profit (${fleetLbl})</span><span class="kpi-badge ${effProfit1yr >= 0 ? 'badge-green' : 'badge-amber'}">${useFarmer ? `Farmer Earnings (${fSales.length} logged)` : 'Projected'}</span></div><div class="roi-sec-val">RM ${effProfit1yr.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</div><div class="roi-sec-foot">${useFarmer ? `Farmer Earnings: RM ${totalLoggedRm.toFixed(2)} (${totalLoggedKg.toFixed(1)} kg) annualized − OPEX − CAPEX.` : `12 × RM ${effNetMo.toFixed(2)}/month projected net minus RM ${m.capex.toFixed(2)} CAPEX.`}</div></div>
             <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">${nBoxes > 1 ? 'Total CAPEX' : 'Unit CAPEX'}</span><span class="kpi-badge badge-slate">${fleetLbl} · BOM</span></div><div class="roi-sec-val">RM ${m.capex.toFixed(2)}</div><div class="roi-sec-foot">${nBoxes > 1 ? `RM ${m.unit_capex.toFixed(2)}/box × ${nBoxes} boxes` : 'Prototype hardware build cost excluding reusable tools.'}</div></div>
-            <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">Monthly OPEX</span><span class="kpi-badge badge-amber">RM ${m.opex_per_batch.toFixed(2)}/batch</span></div><div class="roi-sec-val">RM ${m.opex_mo.toFixed(2)}/mo</div><div class="roi-sec-foot">KMnO₄ + cellulose + coir + battery replacement (RM ${Math.round(m.opex_yr)}/yr; solar = RM 0).</div></div>
+            <div class="roi-sec-card"><div style="display:flex; justify-content:space-between;"><span class="roi-sec-lbl">Monthly OPEX</span><span class="kpi-badge badge-amber">RM ${m.opex_per_batch.toFixed(2)}/batch</span></div><div class="roi-sec-val">RM ${m.opex_mo.toFixed(2)}/month</div><div class="roi-sec-foot">Cellulose + coir + battery replacement (RM ${Math.round(m.opex_yr)}/yr; solar &amp; fan purge = RM 0).</div></div>
           </div>
 
           <div class="climate-banner">
@@ -2079,14 +2109,13 @@
           <div style="font-size:12px; color:#475569; margin:0 0 12px 2px;">Estimated at ${P.CO2E_FACTOR_KG_PER_KG.toFixed(1)} kg CO₂e per kg of produce saved.</div>
 
           <div class="chart-card">
-            <div style="font-size:0.96rem; font-weight:800; color:#0F172A;">12-month farmer cashflow &amp; break-even (net of OPEX)</div>
-            <div style="font-size:12px; color:#475569; margin-bottom:4px;">Starts at −CAPEX in Month 0 and climbs by monthly net benefit after consumables OPEX.</div>
+            <div style="font-size:0.96rem; font-weight:800; color:#0F172A; margin-bottom:4px;">12-month farmer cashflow &amp; break-even (net of OPEX)</div>
             <div id="roiCashChart" style="width:100%; height:290px;"></div>
           </div>
         </div>
       </div>
 
-      <details class="ag-expander" style="margin-top:16px;">
+      <details class="ag-expander" data-exp-id="roi_sources" ${appState.expandedPanels.roi_sources ? 'open' : ''} style="margin-top:16px;">
         <summary>Data sources &amp; methodology (Malaysian crop presets &amp; climate impact)</summary>
         <div class="exp-body">
           <ul style="margin:10px 0 4px; padding-left:20px; font-size:13.5px; color:#334155; line-height:1.7;">
@@ -2101,17 +2130,24 @@
 
     const months = Array.from({ length: 13 }, (_, i) => i);
     const cum = months.map((mo) => -m.capex + mo * effNetMo);
+    const yLo = Math.min(...cum, -100) * 1.12;
+    const yHi = Math.max(...cum, 100) * 1.18;
     const shapes = [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 0, y1: 0, line: { dash: 'dash', color: '#94A3B8' } }];
     const anns = [{ xref: 'paper', x: 0.01, y: 0, text: 'Break-even', showarrow: false, xanchor: 'left', yanchor: 'bottom', font: { size: 12, color: '#475569' } }];
     if (effPb != null && effPb > 0 && effPb <= 12) {
       shapes.push({ type: 'line', x0: effPb, x1: effPb, yref: 'paper', y0: 0, y1: 1, line: { dash: 'dot', color: '#F59E0B', width: 1.6 } });
-      anns.push({ x: effPb, yref: 'paper', y: 0.12, text: `Payback ${effPb.toFixed(1)} mths`, showarrow: false, xanchor: 'left', xshift: 6, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#92400E' } });
+      anns.push({ x: effPb, yref: 'paper', y: 0.12, text: `Payback ${fmtMonths(effPb)}`, showarrow: false, xanchor: 'left', xshift: 6, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#92400E' } });
     }
     plotChart('roiCashChart', [{
       x: months, y: cum, mode: 'lines+markers', name: 'Cumulative net profit (RM)',
       line: { color: '#15803D', width: 3 }, marker: { size: 6, color: '#15803D' },
       fill: 'tozeroy', fillcolor: 'rgba(21,128,61,0.10)',
-    }], { height: 290, showlegend: false, margin: { t: 20, b: 44, l: 56, r: 24 }, xaxis: { title: 'Month' }, yaxis: { title: 'Cumulative net profit (RM)' }, shapes, annotations: anns });
+    }], {
+      height: 290, showlegend: false, margin: { t: 20, b: 48, l: 62, r: 18 },
+      xaxis: { title: 'Month', range: [-0.3, 12.3], dtick: 2, autorange: false, fixedrange: true },
+      yaxis: { title: 'Net profit (RM)', range: [yLo, yHi], autorange: false, fixedrange: true },
+      shapes, annotations: anns,
+    });
 
     bindRoiEvents();
   }
@@ -2124,7 +2160,7 @@
     const w = P.ESP32_WEIGHTS;
     const sgn = (v) => (v >= 0 ? '+' : '−');
     const eqWrapped = `Remaining Hours = max(0, ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}·ThermalHours)`;
-    const cppCode = `// Raw-space unscaled weights synced with firmware/ml_export/model_weights.h\nstatic constexpr float SHELF_BIAS      = ${w.bias.toFixed(6)}f;\nstatic constexpr float SHELF_W_TEMP    = ${w.w_temp.toFixed(6)}f;\nstatic constexpr float SHELF_W_RH      = ${w.w_rh.toFixed(6)}f;\nstatic constexpr float SHELF_W_GAS     = ${w.w_gas.toFixed(6)}f;\nstatic constexpr float SHELF_W_THERMAL = ${w.w_thermal.toFixed(6)}f;`;
+    const cppCode = `// Raw-space unscaled weights synced with firmware/ml_export/model_weights.h\nstatic constexpr float SHELF_BIAS           = ${w.bias.toFixed(6)}f;\nstatic constexpr float SHELF_W_TEMP         = ${w.w_temp.toFixed(6)}f;\nstatic constexpr float SHELF_W_RH           = ${w.w_rh.toFixed(6)}f;\nstatic constexpr float SHELF_W_GAS          = ${w.w_gas.toFixed(6)}f;\nstatic constexpr float SHELF_W_THERMAL      = ${w.w_thermal.toFixed(6)}f;\n\n// Variable Fan Speed Ridge + Active Ethylene Gas-Purge Hysteresis\nstatic constexpr float FAN_BIAS             = ${w.fan_bias.toFixed(6)}f;\nstatic constexpr float FAN_W_TEMP           = ${w.fan_w_temp.toFixed(6)}f;\nstatic constexpr float FAN_W_RH             = ${w.fan_w_rh.toFixed(6)}f;\nstatic constexpr float FAN_W_GAS            = ${w.fan_w_gas.toFixed(6)}f;\nstatic constexpr float GAS_PURGE_ON_PPM     = ${w.gas_purge_on_ppm.toFixed(1)}f;\nstatic constexpr float GAS_PURGE_OFF_PPM    = ${w.gas_purge_off_ppm.toFixed(1)}f;\nstatic constexpr int   GAS_PURGE_MIN_FAN_PCT = ${w.gas_purge_min_fan_pct};`;
 
     const pinout = [
       ['AHT20 (temp & RH)', 'I²C 3.3V', 'GPIO 21 (SDA), 22 (SCL)', 'Chamber microclimate'],
@@ -2153,16 +2189,10 @@
           <div class="chart-card" style="margin-bottom:12px;">
             <div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#475569; margin-bottom:6px;">Shelf-life prediction formula (Ridge model)</div>
             <div class="mono" style="font-size:13.5px; font-weight:700; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:10px 12px; line-height:1.65; overflow-wrap:break-word;">${eqWrapped}</div>
-            <div style="font-size:12px; color:#334155; line-height:1.5; margin-top:8px;">
-              <strong>${sgn(w.w_temp)}${Math.abs(w.w_temp).toFixed(2)} h</strong> per +1 °C ·
-              <strong>${sgn(w.w_rh)}${Math.abs(w.w_rh).toFixed(2)} h</strong> per +1% RH <span style="color:#64748B;">(within safe humidity bounds)</span> ·
-              <strong>${sgn(w.w_gas)}${Math.abs(w.w_gas * 100).toFixed(2)} h</strong> per +100 ppm gas ·
-              <strong>${sgn(w.w_thermal)}${Math.abs(w.w_thermal * 100).toFixed(2)} h</strong> per +100 thermal-hrs
-            </div>
-            <div style="font-size:12px; color:#64748B; margin-top:6px;">Synced with ESP32 model_weights.h (computed in full float precision)</div>
+            <div style="font-size:12px; color:#64748B; margin-top:8px;">Synced with ESP32 model_weights.h (computed in full float precision)</div>
           </div>
 
-          <details class="ag-expander">
+          <details class="ag-expander" data-exp-id="hw_cpp" ${appState.expandedPanels.hw_cpp ? 'open' : ''}>
             <summary>Developer: Copy C++ Firmware Weights (full precision · model_weights.h)</summary>
             <div class="exp-body">
               <div style="position:relative; margin-top:8px;">
@@ -2187,14 +2217,11 @@
             <div class="flow-grid">
               <div class="flow-box" style="background:#F0FDF4; border:1px solid #BBF7D0;"><div style="font-size:12.5px; font-weight:800; color:#166534;">Sensors</div><div style="font-size:12px; color:#334155;">AHT20 · MQ-135</div></div>
               <div class="flow-arrow" style="font-size:16px; font-weight:800; color:#0F766E; text-align:center;">→</div>
-              <div class="flow-box" style="background:#F0FDFA; border:1px solid #99F6E4;"><div style="font-size:12.5px; font-weight:800; color:#0F766E;">ESP32</div><div style="font-size:12px; color:#334155;">Ridge · 15 min</div></div>
+              <div class="flow-box" style="background:#F0FDFA; border:1px solid #99F6E4;"><div style="font-size:12.5px; font-weight:800; color:#0F766E;">ESP32</div><div style="font-size:12px; color:#334155;">Ridge · 3 sec</div></div>
               <div class="flow-arrow" style="font-size:16px; font-weight:800; color:#0F766E; text-align:center;">→</div>
               <div class="flow-box" style="background:#FFFBEB; border:1px solid #FDE68A;"><div style="font-size:12.5px; font-weight:800; color:#92400E;">LEDs + Supabase</div><div style="font-size:12px; color:#334155;">Offline LED · POST</div></div>
               <div class="flow-arrow" style="font-size:16px; font-weight:800; color:#0F766E; text-align:center;">→</div>
               <div class="flow-box" style="background:#F0FDF4; border:1px solid #BBF7D0;"><div style="font-size:12.5px; font-weight:800; color:#166534;">Dashboard</div><div style="font-size:12px; color:#334155;">Farmer · Mgmt</div></div>
-            </div>
-            <div style="font-size:12px; color:#475569; margin-top:10px; padding-top:8px; border-top:1px solid #EEF2EF; line-height:1.45;">
-              Local Ridge inference &amp; actuator decisions run on the ESP32 every <strong>15 min</strong> with no Wi-Fi required; when Wi-Fi is available, readings POST to Supabase on the same 15-min cadence.
             </div>
           </div>
 
@@ -2206,7 +2233,6 @@
                 <tr><td style="font-weight:700; color:#0F172A;">${esc(c)}</td><td>${esc(inf)}</td><td class="mono" style="font-size:12px;">${esc(pin)}</td><td>${esc(role)}</td></tr>`).join('')}</tbody>
             </table>
           </div>
-          <div style="font-size:12px; color:#64748B; margin-top:8px;">Actuator (fan PWM, binary ON/OFF water pump) &amp; solar voltage-divider pin mappings: confirm against final prototype wiring once <code class="mono">firmware/src/main.cpp</code> is committed.</div>
         </div>
       </div>
     `;
@@ -2386,7 +2412,7 @@
         <div><strong>Est. Crate Value:</strong> <span class="mono">${m.agrocool_sellable_kg_batch.toFixed(2)} kg × RM ${m.p_batch_achieved.toFixed(2)} = RM ${m.est_crate_value_batch.toFixed(2)}</span></div>
         <div><strong>Ambient Baseline Revenue:</strong> <span class="mono">${m.baseline_sellable_kg_batch.toFixed(2)} kg × RM ${m.p_distress.toFixed(2)} = RM ${m.open_crate_rev_batch.toFixed(2)}</span></div>
         <div><strong>Gross Gain:</strong> <span class="mono">RM ${m.gross_benefit_batch.toFixed(2)}</span></div>
-        <div><strong>OPEX / batch (4 items):</strong> <span class="mono">RM ${m.opex_mo.toFixed(2)}/mo ÷ ${m.n_mo} = RM ${m.opex_per_batch.toFixed(2)}/batch</span></div>
+        <div><strong>OPEX / batch (4 items):</strong> <span class="mono">RM ${m.opex_mo.toFixed(2)}/month ÷ ${m.n_mo} = RM ${m.opex_per_batch.toFixed(2)}/batch</span></div>
         <div><strong>Net Protected Gain:</strong> <span class="mono" style="color:#15803D; font-weight:800;">RM ${m.net_protected_gain_batch.toFixed(2)} / batch</span></div>
       </div>
       <div style="margin-top:12px; background:#DCFCE7; color:#166534; border-radius:10px; padding:10px 12px; font-size:12.5px;">
@@ -2866,9 +2892,12 @@
 
   async function fetchSupabaseHistory(showToastOnNew = false) {
     if (!supabaseClient) {
-      appState.isPreviewData = true;
-      appState.history = P.buildLocalPreviewDataset();
-      renderAll();
+      if (appState.lastDataFingerprint !== 'preview_offline') {
+        appState.isPreviewData = true;
+        appState.history = P.buildLocalPreviewDataset();
+        appState.lastDataFingerprint = 'preview_offline';
+        renderAll();
+      }
       return;
     }
     try {
@@ -2885,12 +2914,33 @@
       const filtered = (data || []).filter((r) => !P.LEGACY_SEEDED_BATCH_IDS.has(String(r[CONFIG.COLUMN_MAP.batch_id])));
       if (filtered.length > 0) {
         const latest = filtered[filtered.length - 1];
+        const fp = `live:${filtered.length}:${latest.id ?? ''}:${latest.created_at ?? ''}`;
+        if (fp === appState.lastDataFingerprint) {
+          // Data unchanged on 3s poll — do NOT re-render DOM (preserves open dropdowns, sliders, scroll & 3D!)
+          const lbl = document.querySelector('.mgmt-live-chk-lbl');
+          if (lbl) {
+            const t = appState.lastCheckedAt.toTimeString().slice(0, 5);
+            lbl.textContent = `${appState.liveAutoRefresh ? `Live check ${appState.liveRefreshInterval}` : 'Live check off'} · ${t} ▾`;
+          }
+          return;
+        }
         const isNew = appState.lastSeenRowId != null && latest.id !== appState.lastSeenRowId;
+        appState.lastDataFingerprint = fp;
         appState.isPreviewData = false;
         appState.history = filtered;
         applySyncedReading(latest, { appendHistory: false });
         if (showToastOnNew && isNew) showToast('New reading received from Supabase — view updated.');
       } else {
+        const fp = 'preview:empty';
+        if (fp === appState.lastDataFingerprint) {
+          const lbl = document.querySelector('.mgmt-live-chk-lbl');
+          if (lbl) {
+            const t = appState.lastCheckedAt.toTimeString().slice(0, 5);
+            lbl.textContent = `${appState.liveAutoRefresh ? `Live check ${appState.liveRefreshInterval}` : 'Live check off'} · ${t} ▾`;
+          }
+          return;
+        }
+        appState.lastDataFingerprint = fp;
         appState.isPreviewData = true;
         appState.history = P.buildLocalPreviewDataset();
         appState.syncedReading = appState.history[appState.history.length - 1];
@@ -2902,8 +2952,9 @@
       if (!appState.history.length) {
         appState.isPreviewData = true;
         appState.history = P.buildLocalPreviewDataset();
+        appState.lastDataFingerprint = 'preview:err';
+        renderAll();
       }
-      renderAll();
     }
   }
 
@@ -2940,17 +2991,8 @@
   }
 
   // =========================================================================
-  // 13. GLOBAL CLICK DELEGATION & COMMAND PALETTE
+  // 13. GLOBAL CLICK DELEGATION
   // =========================================================================
-  const CMD_ITEMS = [
-    { title: 'Farmer Mode', desc: 'Switch to simple Farmer Monitor view', run: () => { appState.viewMode = 'farmer'; renderAll(); } },
-    { title: 'Management · Overview & 3D Vault', desc: '3D M-Cycle twin, KPIs & engineering controls', run: () => { appState.viewMode = 'management'; appState.activeNav = 'overview'; renderAll(); } },
-    { title: 'Management · Batch Trends', desc: 'Compare cooled crates vs Ambient Control', run: () => { appState.viewMode = 'management'; appState.activeNav = 'trends'; renderAll(); } },
-    { title: 'Management · ROI & Climate', desc: 'Payback period, OPEX & CO₂e impact', run: () => { appState.viewMode = 'management'; appState.activeNav = 'roi'; renderAll(); } },
-    { title: 'Management · Edge-AI & Hardware', desc: 'Ridge weights, C++ export & ESP32 pinout', run: () => { appState.viewMode = 'management'; appState.activeNav = 'hardware'; renderAll(); } },
-    { title: 'Reset Demo State', desc: 'Restore default 33°C / 65% ambient & Overview', run: () => resetDemo() },
-  ];
-
   function resetDemo() {
     appState.dataSource = 'Live (Supabase)';
     appState.ambientRef = 33.0;
@@ -2966,28 +3008,13 @@
     renderAll();
   }
 
-  function openCmdPalette() {
-    const bd = document.getElementById('agCmdBackdrop');
-    const inp = document.getElementById('agCmdInput');
-    const list = document.getElementById('agCmdList');
-    bd.classList.add('open');
-    inp.value = '';
-    const renderCmd = () => {
-      const q = inp.value.trim().toLowerCase();
-      const hits = CMD_ITEMS.filter((it) => !q || it.title.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q));
-      list.innerHTML = hits.map((it, i) => `
-        <div class="cmd-row" data-cmd-idx="${i}" style="padding:10px 12px; border-radius:10px; cursor:pointer;">
-          <div style="font-size:0.88rem; font-weight:800; color:#0F172A;">${esc(it.title)}</div>
-          <div style="font-size:0.76rem; color:#475569;">${esc(it.desc)}</div>
-        </div>`).join('') || '<div style="padding:16px; text-align:center; color:#64748B;">No matching actions</div>';
-      list.querySelectorAll('[data-cmd-idx]').forEach((el) => {
-        el.onclick = () => { bd.classList.remove('open'); hits[Number(el.dataset.cmdIdx)]?.run(); };
-      });
-    };
-    inp.oninput = renderCmd;
-    renderCmd();
-    setTimeout(() => inp.focus(), 20);
-  }
+  // Persist <details class="ag-expander"> open/closed state across any live re-renders
+  document.addEventListener('toggle', (e) => {
+    const el = e.target;
+    if (el && el.tagName === 'DETAILS' && el.dataset && el.dataset.expId) {
+      appState.expandedPanels[el.dataset.expId] = el.open;
+    }
+  }, true);
 
   document.addEventListener('click', (e) => {
     // Popover toggle
@@ -3024,12 +3051,7 @@
       renderAll();
       return;
     }
-    if (e.target.closest('#agCmdOpenBtn')) {
-      openCmdPalette();
-      return;
-    }
     if (e.target === document.getElementById('agModalBackdrop')) { closeModal(); return; }
-    if (e.target === document.getElementById('agCmdBackdrop')) { document.getElementById('agCmdBackdrop').classList.remove('open'); return; }
 
     // Delegated data-action buttons
     const actEl = e.target.closest('[data-action]');
@@ -3134,7 +3156,7 @@
     else if (act === 'roi-reset') {
       Object.assign(appState, {
         roiPreset: 'Banana', roiCapex: 640.56, roiPNormal: 5.00, roiBatchKg: 7.5, roiBatchesMo: 8,
-        roiSpoilAmb: 30, roiSpoilCool: 8, roiDistressBonus: 1.00, roiKmno4Cost: 4.00, roiKmno4Life: 3,
+        roiSpoilAmb: 30, roiSpoilCool: 8, roiDistressBonus: 1.00, roiKmno4Cost: 0.0, roiKmno4Life: 3,
         roiCelluloseCost: 20.71, roiCelluloseLifeMo: 6, roiCoirCost: 23.92, roiCoirLifeMo: 18,
         roiBatteryCost: 45.00, roiBatteryLifeMo: 6, roiSyncBoxes: true, roiNumBoxes: 1,
       });
@@ -3172,12 +3194,8 @@
   });
 
   document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-      e.preventDefault();
-      openCmdPalette();
-    } else if (e.key === 'Escape') {
+    if (e.key === 'Escape') {
       closeModal();
-      document.getElementById('agCmdBackdrop')?.classList.remove('open');
       document.querySelectorAll('.popover-body.open').forEach((p) => p.classList.remove('open'));
     }
   });

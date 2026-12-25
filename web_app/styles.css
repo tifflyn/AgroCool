@@ -511,6 +511,33 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
 }
 .subtab-btn.active { color: var(--leaf); border-bottom-color: var(--leaf); }
 
+.decision-main-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin: 6px 0 8px;
+}
+.decision-headline {
+  font-size: clamp(19px, 2.1vw, 24px);
+  font-weight: 700;
+  color: #0F172A;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+.decision-hrs-num {
+  font-size: clamp(1.35rem, 2.0vw, 1.6rem);
+  font-weight: 800;
+  color: #334155;
+  line-height: 1;
+}
+.decision-hrs-unit {
+  font-size: clamp(0.86rem, 1.3vw, 0.98rem);
+  font-weight: 600;
+  color: #475569;
+}
+.grade-ring-svg { width: 104px; height: 104px; }
+
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .sec-title { font-size: 1.08rem; font-weight: 800; color: var(--ink); margin: 0.9rem 0 0.5rem; letter-spacing: -0.01em; }
@@ -559,7 +586,7 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
 .flow-box { border-radius: 10px; padding: 9px 8px; text-align: center; }
 
 /* Persistent 3D Iframe */
-.vault3d-frame { width: 100%; border: none; display: block; border-radius: 14px; background: transparent; }
+.vault3d-frame { width: 100%; border: none; display: block; border-radius: 14px; background: transparent; touch-action: none; }
 
 /* Modals & Command Palette & Toasts */
 .ag-modal-backdrop {
@@ -664,5 +691,17 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
   .flow-arrow { transform: rotate(90deg); }
   .seg-control { width: 100%; display: flex; }
   .seg-btn { flex: 1; font-size: 0.76rem; padding: 7px 6px; text-align: center; white-space: normal; line-height: 1.25; }
-  .kpi-badge { white-space: normal; max-width: 100%; line-height: 1.35; overflow-wrap: anywhere; }
+  .kpi-badge { white-space: normal; max-width: 100%; line-height: 1.35; overflow-wrap: break-word; }
+  .micro-tile .kpi-badge { white-space: nowrap; flex-shrink: 0; }
+  .subtabs-bar {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible;
+  }
+  .subtab-btn {
+    white-space: normal; text-align: center; font-size: 12px; line-height: 1.25; padding: 8px 4px 10px;
+  }
+  .decision-main-row { gap: 10px; }
+  .decision-headline { font-size: 18px; }
+  .decision-hrs-num { font-size: 1.3rem; }
+  .decision-hrs-unit { font-size: 0.85rem; }
+  .grade-ring-svg { width: 88px; height: 88px; }
 }

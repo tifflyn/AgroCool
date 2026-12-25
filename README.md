@@ -4,7 +4,8 @@
 **Challenge Area:** Global Sustainability Challenge (GSC) 2026–2027 — Climate Change Adaptation & Resilience (Food)  
 **Institution:** Universiti Teknologi Malaysia (UTM)  
 **Academic Advisor:** Dr. Muhammad Zulhilmi bin Ahmad  
-**Live Web Dashboard:** [https://agrocool-ver1.streamlit.app/](https://agrocool-ver1.streamlit.app/)
+**Live Web App (HTML · Mobile & Web Bluetooth Ready):** [https://agrocool-biovault.pages.dev](https://agrocool-biovault.pages.dev)  
+**Live Streamlit Dashboard:** [https://agrocool-ver1.streamlit.app/](https://agrocool-ver1.streamlit.app/)
 
 ---
 
@@ -17,8 +18,8 @@ Smallholder fruit and vegetable farmers in tropical Malaysia face **>32 °C** af
 1. **Mechanical & Thermal Cooling Core (40L Prototype):**
    * **520 × 380 × 310 mm** insulated crate (**20 mm XPS** insulation) with a **12W solar panel** on the lid.
    * **8-plate perforated M-Cycle sub-wet-bulb evaporative cooler** (3 dry channels, 4 wet channels, `54 × 6.0 mm` bottom split holes) designed for tropical baselines (Johor: `33.0 °C`, `75% RH`, `10 kg` banana/tomato payload).
-2. **Ethylene Control:**
-   * Internal **50 g KMnO₄–PKS biochar scrubber cartridge** with a 5V recirculation loop to keep headspace ethylene (C₂H₄) below the **0.1 ppm** ripening trigger threshold.
+2. **Active Fan Ethylene Gas-Purge Control:**
+   * ML-driven active ventilation using the MQ-135 gas sensor: when headspace ethylene/VOC reaches **≥ 250 ppm**, the ESP32 boosts fan PWM to **≥ 85–100%** to purge accumulated gas, then smoothly returns to optimal cooling speed once gas drops to **≤ 180 ppm** (70 ppm hysteresis deadband).
 3. **Offline Edge-AI Freshness Loop (ESP32):**
    * Reads chamber temperature, relative humidity, and volatile spoilage gas every **15 minutes**, accumulates `Thermal_Hours` in internal flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, and displays live `Grade A–D` status on an **SSD1306 OLED** and **3 status LEDs**.
 
@@ -39,6 +40,7 @@ AgroCool-main/
 │   └── train_model.py     # Leakage-free Ridge Regression trainer (.csv & .json)
 ├── agrocool_sim.py        # Interactive Streamlit + Plotly 3D thermal simulator
 ├── dashboard.py           # Farmer Monitoring & ROI Web Dashboard (Streamlit)
+├── web_app/               # Standalone responsive HTML/JS web app (Cloudflare Pages + Web Bluetooth)
 ├── requirements.txt       # Python dependencies for local & Streamlit Cloud deploy
 ├── .gitignore
 └── README.md

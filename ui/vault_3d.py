@@ -100,7 +100,8 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .layers-menu .tog-btn.insul-on::after,
   .layers-menu .tog-btn.explode-on::after { content: 'ON'; opacity: 1; }
 
-  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8E4 100%); cursor: grab; touch-action: none; }
+  .viewport { position: relative; flex: 1 1 0%; min-height: 0; width: 100%; overflow: hidden; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8E4 100%); cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+  .viewport canvas { position: absolute; inset: 0; display: block; width: 100% !important; height: 100% !important; touch-action: none; -webkit-touch-callout: none; }
   .viewport:active { cursor: grabbing; }
 
   .hud {
@@ -135,9 +136,9 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .hint { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #475569; background: rgba(255,255,255,0.9); padding: 5px 10px; border-radius: 9px; border: 1px solid #E2E8E4; }
 
   .callout {
-    position: absolute; right: 12px; bottom: 48px; z-index: 12; width: min(300px, calc(100% - 24px)); display: none;
+    position: absolute; right: 12px; bottom: 52px; z-index: 12; width: min(310px, calc(100% - 24px)); max-height: calc(100% - 108px); overflow-y: auto; display: none;
     background: #FFFFFF; border: 1px solid #E2E8E4; border-left: 4px solid #15803D; border-radius: 13px;
-    padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
+    padding: 11px 13px 12px 14px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
   }
   .callout.open { display: block; }
   .co-title { font-size: 13px; font-weight: 800; color: #0F172A; padding-right: 18px; }
@@ -253,7 +254,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <div class="leg-item"><span class="leg-dot" style="background:#0284C7;"></span>Cooled product air → bottom → up porous floor (<span id="lProd">60</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#0D9488;"></span>Wet channel counterflow (<span id="lWork">40</span>%)</div>
       <div class="leg-item"><span class="leg-dot" style="background:#E11D48;"></span>Side wet exhaust (left &amp; right)</div>
-      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span><span id="lScrub">Passive KMnO<sub>4</sub> scrubber (no fan)</span></div>
+      <div class="leg-item"><span class="leg-dot" style="background:#7E22CE;"></span><span id="lScrub">Active fan ethylene gas-purge</span></div>
     </div>
     <div class="callout" id="callout">
       <button class="co-x" id="calloutX">✕</button>
@@ -263,7 +264,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
     </div>
     <div class="bottom-bar">
       <button class="legend-btn" id="legendBtn">ⓘ Airflow key</button>
-      <div class="hint">Drag: rotate · Scroll: zoom · Tap a part for details</div>
+      <div class="hint">Drag: rotate · Pinch / Scroll: zoom · Tap a part for details</div>
     </div>
     <div class="compact-hint">Drag to rotate</div>
   </div>
@@ -307,9 +308,7 @@ gEl.style.background = gradeColors[CFG.grade] || '#15803D';
 document.getElementById('hudSupply').textContent = CFG.supply_temp.toFixed(1) + '°C';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
 document.getElementById('lProd').textContent = (100 - CFG.work_split_pct);
-document.getElementById('lScrub').innerHTML = CFG.scrubber_mode === 'passive'
-  ? 'Passive KMnO<sub>4</sub> scrubber (no fan · -' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas)'
-  : (CFG.scrubber_mode === 'active' ? 'Active KMnO<sub>4</sub> scrubber fan loop' : 'KMnO<sub>4</sub> scrubber OFF');
+document.getElementById('lScrub').innerHTML = 'Active fan ethylene gas-purge (≥250 ppm boost → ≤180 ppm optimal)';
 
 document.getElementById('legendBtn').addEventListener('click', () => document.getElementById('legendPanel').classList.toggle('open'));
 
@@ -504,11 +503,21 @@ function init3D() {
   container.insertBefore(renderer.domElement, container.firstChild);
 
   controls = new THREE.OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true; controls.dampingFactor = 0.06; controls.minDistance = 2.6; controls.maxDistance = 18.0;
+  controls.enableDamping = true; controls.dampingFactor = 0.06; controls.minDistance = 2.0; controls.maxDistance = 22.0;
+  controls.enableZoom = true;
+  controls.zoomSpeed = 1.05;
+  controls.touches = {
+    ONE: THREE.TOUCH.ROTATE,
+    TWO: THREE.TOUCH.DOLLY_PAN
+  };
   if (isFarmerCompact) {
-    controls.enableZoom = false;
     controls.enablePan = false;
   }
+  // Prevent iOS Safari / Bluefy from hijacking two-finger pinch to zoom the outer page
+  renderer.domElement.style.touchAction = 'none';
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(evt => {
+    renderer.domElement.addEventListener(evt, e => e.preventDefault(), { passive: false });
+  });
   controls.target.set(0, FOOT_H + BOX_H * 0.48 + (isFarmerCompact ? 0 : 0.62), 0);
 
   scene.add(new THREE.HemisphereLight(0xffffff, 0xf1e7d3, 0.96));
@@ -1300,37 +1309,8 @@ function buildCrate() {
     }
   }
 
-  // ---------------- 6. PASSIVE KMnO4 SCRUBBER HUNG ON SIDE WALL (NO FAN!) ----------------
-  scrubberGroup = new THREE.Group();
-  if (IS_SHORT) {
-    // Hung on upper back wall of cooling space (left compartment, clear of top partition reservoir!)
-    scrubberGroup.position.set(prodXMin + prodLenX * 0.34, FOOT_H + BOX_H - 0.54, prodZBack + 0.22);
-    scrubberGroup.rotation.y = Math.PI / 2;
-  } else {
-    scrubberGroup.position.set(IN_L / 2 - 0.28, FOOT_H + BOX_H - 0.56, prodZMid + prodDepth * 0.08);
-  }
-  crateGroup.add(scrubberGroup);
-  if (CFG.scrubber_mode === 'active') {
-    const microFan = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.36, 0.36), fanMat);
-    microFan.position.set(0, 0, -0.34); scrubberGroup.add(microFan);
-  }
-  const capMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 });
-  const cap1 = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.04, 18), capMat);
-  cap1.rotation.x = Math.PI / 2; cap1.position.set(0, 0, -0.22); scrubberGroup.add(cap1);
-  const cap2 = cap1.clone(); cap2.position.z = 0.26; scrubberGroup.add(cap2);
-  const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.48, 20, 1, true), new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.46, side: THREE.DoubleSide }));
-  cyl.rotation.x = Math.PI / 2; cyl.position.set(0, 0, 0.02); scrubberGroup.add(cyl);
-  const granColor = new THREE.Color(0x5c3a21).lerp(new THREE.Color(0x9333ea), CFG.scrubber_pct / 100.0);
-  const gran = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.42, 18), new THREE.MeshStandardMaterial({ color: granColor, roughness: 0.85 }));
-  gran.rotation.x = Math.PI / 2; gran.position.set(0, 0, 0.02); scrubberGroup.add(gran);
-  scrubberGroup.visible = (CFG.scrubber_mode !== 'off');
-  tag(scrubberGroup, {
-    title: CFG.scrubber_mode === 'passive' ? 'Passive KMnO4-biochar scrubber (no fan)' : 'Side-wall KMnO4-biochar scrubber',
-    desc: CFG.scrubber_mode === 'passive'
-      ? 'Perforated mesh cartridge hung on the upper side wall; removes ethylene passively via chamber airflow & diffusion (0 W fan heat).'
-      : 'Mounted along the upper side wall; oxidises ethylene below 0.1 ppm.',
-    live: (CFG.scrubber_mode === 'off' ? 'OFF' : ('-' + CFG.scrubber_gas_reduction_pct.toFixed(0) + '% gas')) + ' · Media life ' + CFG.scrubber_pct + '%'
-  });
+  // ---------------- 6. ETHYLENE CONTROL: ACTIVE FAN GAS-PURGE (NO KMnO4 SCRUBBER CARTRIDGE) ----------------
+  scrubberGroup = null;
 }
 
 // ---------------- Airflow Particles (Matches Sketch + AutoCAD Blue/Red Arrows!) ----------------

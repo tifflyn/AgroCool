@@ -47,9 +47,36 @@ PUMP_DRY_ON_RH_PCT = 78.0    # Turn pump ON if chamber RH drops <= 78% (pad/prod
 PUMP_ON_MAX_RH_PCT = 88.0    # Do not start temp-triggered pumping if RH already > 88%
 PUMP_OFF_MAX_RH_PCT = 92.0   # Hard mold-prevention guardrail: force pump OFF if RH >= 92%
 
+# Active Fan Ethylene Gas-Purge hysteresis thresholds (replaces removed KMnO4 scrubber)
+GAS_PURGE_ON_PPM = 250.0     # Enter high-speed gas-purge when MQ-135 gas >= 250 ppm
+GAS_PURGE_OFF_PPM = 180.0    # Return to optimal cooling speed once gas drops <= 180 ppm (70 ppm hysteresis)
+GAS_PURGE_MIN_FAN_PCT = 85   # Minimum fan PWM (%) while actively purging ethylene gas
+
 # Optional configurable software floor for non-zero fan duty (0 = disabled by default).
 # EE teammate may raise this (e.g. 25) in model_weights.h if their fan stalls at low duty.
 FAN_MIN_NONZERO_DUTY_PCT = 0
+
+
+def compute_gas_purge_active(
+    gas_ppm: float,
+    prev_purge_active: bool = False,
+    *,
+    on_ppm: float = GAS_PURGE_ON_PPM,
+    off_ppm: float = GAS_PURGE_OFF_PPM,
+) -> bool:
+    """Hysteresis state machine for active fan ethylene gas purge (replaces KMnO4 scrubber).
+
+    - gas_ppm >= 250 ppm -> True  (ramp fan up to blow away ethylene)
+    - gas_ppm <= 180 ppm -> False (return fan speed to optimal cooling)
+    - 180 < gas_ppm < 250 -> keep prev_purge_active (prevents fan chattering)
+    """
+    if not math.isfinite(gas_ppm) or gas_ppm < 0.0:
+        return False
+    if gas_ppm >= on_ppm:
+        return True
+    if gas_ppm <= off_ppm:
+        return False
+    return bool(prev_purge_active)
 
 
 def compute_pump_on(
@@ -116,8 +143,9 @@ def train_esp32_fan_model(alpha: float = 1.0) -> dict[str, Any]:
                 temp_term = 30.0 + 3.75 * (float(t_c) - 20.0)
                 # Humidity ventilation trim: slightly higher airflow when RH is very high (>85%)
                 rh_term = 0.20 * (float(rh) - 70.0)
-                # Volatile gas purge boost: ramps airflow up when ethylene/VOC climbs
-                gas_term = 0.025 * max(0.0, gas - 150.0)
+                # Volatile gas purge boost (replaces KMnO4 scrubber): ramps airflow aggressively
+                # when ethylene/VOC climbs above 150 ppm, then settles back to optimal cooling once cleared
+                gas_term = 0.065 * max(0.0, gas - 150.0)
                 target = float(np.clip(temp_term + rh_term + gas_term, 0.0, 100.0))
                 xs.append([float(t_c), float(rh), float(gas)])
                 ys.append(target)
@@ -167,10 +195,13 @@ def compute_fan_duty_pct(
     gas_ppm: float,
     fan_weights: dict[str, Any] | None = None,
     min_nonzero_duty_pct: int | None = None,
+    prev_purge_active: bool = False,
 ) -> int:
-    """Compute variable fan speed duty cycle (integer 0..100%).
+    """Compute variable fan speed duty cycle (integer 0..100%) with active ethylene gas-purge boost.
 
-    Returns 0 (fail-safe) if any sensor input is NaN/infinite.
+    When gas_ppm >= GAS_PURGE_ON_PPM (250 ppm), boosts fan speed to >= 85% (up to 100%) to blow
+    away ethylene gas; once gas drops <= GAS_PURGE_OFF_PPM (180 ppm), returns smoothly to the
+    optimal Ridge cooling speed. Returns 0 (fail-safe) if any sensor input is NaN/infinite.
     """
     if (
         not math.isfinite(temp_c)
@@ -188,6 +219,11 @@ def compute_fan_duty_pct(
     )
     clamped = max(0.0, min(100.0, raw))
     duty = int(math.floor(clamped + 0.5))  # Matches C++ lroundf / floorf(x + 0.5f) for x >= 0
+
+    # Active ethylene gas-purge override (replaces removed KMnO4 scrubber)
+    purge_active = compute_gas_purge_active(gas_ppm, prev_purge_active=prev_purge_active)
+    if purge_active and duty < GAS_PURGE_MIN_FAN_PCT:
+        duty = GAS_PURGE_MIN_FAN_PCT
 
     floor_pct = (
         int(w.get("min_nonzero_duty_pct", FAN_MIN_NONZERO_DUTY_PCT))

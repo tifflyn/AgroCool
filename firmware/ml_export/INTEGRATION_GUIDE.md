@@ -39,9 +39,10 @@ Pass sensor readings into `AgroCoolML::SensorInput`:
 | `valid` | `bool` | `false` if any sensor reading is `NaN`/`Inf`/out-of-range (outputs fail-safe: `fan=0`, `pump=false`). |
 | `remaining_hrs` | `float` | Predicted remaining shelf life in hours (`>= 0.0`). |
 | `grade` | `char` | `'A'` (`>= 48 h`), `'B'` (`>= 24 h`), `'C'` (`>= 8 h`), `'D'` (`< 8 h`). |
-| `fan_duty_pct` | `int` | Variable fan speed command **`0–100`** (`%`). Map this to your own PWM/fan driver. |
+| `fan_duty_pct` | `int` | Variable fan speed command **`0–100`** (`%`). Automatically ramps to **`>= 85%`** during active ethylene gas-purge (`gas >= 250 ppm` until `<= 180 ppm`). Map this to your own PWM/fan driver. |
 | `pump_on` | `bool` | Binary water pump command (**`true` = ON, `false` = OFF**). Map this to your own pump switch driver. |
-| `model_version` | `const char*` | Version tag embedded at export time (e.g. `"agrocool-ml-v1.0"`). |
+| `gas_purge_active` | `bool` | Active ethylene gas-purge hysteresis state (`true` when blowing out high ethylene gas `>= 250 ppm`, clears at `<= 180 ppm` and returns fan to optimal cooling speed). |
+| `model_version` | `const char*` | Version tag embedded at export time (e.g. `"agrocool-ml-v1.1-gas-purge"`). |
 
 > **Optional fan stall floor:** If your physical fan stalls below a certain duty cycle (e.g. 25%), adjust `FAN_MIN_NONZERO_DUTY_PCT` in `model_weights.h` (default `0` = disabled).
 
@@ -59,6 +60,7 @@ Copy `firmware/ml_export/*` into your sketch folder (Arduino IDE) or `include/` 
 AgroCoolML::ThermalTracker thermalTracker;
 AgroCoolCloud::SupabaseClient cloud;
 bool prevPumpOn = false;
+bool prevPurgeActive = false;
 uint32_t lastUploadMs = 0;
 
 void setup() {
@@ -76,8 +78,9 @@ void loop() {
     float tempC = 25.0f, rhPct = 85.0f, gasPpm = 160.0f; // <-- Replace with your sensor reads
 
     AgroCoolML::SensorInput in = {tempC, rhPct, gasPpm, thermalTracker.update(tempC, now)};
-    AgroCoolML::MlOutput out = AgroCoolML::runInference(in, prevPumpOn);
+    AgroCoolML::MlOutput out = AgroCoolML::runInference(in, prevPumpOn, prevPurgeActive);
     prevPumpOn = out.pump_on;
+    prevPurgeActive = out.gas_purge_active;
 
     // <-- Apply `out.fan_duty_pct` (0..100) to your fan driver here
     // <-- Apply `out.pump_on` (true/false) to your water pump driver here

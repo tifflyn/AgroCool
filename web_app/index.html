@@ -48,10 +48,6 @@
             <button type="button" class="mode-item active" data-mode="farmer">Farmer</button>
             <button type="button" class="mode-item" data-mode="management">Management</button>
           </div>
-          <button type="button" class="cmd-trigger hidden" id="agCmdOpenBtn" title="Quick search (Ctrl+K)">
-            <span class="cmd-label">Search</span>
-            <span class="cmd-kbd">Ctrl K</span>
-          </button>
         </div>
       </div>
       <div class="ag-subnav-row hidden" id="agSubnavRow">
@@ -68,6 +64,9 @@
     <!-- Main Dynamic View Root -->
     <main id="appRoot"></main>
 
+    <!-- Shared Footer Slogan across Farmer Mode & all Management Mode pages -->
+    <div class="farmer-footer-slogan">Chill the harvest, <strong>grow the profit</strong></div>
+
     <!-- Persistent Zero-Reload 3D Iframes (NEVER moved in DOM — positioned over active slot so WebGL & OrbitControls NEVER reset) -->
     <iframe id="vault3dProtoFrame" class="vault3d-frame"
       src="./vault3d.html?box_mode=prototype&viewer_mode=farmer_compact" title="AgroCool 3D Prototype Bio-Vault"
@@ -80,24 +79,6 @@
   <!-- Modal Overlay (Mark Sold, Edit Sale, ROI Formula Dialog) -->
   <div class="ag-modal-backdrop" id="agModalBackdrop" role="dialog" aria-modal="true">
     <div class="ag-modal-card" id="agModalContent"></div>
-  </div>
-
-  <!-- Quick Command Palette (Ctrl+K) -->
-  <div class="ag-modal-backdrop" id="agCmdBackdrop" role="dialog" aria-modal="true"
-    style="align-items:flex-start; padding-top:11vh;">
-    <div class="ag-modal-card" style="width:min(580px,94vw); padding:0; overflow:hidden;">
-      <div style="display:flex; align-items:center; gap:10px; padding:14px 18px; border-bottom:1px solid #E2E8E4;">
-        <input id="agCmdInput" type="text" placeholder="Jump to a view, mode, 3D camera, ROI or weights..."
-          autocomplete="off"
-          style="flex:1; border:none; outline:none; font-size:15px; font-family:inherit; color:#0F172A; background:transparent;" />
-        <span class="mono" style="font-size:0.72rem; color:#94A3B8;">ESC</span>
-      </div>
-      <div id="agCmdList" style="max-height:360px; overflow-y:auto; padding:8px;"></div>
-      <div
-        style="padding:8px 16px; background:#F6F8F7; border-top:1px solid #E2E8E4; font-size:0.72rem; color:#475569; display:flex; justify-content:space-between;">
-        <span>↑↓ Navigate · ↵ Select · ESC Close</span><span>AgroCool Quick Command</span>
-      </div>
-    </div>
   </div>
 
   <!-- Toast Container -->

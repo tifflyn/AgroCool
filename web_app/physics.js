@@ -53,12 +53,15 @@
     w_rh: 0.633933,
     w_gas: -0.016773,
     w_thermal: -0.034138,
-    fan_bias: -55.032108,
-    fan_w_temp: 3.575808,
-    fan_w_rh: 0.179231,
-    fan_w_gas: 0.020921,
-    fan_min_active_pct: 30,
-    fan_r2: 0.961,
+    fan_bias: -39.075799,
+    fan_w_temp: 3.013818,
+    fan_w_rh: 0.152734,
+    fan_w_gas: 0.044841,
+    fan_min_active_pct: 0,
+    fan_r2: 0.9619,
+    gas_purge_on_ppm: 250.0,
+    gas_purge_off_ppm: 180.0,
+    gas_purge_min_fan_pct: 85,
     pump_on_temp_c: 25.5,
     pump_off_temp_c: 24.0,
     pump_on_max_rh_pct: 88.0,
@@ -424,8 +427,9 @@
     const innerVolM3 = Math.max(0.005, (cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e9);
     const chamberAch = ((vProdLs / 1000.0) * 3600.0) / innerVolM3;
     let scrubEff = 0.0;
-    if (scrubMode === 'passive') {
-      scrubEff = Math.min(0.46, Math.max(0.30, 0.30 + 0.16 * (chamberAch / (chamberAch + 60.0))));
+    if (scrubMode === 'fan_purge' || scrubMode === 'passive') {
+      const purgeBoost = cfg.fan_speed_pct >= 80.0 ? 0.22 : 0.0;
+      scrubEff = Math.min(0.50, Math.max(0.12, 0.12 + 0.16 * (chamberAch / (chamberAch + 60.0)) + purgeBoost));
     } else if (scrubMode === 'active') {
       scrubEff = 0.68;
     }
@@ -473,7 +477,7 @@
       plate_thick_mm: 1.0, pad_dry_thick_mm: 0.4, underplate_height_mm: 25.0,
       fan_model: '8025 5V Axial (80×80×25 mm)', n_fans: 1, fan_speed_pct: 65.0, work_split_pct: 30.0,
       override_flow_ls: null,
-      scrubber_mode: 'passive', scrubber_on: true, scrubber_watts: 0.0,
+      scrubber_mode: 'fan_purge', scrubber_on: false, scrubber_watts: 0.0,
       electronics_watts: 0.05, reservoir_liters: 1.5, baseline_gas_ppm: 220.0,
       ambient_temp_c: 33.0, ambient_rh_pct: 65.0,
       produce_kg: 7.5, produce_load_mode: 'full', resp_w_per_kg_20c: 0.11, q10_resp: 2.1,
@@ -498,7 +502,7 @@
       plate_thick_mm: 1.0, pad_dry_thick_mm: 0.4, underplate_height_mm: 45.0,
       fan_model: '12025 12V Axial (120×120×25 mm)', n_fans: 3, fan_speed_pct: 100.0, work_split_pct: 40.0,
       override_flow_ls: null,
-      scrubber_mode: 'passive', scrubber_on: true, scrubber_watts: 0.0,
+      scrubber_mode: 'fan_purge', scrubber_on: false, scrubber_watts: 0.0,
       electronics_watts: 0.05, reservoir_liters: 12.0, baseline_gas_ppm: 220.0,
       ambient_temp_c: 33.0, ambient_rh_pct: 65.0,
       produce_kg: 140.0, produce_load_mode: 'full', resp_w_per_kg_20c: 0.11, q10_resp: 2.1,
@@ -568,11 +572,24 @@
     return { next: limits[grade][1], hours: Math.max(0.0, predRem - limits[grade][0]) };
   }
 
-  function computeFanDutyPct(tempC, rhPct, gasPpm) {
+  function computeGasPurgeActive(gasPpm, prevPurgeActive = false) {
+    if (!Number.isFinite(Number(gasPpm)) || gasPpm < 0) return false;
+    if (gasPpm >= ESP32_WEIGHTS.gas_purge_on_ppm) return true;
+    if (gasPpm <= ESP32_WEIGHTS.gas_purge_off_ppm) return false;
+    return Boolean(prevPurgeActive);
+  }
+
+  function computeFanDutyPct(tempC, rhPct, gasPpm, prevPurgeActive = false) {
     const raw = ESP32_WEIGHTS.fan_bias + ESP32_WEIGHTS.fan_w_temp * tempC + ESP32_WEIGHTS.fan_w_rh * rhPct + ESP32_WEIGHTS.fan_w_gas * gasPpm;
-    let duty = Math.round(Math.max(0, Math.min(100, raw)));
-    if (duty > 0 && duty < ESP32_WEIGHTS.fan_min_active_pct) duty = ESP32_WEIGHTS.fan_min_active_pct;
-    return duty;
+    const clamped = Math.max(0, Math.min(100, raw));
+    let duty = Math.floor(clamped + 0.5);
+    if (computeGasPurgeActive(gasPpm, prevPurgeActive) && duty < ESP32_WEIGHTS.gas_purge_min_fan_pct) {
+      duty = ESP32_WEIGHTS.gas_purge_min_fan_pct;
+    }
+    if (duty > 0 && ESP32_WEIGHTS.fan_min_active_pct > 0 && duty < ESP32_WEIGHTS.fan_min_active_pct) {
+      duty = ESP32_WEIGHTS.fan_min_active_pct;
+    }
+    return Math.max(0, Math.min(100, duty));
   }
 
   function computePumpOn(tempC, rhPct, prevPumpOn = false) {
@@ -643,9 +660,7 @@
 
   function nextAction(ctx) {
     if (ctx.water_pct < 15) return 'Refill water tank now';
-    if (ctx.scrubber_pct < 20) return 'Replace absorber now';
     if (ctx.water_pct < 30) return 'Refill water tank soon';
-    if (ctx.scrubber_pct < 35) return 'Prepare spare absorber';
     if (ctx.grade === 'C' || ctx.grade === 'D') return 'Sell this batch first';
     return 'All good · Keep lid closed';
   }
@@ -663,7 +678,7 @@
     const pDist = Math.max(0.0, pNorm - bVal);
     const cap = Math.max(0.0, Number(opts.capex ?? 640.56));
 
-    const kCost = Math.max(0.0, Number(opts.kmno4_cost ?? 4.00));
+    const kCost = Math.max(0.0, Number(opts.kmno4_cost ?? 0.0));
     const kLife = Math.max(1, Math.round(Number(opts.kmno4_life_batches ?? 3)));
     const celCost = Math.max(0.0, Number(opts.cellulose_cost ?? 20.71));
     const celLifeMo = Math.max(1, Math.round(Number(opts.cellulose_life_months ?? 6)));
@@ -841,7 +856,7 @@
     satVaporPressure, humidityRatio, satHumidityRatio, relativeHumidityFromW,
     dewPointTemp, wetBulbTemp, computeInsulationUA, solveMCycleSimulation,
     makePrototypeConfig, makeCommercialConfig, sweepAirSplit, sweepCommercialGrid,
-    predictHours, classifyGrade, gradeCountdown, computeFanDutyPct, computePumpOn,
+    predictHours, classifyGrade, gradeCountdown, computeGasPurgeActive, computeFanDutyPct, computePumpOn,
     isControlBatch, isCooledBatch, formatBatchLabel, batchGroupLabel, sortBatches,
     computeConsumableEstimates, nextAction, computeRoiMetrics, estimateVsOpenCrate,
     explainPrediction, buildLocalPreviewDataset,

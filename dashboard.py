@@ -64,12 +64,16 @@ _vault_3d_mod = _sync_local_module(
 )
 
 from ml.train_controller import (
+    GAS_PURGE_MIN_FAN_PCT,
+    GAS_PURGE_OFF_PPM,
+    GAS_PURGE_ON_PPM,
     PUMP_DRY_ON_RH_PCT,
     PUMP_OFF_MAX_RH_PCT,
     PUMP_OFF_TEMP_C,
     PUMP_ON_MAX_RH_PCT,
     PUMP_ON_TEMP_C,
     compute_fan_duty_pct,
+    compute_gas_purge_active,
     compute_pump_on,
     get_esp32_fan_model,
     predict_ml_control,
@@ -178,7 +182,7 @@ DEFAULT_STATE = {
     "ambient_rh": 65.0,
     "vtot_ls": 6.0,
     "work_split_pct": 30,
-    "scrubber_on": True,
+    "scrubber_on": False,
     # Prototype simulation defaults (470x330x300 mm, 404x263x271 mm interior, FKT short-side core + partition trough reservoir)
     "proto_work_split": 30,
     "proto_fan_speed": 65,
@@ -211,7 +215,7 @@ DEFAULT_STATE = {
     "roi_spoil_amb": 30,
     "roi_spoil_cool": 8,
     "roi_distress_bonus": 1.00,
-    "roi_kmno4_cost": 4.00,
+    "roi_kmno4_cost": 0.00,
     "roi_kmno4_life": 3,
     "roi_cellulose_cost": 20.71,
     "roi_cellulose_life_mo": 6,
@@ -319,7 +323,7 @@ def compute_roi_metrics(
     p_normal: float = 5.00,
     distress_bonus: float = 1.00,
     capex: float = 640.56,
-    kmno4_cost: float = 4.00,
+    kmno4_cost: float = 0.00,
     kmno4_life_batches: int = 3,
     cellulose_cost: float = 20.71,
     cellulose_life_months: int = 6,
@@ -465,7 +469,7 @@ def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
     st.markdown("#### 1. Symbolic Formulas")
     st.latex(r"\text{Est. Crate Value} = Q_{\text{batch}}(1 - s_1) \times P_{\text{achieved}}")
     st.latex(r"\text{Gross Gain}_{\text{batch}} = \left(Q_{\text{saved}} \times P_{\text{achieved}}\right) + \left(Q_{\text{base}} \times B_{\text{eff}}\right)")
-    st.latex(r"\text{OPEX}_{\text{mo}} = \left(\frac{\text{KMnO}_4}{\text{Life}_{\text{batches}}} \times N_{\text{mo}}\right) + \frac{\text{Cellulose}}{\text{Life}_{\text{mo}}} + \frac{\text{Coir}}{\text{Life}_{\text{mo}}}, \qquad \text{OPEX}_{\text{batch}} = \frac{\text{OPEX}_{\text{mo}}}{N_{\text{mo}}}")
+    st.latex(r"\text{OPEX}_{\text{mo}} = \frac{\text{Cellulose}}{\text{Life}_{\text{mo}}} + \frac{\text{Coir}}{\text{Life}_{\text{mo}}} + \frac{\text{Battery}}{\text{Life}_{\text{mo}}}, \qquad \text{OPEX}_{\text{batch}} = \frac{\text{OPEX}_{\text{mo}}}{N_{\text{mo}}}")
     st.latex(r"\text{Net Protected Gain}_{\text{batch}} = \text{Gross Gain}_{\text{batch}} - \text{OPEX}_{\text{batch}}")
     st.info("Hardware CAPEX is excluded from per-batch farmer earnings because the AgroCool crate is a reusable multi-year asset — full CAPEX payback & 1-year ROI are tracked in **Management Mode → ROI & Climate**.")
 
@@ -474,7 +478,7 @@ def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
         f"- **Est. Crate Value:** `{m['agrocool_sellable_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f} =` **RM {m['est_crate_value_batch']:.2f}**\n"
         f"- **Open-Crate Baseline Revenue:** `{m['baseline_sellable_kg_batch']:.2f} kg × RM {m['p_distress']:.2f} =` **RM {m['open_crate_rev_batch']:.2f}**\n"
         f"- **Gross Gain (Per Batch):** `({m['saved_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f}) + ({m['baseline_sellable_kg_batch']:.2f} kg × RM {m['b_batch_eff']:.2f}) = RM {m['saved_kg_batch'] * m['p_batch_achieved']:.2f} + RM {m['baseline_sellable_kg_batch'] * m['b_batch_eff']:.2f} =` **RM {m['gross_benefit_batch']:.2f}**\n"
-        f"- **Monthly OPEX (4 Maintenance Items):** `KMnO₄ RM {m['kmno4_mo']:.2f} + Cellulose Pad RM {m['cellulose_mo']:.2f} + Coconut Coir RM {m['coir_mo']:.2f} + Battery RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** → `÷ {m['n_mo']} batches =` **RM {m['opex_per_batch']:.2f}/batch**\n"
+        f"- **Monthly OPEX (3 Maintenance Items):** `Cellulose Pad RM {m['cellulose_mo']:.2f} + Coconut Coir RM {m['coir_mo']:.2f} + Battery RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** → `÷ {m['n_mo']} batches =` **RM {m['opex_per_batch']:.2f}/batch**\n"
         f"- **Net Protected Gain:** `RM {m['gross_benefit_batch']:.2f} − RM {m['opex_per_batch']:.2f} =` **RM {m['net_protected_gain_batch']:.2f} / batch**"
     )
 
@@ -493,7 +497,7 @@ def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
         f"| $P_{{\\text{{normal}}}}$ | Fresh market selling price | `RM {m['p_normal']:.2f}/kg` |\n"
         f"| $B$ | Distress-sale discount avoided | `RM {m['distress_bonus']:.2f}/kg` (eff. `RM {m['b_batch_eff']:.2f}`) |\n"
         f"| $P_{{\\text{{distress}}}}$ | Baseline distressed price ($P_{{\\text{{normal}}}} - B$) | `RM {m['p_distress']:.2f}/kg` |\n"
-        f"| OPEX (4 items) | KMnO₄ (`RM {m['kmno4_mo']:.2f}`) + Cellulose (`RM {m['cellulose_mo']:.2f}`) + Coir (`RM {m['coir_mo']:.2f}`) + Battery (`RM {m['battery_mo']:.2f}`) | `RM {m['opex_mo']:.2f}/mo` (`RM {m['opex_per_batch']:.2f}/batch`) |\n"
+        f"| OPEX (3 items) | Cellulose (`RM {m['cellulose_mo']:.2f}`) + Coir (`RM {m['coir_mo']:.2f}`) + Battery (`RM {m['battery_mo']:.2f}`) | `RM {m['opex_mo']:.2f}/mo` (`RM {m['opex_per_batch']:.2f}/batch`) |\n"
         f"| Solar Power | Off-grid 12W solar lid electricity cost | `RM 0.00` |"
     )
     st.caption("Note: Water consumption cost (< RM 0.10/mo) is negligible. Default spoilage rates can be replaced directly with measured bench-trial values in Management Mode.")
@@ -505,7 +509,7 @@ def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
 
     st.markdown("#### 1. Symbolic Formulas (Normal-Price Non-Double-Counted Form)")
     st.latex(r"\text{Gross Benefit}_{\text{mo}} = \left(Q_{\text{saved,mo}} \times P_{\text{normal}}\right) + \left(Q_{\text{base,mo}} \times B\right)")
-    st.latex(r"\text{OPEX}_{\text{mo}} = \underbrace{\left(\frac{\text{KMnO}_4}{\text{Life}_{\text{batches}}} \times N_{\text{mo}}\right)}_{\text{Scrubber}} + \underbrace{\frac{\text{Cellulose}}{\text{Life}_{\text{mo}}}}_{\text{Wicking Pad}} + \underbrace{\frac{\text{Coir}}{\text{Life}_{\text{mo}}}}_{\text{Insulation Pad}}")
+    st.latex(r"\text{OPEX}_{\text{mo}} = \underbrace{\frac{\text{Cellulose}}{\text{Life}_{\text{mo}}}}_{\text{Wicking Pad}} + \underbrace{\frac{\text{Coir}}{\text{Life}_{\text{mo}}}}_{\text{Insulation Pad}} + \underbrace{\frac{\text{Battery}}{\text{Life}_{\text{mo}}}}_{\text{Battery Pack}}")
     st.latex(r"\text{Net Benefit}_{\text{mo}} = \text{Gross Benefit}_{\text{mo}} - \text{OPEX}_{\text{mo}}")
     st.latex(r"\text{1-Yr Net Profit} = (\text{Net Benefit}_{\text{mo}} \times 12) - \text{CAPEX}")
     st.latex(r"\text{1-Yr ROI (\%)} = \frac{\text{1-Yr Net Profit}}{\text{CAPEX}} \times 100\%, \qquad \text{Payback (mo)} = \frac{\text{CAPEX}}{\text{Net Benefit}_{\text{mo}}}")
@@ -515,11 +519,10 @@ def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
     st.markdown(
         f"- **Gross Benefit / mo:** `({m['saved_kg_mo']:.2f} kg × RM {m['p_normal']:.2f}) + ({m['baseline_sellable_kg_mo']:.2f} kg × RM {m['distress_bonus']:.2f}) = RM {m['saved_kg_mo'] * m['p_normal']:.2f} + RM {m['baseline_sellable_kg_mo'] * m['distress_bonus']:.2f} =` **RM {m['gross_benefit_mo']:.2f}/mo**\n"
         f"- **Maintenance OPEX / mo (3 Consumables):**\n"
-        f"  - `KMnO₄ Scrubber:` `(RM {m['kmno4_cost']:.2f} / {m['kmno4_life']} batches) × {m['n_mo']} = RM {m['kmno4_mo']:.2f}/mo`\n"
         f"  - `Cellulose Wicking Pad:` `RM {m['cellulose_cost']:.2f} / {m['cellulose_life_mo']} mo = RM {m['cellulose_mo']:.2f}/mo`\n"
         f"  - `Coconut Coir Pad:` `RM {m['coir_cost']:.2f} / {m['coir_life_mo']} mths = RM {m['coir_mo']:.2f}/mo`\n"
         f"  - `Battery Replacement:` `RM {m['battery_cost']:.2f} / {m['battery_life_mo']} mths = RM {m['battery_mo']:.2f}/mo`\n"
-        f"  - **Total OPEX:** `RM {m['kmno4_mo']:.2f} + RM {m['cellulose_mo']:.2f} + RM {m['coir_mo']:.2f} + RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** (`RM {m['opex_yr']:.2f}/yr` · `RM {m['opex_per_batch']:.2f}/batch`)\n"
+        f"  - **Total OPEX:** `RM {m['cellulose_mo']:.2f} + RM {m['coir_mo']:.2f} + RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** (`RM {m['opex_yr']:.2f}/yr` · `RM {m['opex_per_batch']:.2f}/batch`)\n"
         f"- **Net Monthly Benefit:** `RM {m['gross_benefit_mo']:.2f} − RM {m['opex_mo']:.2f} =` **RM {m['net_benefit_mo']:.2f}/mo** (`RM {m['annual_net_benefit']:,.2f}/yr`)\n"
         f"- **1-Yr Net Profit:** `RM {m['annual_net_benefit']:,.2f} − RM {m['capex']:.2f} (CAPEX) =` **RM {m['net_profit_1yr']:.2f}**\n"
         f"- **1-Yr ROI:** `(RM {m['net_profit_1yr']:.2f} / RM {m['capex']:.2f}) × 100% =` **{m['roi_1yr_pct']:.1f}%**\n"
@@ -542,7 +545,6 @@ def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
         f"| $B$ | Distress-sale discount avoided | `RM {m['distress_bonus']:.2f}/kg` |\n"
         f"| $P_{{\\text{{distress}}}}$ | Baseline distressed price ($P_{{\\text{{normal}}}} - B$) | `RM {m['p_distress']:.2f}/kg` |\n"
         f"| CAPEX | Net BOM build cost (excl. reusable tools) | `RM {m['capex']:.2f}` |\n"
-        f"| KMnO₄ | Ethylene scrubber (`RM {m['kmno4_cost']:.2f}` / `{m['kmno4_life']}` batches) | `RM {m['kmno4_mo']:.2f}/mo` |\n"
         f"| Cellulose Pad | Wicking pad (`RM {m['cellulose_cost']:.2f}` / `{m['cellulose_life_mo']}` mo) | `RM {m['cellulose_mo']:.2f}/mo` |\n"
         f"| Coconut Coir | Insulation pad (`RM {m['coir_cost']:.2f}` / `{m['coir_life_mo']}` mths) | `RM {m['coir_mo']:.2f}/mo` |\n"
         f"| Battery | Solar battery pack (`RM {m['battery_cost']:.2f}` / `{m['battery_life_mo']}` mths) | `RM {m['battery_mo']:.2f}/mo` |\n"
@@ -557,7 +559,7 @@ DATA_DIR = Path(__file__).parent / "data"
 # (replace with measured post-trial Google Sheets values once field trials complete)
 DEFAULT_WATER_DAYS_PER_FILL = 3.5       # placeholder until Total_Water_Used_L trial data is collected
 DEFAULT_SCRUBBER_DAYS_PER_PACK = 14.0   # placeholder until Scrubber_Depletion_pct trial data is collected
-SCRUBBER_DISPLAY_LABEL = "Zeolite / KMnO₄ scrubber"
+SCRUBBER_DISPLAY_LABEL = "Active fan ethylene gas-purge"
 
 
 def compute_consumable_estimates(
@@ -1092,12 +1094,8 @@ def grade_countdown(pred_rem: float, grade: str) -> tuple[str | None, float]:
 def next_action(ctx: dict) -> str:
     if ctx["water_pct"] < 15:
         return "Refill water tank now"
-    if ctx["scrubber_pct"] < 20:
-        return "Replace absorber now"
     if ctx["water_pct"] < 30:
         return "Refill water tank soon"
-    if ctx["scrubber_pct"] < 35:
-        return "Prepare spare absorber"
     if ctx["grade"] in ("C", "D"):
         return "Sell this batch first"
     return "All good · Keep lid closed"
@@ -2575,8 +2573,6 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     f'</div>'
                     f'<div class="care-row" style="margin-top:10px;"><div class="care-head" style="font-size:13px; color:#334155;"><span>Water tank</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{water_pct}%; background:{w_col};"></div></div></div>'
-                    f'<div class="care-row"><div class="care-head" style="font-size:13px; color:#334155;"><span>Freshness filter (KMnO₄)</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
-                    f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{scrubber_pct}%; background:{s_col};"></div></div></div>'
                     f'<div class="care-row"><div class="care-head" style="font-size:13px; color:#334155;"><span>Battery (6-month)</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{batt_life_pct}% · ~{batt_days_left:.0f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{batt_life_pct}%; background:{b_col};"></div></div></div>'
                     f'</div>',
@@ -2590,17 +2586,12 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             st.session_state.farmer_water_refilled_at[active_idx] = now_iso
                             st.toast(f"{sel['crate_id']}: Water tank reset to 100% ({now_iso[11:]})")
                             st.rerun()
-                        if st.button("Replaced Scrubber", key=f"replace_scrub_{crate_key_slug}", use_container_width=True):
-                            now_iso = datetime.now().isoformat(timespec="seconds")
-                            st.session_state.farmer_scrubber_replaced_at[active_idx] = now_iso
-                            st.toast(f"{sel['crate_id']}: Absorber life reset to 100% ({now_iso[11:]})")
-                            st.rerun()
-                        if st.button("Replaced Battery (6 mths)", key=f"replace_batt_{crate_key_slug}", use_container_width=True):
+                        if st.button("Replaced Battery (6 months)", key=f"replace_batt_{crate_key_slug}", use_container_width=True):
                             now_iso = datetime.now().isoformat(timespec="seconds")
                             st.session_state.farmer_battery_replaced_at[active_idx] = now_iso
                             st.toast(f"{sel['crate_id']}: Battery 6-month timer reset to 100% ({now_iso[11:]})")
                             st.rerun()
-                        st.caption("Resets the data-driven estimate timer (Water, KMnO₄ & 6-month battery cycle).")
+                        st.caption("Resets the data-driven estimate timer (Water & 6-month battery cycle).")
 
         # Card 3: SOLAR POWER (Solar panel ON/OFF & live charging detection)
         with b3:
@@ -2964,27 +2955,28 @@ def _render_physics_kpis(
     )
 
     # Card 3: HUMIDITY & FRESHNESS
+    purge_on = compute_gas_purge_active(float(ctx["gas"]))
     scrub_sub = (
-        f'Gas absorber adds <strong>+{scrub_gain_h:.1f} h</strong> (est. −{sim.scrubber_gas_reduction_pct:.0f}% ethylene)'
-        if sim.scrubber_gas_reduction_pct > 0
-        else "Gas absorber disabled (0% ethylene reduction)"
+        "Active fan gas-purge: <strong>Purging</strong> (≥250 ppm → fan boosted)"
+        if purge_on
+        else "Active fan gas-purge: <strong>Standby</strong> (optimal cooling)"
     )
     tip_rh = (
         f"Edge-AI Ridge shelf-life prediction using simulated chamber temp ({sim.t_chamber_c:.1f}°C), RH ({sim.rh_chamber_pct:.1f}%), "
-        f"and passive KMnO₄ scrubber ethylene reduction ({ctx['gas']:.0f}→{sim.eff_gas_ppm:.0f} ppm)."
+        f"and active fan gas-purge ventilation ({ctx['gas']:.0f}→{sim.eff_gas_ppm:.0f} ppm)."
     )
 
     # Card 4: COOLING & CONSUMABLES
     cons_pills_html = (
         f'<div class="kpi-pill-row">'
         f'<span class="kpi-badge badge-teal">Tank {ctx["water_pct"]}% est.</span>'
-        f'<span class="kpi-badge badge-green">Absorber {ctx["scrubber_pct"]}% est.</span>'
+        f'<span class="kpi-badge {"badge-amber" if purge_on else "badge-green"}">Fan purge: {"Active" if purge_on else "Standby"}</span>'
         f'</div>'
     )
     tip_cool = (
         f"Net sensible cooling delivered to the produce chamber: ṁ_prod · c_p · (T_box − T_supply) = {sim.q_cooling_w:.1f} W "
         f"(balances conduction + respiration + fan heat; distinct from total latent evaporation). "
-        f"Tank & Absorber % are usage-rate estimates resettable in Farmer Mode → Maintenance."
+        f"Tank % is a usage-rate estimate resettable in Farmer Mode → Maintenance."
     )
 
     cards = [
@@ -3041,7 +3033,7 @@ def _render_physics_kpis(
 
 
 def _render_heat_balance_table(cfg: BoxSimulationConfig, sim: BoxSimulationResult, scrub_gain_h: float = 0.0) -> None:
-    """Display transparent wall-by-wall U-values, heat gains, passive scrubber & hydraulic diagnostics in a word-wrapping HTML table."""
+    """Display transparent wall-by-wall U-values, heat gains, active fan ethylene purge & hydraulic diagnostics in a word-wrapping HTML table."""
     n_plates = cfg.n_wet_channels + cfg.n_dry_channels + 1
     is_proto = cfg.insulation_mode == "prototype_composite"
     rows = [
@@ -3094,12 +3086,8 @@ def _render_heat_balance_table(cfg: BoxSimulationConfig, sim: BoxSimulationResul
             False,
         ),
         (
-            "Passive KMnO₄ scrubber (no fan)",
-            (
-                f"Passive mesh cartridge · −{sim.scrubber_gas_reduction_pct:.0f}% VOC/ethylene ({cfg.baseline_gas_ppm:.0f}→{sim.eff_gas_ppm:.0f} ppm, +{scrub_gain_h:.1f} h shelf life)"
-                if sim.scrubber_mode == "passive"
-                else "Scrubber disabled (0% gas reduction)"
-            ),
+            "Active fan ethylene gas-purge",
+            f"ML fan boost ≥{GAS_PURGE_MIN_FAN_PCT}% PWM at ≥{GAS_PURGE_ON_PPM:.0f} ppm gas; returns to optimal cooling ≤{GAS_PURGE_OFF_PPM:.0f} ppm (−{sim.scrubber_gas_reduction_pct:.0f}% ventilation dilution)",
             "—",
             "—",
             "0.00",
@@ -3446,8 +3434,8 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
         pad_length_mm=200.0,
         pad_dry_thick_mm=0.4,
         underplate_height_mm=25.0,
-        scrubber_mode="passive",
-        scrubber_on=True,
+        scrubber_mode="fan_purge",
+        scrubber_on=False,
         scrubber_watts=0.0,
         baseline_gas_ppm=float(ctx["gas"]),
         override_flow_ls=None,
@@ -3652,7 +3640,7 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
                 '<div style="border-top:1px solid var(--line); margin-top:10px; padding-top:12px;">'
                 '<div style="background:#F8FAFC; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:0.78rem; color:var(--muted);">'
                 '<strong style="color:var(--ink);">Prototype Hardware Specifications (Locked):</strong> '
-                '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber'
+                '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · ML Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)'
                 '</div></div>',
                 unsafe_allow_html=True,
             )
@@ -3730,8 +3718,8 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         pad_length_mm=float(pad_l),
         channel_gap_mm=float(gap_mm),
         underplate_height_mm=float(under_h),
-        scrubber_mode="passive" if scrub_on else "off",
-        scrubber_on=bool(scrub_on),
+        scrubber_mode="fan_purge" if scrub_on else "off",
+        scrubber_on=False,
         scrubber_watts=0.0,
         baseline_gas_ppm=float(ctx["gas"]),
     )
@@ -3832,7 +3820,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         m3.number_input("Plate length (mm)", 220, 520, step=20, key="comm_pad_l")
         m4.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="comm_gap_mm")
         m5.number_input("Porous floor height (mm)", 25, 80, step=5, key="comm_underplate_h")
-        st.toggle("Passive KMnO₄ scrubber (no fan, commercial cartridge)", key="comm_scrubber")
+        st.toggle("ML active fan ethylene gas-purge (≥250 ppm boost → ≤180 ppm optimal)", key="comm_scrubber")
 
     # Identify best (fans, insulation) cell in the 2D sweep
     best_t, best_f, best_ins = 999.0, n_fans, wall_mm
@@ -4523,20 +4511,19 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                 distress_bonus = st.number_input("Distress discount B (RM/kg)", 0.0, min(10.0, max_b), step=0.10, key="roi_distress_bonus")
                 st.caption(f"Derived distressed baseline: **P_distress = RM {max(0.0, float(p_normal) - float(distress_bonus)):.2f}/kg** (P_normal − B) · Source: **team estimate**.")
 
-            with st.expander(f"Maintenance / OPEX · RM {opex_mo_preview:.2f}/mo (team estimate)", expanded=False):
-                o1, o2 = st.columns(2, gap="small")
-                kmno4_cost = o1.number_input("KMnO₄ refill (RM)", 0.0, 50.0, step=0.50, key="roi_kmno4_cost")
-                kmno4_life = o2.number_input("KMnO₄ life (batches)", 1, 30, step=1, key="roi_kmno4_life")
+            with st.expander(f"Maintenance / OPEX · RM {opex_mo_preview:.2f}/month (team estimate)", expanded=False):
+                kmno4_cost = 0.0
+                kmno4_life = 3
                 o3, o4 = st.columns(2, gap="small")
                 cellulose_cost = o3.number_input("Cellulose pad (RM)", 0.0, 100.0, step=0.50, key="roi_cellulose_cost")
-                cellulose_life_mo = o4.number_input("Cellulose life (mths)", 1, 24, step=1, key="roi_cellulose_life_mo")
+                cellulose_life_mo = o4.number_input("Cellulose life (months)", 1, 24, step=1, key="roi_cellulose_life_mo")
                 o5, o6 = st.columns(2, gap="small")
                 coir_cost = o5.number_input("Coconut coir (RM)", 0.0, 100.0, step=0.50, key="roi_coir_cost")
-                coir_life_mo = o6.number_input("Coir life (mths)", 1, 36, step=1, key="roi_coir_life_mo")
+                coir_life_mo = o6.number_input("Coir life (months)", 1, 36, step=1, key="roi_coir_life_mo")
                 o7, o8 = st.columns(2, gap="small")
                 battery_cost = o7.number_input("Battery replacement (RM)", 0.0, 300.0, step=5.0, key="roi_battery_cost")
-                battery_life_mo = o8.number_input("Battery life (mths)", 6, 60, step=6, key="roi_battery_life_mo")
-                st.caption("Electricity: **RM 0** (off-grid solar lid) · Water: **negligible** (< RM 0.10/mo) · Source: **team estimate**.")
+                battery_life_mo = o8.number_input("Battery life (months)", 6, 60, step=6, key="roi_battery_life_mo")
+                st.caption("Electricity: **RM 0** (off-grid solar lid) · Ethylene control: **RM 0** (ML active fan gas-purge) · Water: **negligible** (< RM 0.10/month).")
 
         m = compute_roi_metrics(
             produce_kg_per_batch=float(batch_kg),
@@ -4657,7 +4644,7 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                 f'<span class="roi-sec-lbl">Monthly OPEX</span>'
                 f'<span class="kpi-badge badge-amber" style="margin:0; font-size:12px;">RM {m["opex_per_batch"]:.2f}/batch</span></div>'
                 f'<div class="roi-sec-val">RM {m["opex_mo"]:,.2f}/mo</div>'
-                f'<div class="roi-sec-foot">KMnO₄ + cellulose + coir + battery replacement (RM {m["opex_yr"]:,.0f}/yr; solar = RM 0).</div>'
+                f'<div class="roi-sec-foot">Cellulose + coir + battery replacement (RM {m["opex_yr"]:,.0f}/yr; solar &amp; fan purge = RM 0).</div>'
                 f'</div>'
                 f'</div>',
                 unsafe_allow_html=True,
@@ -4820,7 +4807,15 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
                 f"static constexpr float SHELF_W_TEMP    = {exported_w['W_TEMP']:.6f}f;\n"
                 f"static constexpr float SHELF_W_RH      = {exported_w['W_RH']:.6f}f;\n"
                 f"static constexpr float SHELF_W_GAS     = {exported_w['W_GAS']:.6f}f;\n"
-                f"static constexpr float SHELF_W_THERMAL = {exported_w['W_THERMAL']:.6f}f;",
+                f"static constexpr float SHELF_W_THERMAL = {exported_w['W_THERMAL']:.6f}f;\n\n"
+                "// Variable Fan Speed Ridge Model + Active Ethylene Gas-Purge Hysteresis\n"
+                "static constexpr float FAN_BIAS              = -39.075799f;\n"
+                "static constexpr float FAN_W_TEMP            =   3.013818f;\n"
+                "static constexpr float FAN_W_RH              =   0.152734f;\n"
+                "static constexpr float FAN_W_GAS             =   0.044841f;\n"
+                "static constexpr float GAS_PURGE_ON_PPM      = 250.0f;\n"
+                "static constexpr float GAS_PURGE_OFF_PPM     = 180.0f;\n"
+                "static constexpr int   GAS_PURGE_MIN_FAN_PCT = 85;",
                 language="cpp",
             )
 
@@ -4981,8 +4976,8 @@ def render_management_headline_strip(
         pad_length_mm=200.0,
         pad_dry_thick_mm=0.4,
         underplate_height_mm=25.0,
-        scrubber_mode="passive",
-        scrubber_on=True,
+        scrubber_mode="fan_purge",
+        scrubber_on=False,
         scrubber_watts=0.0,
         baseline_gas_ppm=base_gas,
         override_flow_ls=None,

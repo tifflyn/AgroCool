@@ -28,12 +28,16 @@ if str(REPO_ROOT) not in sys.path:
 
 from ml.train_controller import (
     FAN_MIN_NONZERO_DUTY_PCT,
+    GAS_PURGE_MIN_FAN_PCT,
+    GAS_PURGE_OFF_PPM,
+    GAS_PURGE_ON_PPM,
     PUMP_DRY_ON_RH_PCT,
     PUMP_OFF_MAX_RH_PCT,
     PUMP_OFF_TEMP_C,
     PUMP_ON_MAX_RH_PCT,
     PUMP_ON_TEMP_C,
     compute_fan_duty_pct,
+    compute_gas_purge_active,
     compute_pump_on,
     train_esp32_fan_model,
 )
@@ -48,7 +52,7 @@ from ml.train_model import (
 )
 
 DEFAULT_OUT_PATH = REPO_ROOT / "firmware" / "ml_export" / "model_weights.h"
-DEFAULT_MODEL_VERSION = "agrocool-ml-v1.0"
+DEFAULT_MODEL_VERSION = "agrocool-ml-v1.1-gas-purge"
 
 # 5 representative operating points for Python <-> C++ parity self-tests
 PARITY_SCENARIOS: list[dict[str, Any]] = [
@@ -218,6 +222,13 @@ static constexpr int   FAN_MAX_DUTY_PCT       = {int(fan_weights['max_duty_pct']
 // Optional software floor for non-zero fan duty (0 = disabled).
 // Set e.g. 25 if your physical fan stalls at very low duty cycles.
 static constexpr int   FAN_MIN_NONZERO_DUTY_PCT = {int(FAN_MIN_NONZERO_DUTY_PCT)};
+
+// --- 3B. Active Fan Ethylene Gas-Purge Hysteresis (Replaces KMnO4 Scrubber) ---
+// When MQ-135 gas >= GAS_PURGE_ON_PPM, fan boosts to >= GAS_PURGE_MIN_FAN_PCT (up to 100%).
+// Once gas drops <= GAS_PURGE_OFF_PPM, fan returns smoothly to optimal Ridge cooling speed.
+static constexpr float GAS_PURGE_ON_PPM       = {GAS_PURGE_ON_PPM:.1f}f;
+static constexpr float GAS_PURGE_OFF_PPM      = {GAS_PURGE_OFF_PPM:.1f}f;
+static constexpr int   GAS_PURGE_MIN_FAN_PCT  = {int(GAS_PURGE_MIN_FAN_PCT)};
 
 // --- 4. Binary Water Pump ON/OFF Hysteresis Thresholds ---
 // Zero mL/min flow-rate calibration required. Fails safe to OFF (false) on NaN.
