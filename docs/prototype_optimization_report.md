@@ -106,7 +106,7 @@ $$J = 0.80 \cdot \frac{T_{\text{ch}} - T_{\min}}{T_{\max} - T_{\min}} + 0.20 \cd
 
 Including the watt-usage factor confirms **`65%` fan speed** as the **practical multi-objective optimum** (`J = 0.076`, effectively tied with `70%` at `J = 0.075` while cutting fan power by `-15.2%`):
 
-1. **Virtually Identical Low Temperature to `70%`:** `65%` reaches **`26.58 °C`** (`83.9% RH`) versus `70%` at `26.55 °C` — a **`0.03 °C` difference** that is well below DHT22/DS18B20 sensor resolution (`±0.1–0.5 °C`).
+1. **Virtually Identical Low Temperature to `70%`:** `65%` reaches **`26.58 °C`** (`83.9% RH`) versus `70%` at `26.55 °C` — a **`0.03 °C` difference** that is well below AHT20 sensor accuracy (`±0.3 °C`).
 2. **Lower Voltage, Significant Battery Savings:** Dropping from `70%` (`3.50 V`, `0.46 W`) to **`65%` (`3.25 V`, `0.39 W`)** cuts fan watt usage by **`-15.2%`**, extending fan-only battery runtime on a `10,000 mAh` power bank by **`+12.2 hours`** (`68.9 h → 81.1 h`) and full-system runtime (with ESP32) by **`+3.6 hours`** (`39.0 h → 42.6 h`). Compared to `100%` (`5.00 V`, `1.00 W`), `65%` saves **`-61%` fan power**, runs **`2.58×` longer on battery** (fan load), and is **`0.31 °C` cooler**!
 3. **Reliable Low-Voltage Fan Operation:** At `3.25 V` effective (`65%` PWM), the `5 V` brushless fan stays comfortably above its `~2.5–3.0 V` startup threshold, avoiding stall issues that occur at `40–50%`.
 4. **Bonus Water Savings:** Evaporation drops from `40.9 mL/h` (`70%`) to **`36.2 mL/h`** (`65%`), extending the `1.5 L` reservoir runtime by **`+4.7 hours`** (`36.7 h → 41.4 h`) — matching the `42.6 h` full-system battery runtime so battery and water need servicing on the same ~42-hour cycle!

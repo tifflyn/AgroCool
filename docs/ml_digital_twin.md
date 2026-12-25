@@ -26,9 +26,9 @@ A **Digital Twin** is a **live, physics-accurate virtual copy** of your physical
 ```mermaid
 flowchart LR
     subgraph SENSORS["1. Real-World / Simulated Inputs"]
-        A["Temperature (DHT22)<br/>22–38 °C"]
-        B["Humidity RH (DHT22)<br/>40–90% (Pump Trigger)"]
-        C["Headspace VOC Gas +<br/>Banana Load (2.5–7.5 kg)"]
+        A["Temperature (AHT20, I²C)<br/>22–38 °C"]
+        B["Humidity RH (AHT20, I²C)<br/>40–90% (Pump Trigger)"]
+        C["Headspace Gas (MQ-135, ADC) +<br/>NVS Flash Thermal_Hours"]
     end
 
     subgraph CTRL["2. Offline ESP32 Brain (ML + Safe Switching)"]
@@ -44,7 +44,7 @@ flowchart LR
     end
 
     subgraph OUT["4. Cooling & Preservation Result"]
-        I["10W / 10D M-Cycle Core<br/>T_chamber = 23.9–26.4 °C<br/>RH = 85–88% · Grade A–D Alerts"]
+        I["10W / 10D M-Cycle Core & External TFT Display<br/>T_chamber = 23.9–26.4 °C · RH = 85–88%<br/>TFT: Grade A–D (Grn→Red), Rem Hours, Temp, RH, Gas, Fan, Pump"]
     end
 
     B --> D
@@ -140,16 +140,23 @@ Then replace the synthetic baseline weights with **real hardware-calibrated weig
 
 ### Step 9 — Flash the Calibrated Real-Data Equations Into ESP32 Firmware
 Finally, paste the calibrated **5 freshness-grading weights**, **10 Eco-Fan weights**, and **Humidity `RH` pump `ON / OFF` thresholds** directly into the ESP32 Arduino/C++ firmware:
-- **Zero cloud or Wi-Fi required:** Every 15 minutes, the ESP32 reads its sensors, computes **`Remaining_Hours` & Fruit Grade (`A–D`)** (see [determin_grade.md](determin_grade.md)), updates the OLED & Green/Yellow/Orange/Red LEDs, adjusts **`8025` fan speed (`55–65%` PWM)**, and switches the **water pump `ON` or `OFF`** safely based on **Humidity (`RH`)** with cooldown protection.
+- **Zero cloud or Wi-Fi required:** Every 15 minutes, the ESP32 reads its sensors, computes **`Remaining_Hours` & Fruit Grade (`A–D`)** (see [determin_grade.md](determin_grade.md)), updates the **customizable external TFT color display** with all **7 live parameters** (**Freshness Grade A–D [Green → Red]**, **Remaining Shelf Life**, **Internal Temp**, **Humidity**, **Gas**, **Fan Speed**, and **Water Pump `ON / OFF`**), adjusts **`8025` fan speed (`55–65%` PWM)**, and switches the **water pump `ON` or `OFF`** safely based on **Humidity (`RH`)** with cooldown protection.
 
 ---
 
-## 4. Physical Hardware Wiring & Safety Notes
+## 4. ESP32 Dev Module Hardware Pinout & Safety Notes
 
-- **Power & Thermal Isolation:** Mount the **ESP32** outside the insulated lid so electronics heat stays out of the produce chamber.
-- **Dedicated Switching Stage (Never Drive Pump Directly From an ESP32 GPIO Pin!):**
-  - **Fan (`8025 5V`):** Controlled via `PWM` through a low-side MOSFET/transistor (`55–65%` duty cycle).
-  - **Water Pump (`5V/6V`):** Controlled strictly as a **binary `ON / OFF` switch** (via MOSFET/relay + `1N4007` flyback diode across motor terminals) with **enforced maximum `ON` time and `OFF` cooldown timer** in firmware so the pump and ESP32 never overheat or burn out.
+| Component | Interface | ESP32 Pin | Role in AgroCool Bio-Vault |
+| :--- | :--- | :--- | :--- |
+| **AHT20 (Temp & RH)** | `I²C 3.3V` | `GPIO 21 (SDA), 22 (SCL)` | Chamber microclimate & humidity-based pump `ON / OFF` trigger |
+| **MQ-135 (Spoilage Gas)** | `Analog ADC` | `GPIO 34` (`5V → 1 kΩ + 2 kΩ` divider) | Volatile headspace VOC / ethylene gas sensing |
+| **External TFT Color Display** | `SPI 3.3V` | ESP32 SPI bus *(per final wiring)* | Displays all **7 live parameters**: Grade A–D (Green→Red), Remaining Hours, Internal Temp, Humidity, Gas, Fan Speed & Pump `ON / OFF` |
+| **Internal NVS Flash** | `Preferences.h` | On-chip | Persists cumulative `thermalHours` across resets / power cycles |
+| **8025 5V Fan (PWM)** | `PWM` via MOSFET | Per final `main.cpp` wiring | `55–65%` duty cycle (`0.27–0.39 W`) for energy-efficient cooling |
+| **5V/6V Water Pump** | Binary `ON / OFF` via MOSFET/Relay | Per final `main.cpp` wiring | Short humidity-triggered `ON` bursts + mandatory `OFF` cooldown (with `1N4007` flyback diode) to prevent pump/ESP32 overheating |
+
+- **Thermal Isolation:** Mount the **ESP32** outside the `5 mm` XPE insulated lid so electronics heat stays out of the produce chamber.
+- **Actuator Safety Rule:** Never drive the `8025` fan or `5V/6V` water pump directly from an ESP32 GPIO pin—always switch through a dedicated transistor/MOSFET/relay stage with enforced pump cooldown timers in firmware.
 
 ---
 

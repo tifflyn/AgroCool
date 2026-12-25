@@ -12,19 +12,26 @@ Inside a dark, tightly packed insulated crate, a camera can only see the top lay
 
 | Input Feature | Hardware Sensor / Source | Biological Meaning for Green Bananas |
 | :--- | :--- | :--- |
-| **`Temp` (°C)** | Internal DHT22 / DS18B20 | Drives respiration & chemical ripening exponentially ($Q_{10} \approx 2.1$). |
-| **`RH` (%)** | Internal DHT22 | Tracks moisture loss / wilting (`85–90%` preserves peel firmness and weight). |
-| **`Gas` (ppm)** | Headspace VOC / Ethylene sensor (e.g., MQ-135 / SGP30) | Captures ethylene and volatile ripening esters released during the climacteric ripening surge. |
-| **`Thermal_Hours` (°C·h)** | Computed on ESP32 (`∑ Temp × Δt`) | Tracks **cumulative heat age** since the batch entered the crate (biological memory even when current gas is low). |
+| **`Temp` (°C)** | **AHT20** (`I²C 3.3V`, `GPIO 21 SDA / 22 SCL`) | Drives respiration & chemical ripening exponentially ($Q_{10} \approx 2.1$). |
+| **`RH` (%)** | **AHT20** (`I²C 3.3V`, `GPIO 21 SDA / 22 SCL`) | Tracks moisture loss / wilting (`85–90%` preserves peel firmness) & triggers water pump `ON / OFF`. |
+| **`Gas` (ppm)** | **MQ-135** (`Analog ADC`, `GPIO 34` via `5V → 1 kΩ + 2 kΩ` voltage divider) | Captures ethylene and volatile ripening esters released during the climacteric ripening surge. |
+| **`Thermal_Hours` (°C·h)** | Computed on ESP32 & persisted in **Internal NVS flash** (`Preferences.h`, on-chip) | Tracks **cumulative heat age** (`∑ Temp × Δt`) across power cycles (biological memory even when current gas is low). |
 
-Using these 4 inputs, the ESP32 evaluates a lightweight **5-parameter Ridge Regression equation** every 15 minutes (`< 0.1 ms` inference, zero Wi-Fi needed) and maps the predicted `Remaining_Hours` directly to a **Freshness Grade (A–D)** shown on the external OLED display and status LEDs:
+Using these 4 inputs, the ESP32 evaluates a lightweight **5-parameter Ridge Regression equation** (`< 0.1 ms` inference, offline on ESP32) and renders **7 live parameters** directly onto the **customizable external TFT color display**:
+1. **Freshness Grade (`A–D`)** *(color-coded Green → Yellow → Orange → Red)*
+2. **Remaining Shelf Life (`Remaining_Hours`)**
+3. **Internal Temperature (`°C`)**
+4. **Internal Humidity (`% RH`)**
+5. **Headspace Gas (`ppm`)**
+6. **Fan Speed (`% PWM`)**
+7. **Water Pump Status (`ON / OFF`)**
 
-| Freshness Grade | Predicted Remaining Shelf Life (`Remaining_Hours`) | Status LED (GPIO 25 / 26 / 27) | Recommended Farmer / Logistics Action |
+| Freshness Grade | Predicted Remaining Shelf Life (`Remaining_Hours`) | TFT Display Color Theme / Badge | Recommended Farmer / Logistics Action |
 | :---: | :---: | :---: | :--- |
-| **Grade A** | **`≥ 48 hours`** | 🟢 Green | Peak green/firm freshness — safe for long-distance wholesale transit |
-| **Grade B** | **`24 – 47.9 hours`** | 🟡 Yellow | Mid-shelf life — prioritize distribution / retail display soon |
-| **Grade C** | **`12 – 23.9 hours`** | 🟠 Yellow + Red | Rapid ripening window — sell immediately at local market |
-| **Grade D** | **`< 12 hours`** | 🔴 Red | High spoilage / overripe risk — sort out immediately |
+| **Grade A** | **`≥ 48 hours`** | 🟢 Green Screen Badge | Peak green/firm freshness — safe for long-distance wholesale transit |
+| **Grade B** | **`24 – 47.9 hours`** | 🟡 Yellow Screen Badge | Mid-shelf life — prioritize distribution / retail display soon |
+| **Grade C** | **`12 – 23.9 hours`** | 🟠 Orange Screen Badge | Rapid ripening window — sell immediately at local market |
+| **Grade D** | **`< 12 hours`** | 🔴 Red Screen Badge | High spoilage / overripe risk — sort out immediately |
 
 ![ESP32 Predicted Shelf Life & Fruit Grade Over Time — AgroCool vs. Ambient](figures/grade_determination_trajectory.png)
 
@@ -83,8 +90,8 @@ flowchart TD
     S1["1. Bench Trial Data Collection (Single Cultivar: Pisang Berangan)<br/>Log Temp, RH, Gas (with passive scrubber installed) + True Hours-to-Spoilage"] --> S2["2. Physics Feature Engineering<br/>Compute Arrhenius Q10 Decay & Cumulative Thermal_Hours = Σ (Temp × Δt)"]
     S2 --> S3["3. Offline ML Training on Laptop (ml/train_model.py)<br/>StandardScaler + Ridge Regression (L2 α=1.0) · GroupShuffleSplit by BatchID"]
     S3 --> S4["4. Unscale to Raw-Sensor C++ Weights<br/>Export 5 floats: bias, w_temp, w_rh, w_gas, w_thermal (< 100 bytes)"]
-    S4 --> S5["5. Offline ESP32 Edge Inference (Every 15 min, < 0.1 ms)<br/>Read DHT22 + Gas Sensor -> Update Thermal_Hours -> Compute Remaining_Hours"]
-    S5 --> S6["6. Piecewise Grade Classifier (A / B / C / D)<br/>Update OLED Screen & Green / Yellow / Red Status LEDs"]
+    S4 --> S5["5. Offline ESP32 Edge Inference (Every 5–15 min, < 0.1 ms)<br/>Read AHT20 (I²C) + MQ-135 (ADC) -> Persist Thermal_Hours in NVS Flash -> Compute Remaining_Hours"]
+    S5 --> S6["6. Piecewise Grade Classifier (A / B / C / D)<br/>Update External TFT Color Display (7 Params: Grade A–D Green→Red,<br/>Remaining Hours, Internal Temp, RH, Gas, Fan Speed & Pump ON/OFF)"]
 ```
 
 ### 4.1 Governing Equations *(Current Baseline Model — To Be Calibrated With Real Pisang Berangan Trial Data)*
@@ -97,7 +104,7 @@ Tropical climacteric produce (bananas) accelerates respiration and ripening expo
 
 $$k(T) = k_{20} \cdot Q_{10}^{\frac{T - 20}{10}} = k_{20} \cdot 2.1^{\frac{T - 20}{10}}$$
 
-*(Equivalent to the Arrhenius law $k(T) = A \exp(-E_a / R T_K)$; cooling bananas from `33 °C` down to `26.2 °C` reduces the biological decay rate by **`~40%`**.)*
+*(Equivalent to the Arrhenius law $k(T) = A \exp(-E_a / R T_K)$; cooling bananas from `33 °C` down to `26.4 °C` reduces the biological decay rate by **`~39%`**.)*
 
 #### Equation 2 — Cumulative Thermal Dose (`Thermal_Hours`) Tracked on ESP32
 At each 15-minute sensor interval ($\Delta t = 0.25\text{ h}$), the ESP32 updates the batch's cumulative heat age:
@@ -124,10 +131,10 @@ $$\widehat{\text{Remaining\_Hours}} = \max\!\Big(0,\; 238.8457 - 4.6948\,\text{T
 The ESP32 converts $\widehat{\text{Remaining\_Hours}}$ directly into the farmer-facing fruit grade:
 
 $$\text{Grade} = \begin{cases}
-\mathbf{A}\;(\text{Green LED}) & \text{if } \widehat{\text{Remaining\_Hours}} \ge 48\text{ h} \\
-\mathbf{B}\;(\text{Yellow LED}) & \text{if } 24\text{ h} \le \widehat{\text{Remaining\_Hours}} < 48\text{ h} \\
-\mathbf{C}\;(\text{Yellow + Red LED}) & \text{if } 12\text{ h} \le \widehat{\text{Remaining\_Hours}} < 24\text{ h} \\
-\mathbf{D}\;(\text{Red LED}) & \text{if } \widehat{\text{Remaining\_Hours}} < 12\text{ h}
+\mathbf{A}\;(\text{Green TFT Badge}) & \text{if } \widehat{\text{Remaining\_Hours}} \ge 48\text{ h} \\
+\mathbf{B}\;(\text{Yellow TFT Badge}) & \text{if } 24\text{ h} \le \widehat{\text{Remaining\_Hours}} < 48\text{ h} \\
+\mathbf{C}\;(\text{Orange TFT Badge}) & \text{if } 12\text{ h} \le \widehat{\text{Remaining\_Hours}} < 24\text{ h} \\
+\mathbf{D}\;(\text{Red TFT Badge}) & \text{if } \widehat{\text{Remaining\_Hours}} < 12\text{ h}
 \end{cases}$$
 
 ---
