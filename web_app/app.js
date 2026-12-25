@@ -1170,7 +1170,7 @@
       water_pct: cons.water_pct, scrubber_pct: cons.scrubber_pct,
       selected_batch: `${sel.crate_id} · ${sel.crop_short}`,
       ambient_temp: appState.ambientRef, supply_temp: Math.max(18, ctxLive.temp - 1.2),
-      work_split_pct: appState.protoWorkSplit, scrubber_on: false, scrubber_mode: 'fan_purge', scrubber_gas_reduction_pct: Math.round(gasPurgeActive ? 35 : 14),
+      work_split_pct: appState.protoWorkSplit, scrubber_on: false, scrubber_mode: 'fan_purge', scrubber_gas_reduction_pct: Math.round(P.computeGasPurgeActive(ctxLive.gas) ? 35 : 14),
       viewer_mode: 'farmer_compact', ui_mode: 'farmer', show_ambient: false,
     });
 
