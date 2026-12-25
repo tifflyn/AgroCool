@@ -3376,7 +3376,7 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
         n_dry_channels=10,
         plate_thick_mm=1.0,
         channel_gap_mm=3.0,
-        lid_insul_mm=20.0,
+        lid_insul_mm=5.0,
         pad_width_mm=240.0,
         pad_length_mm=200.0,
         pad_dry_thick_mm=0.4,
@@ -3587,7 +3587,7 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
                 '<div style="border-top:1px solid var(--line); margin-top:10px; padding-top:12px;">'
                 '<div style="background:#F8FAFC; border:1px solid var(--line); border-radius:10px; padding:10px 14px; font-size:0.78rem; color:var(--muted);">'
                 '<strong style="color:var(--ink);">Prototype Hardware Specifications (Locked):</strong> '
-                '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber'
+                '10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Passive KMnO₄ Scrubber'
                 '</div></div>',
                 unsafe_allow_html=True,
             )
