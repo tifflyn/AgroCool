@@ -3609,7 +3609,7 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
         pinout_rows = [
             ("AHT20 (temp & RH)", "I²C 3.3V", "GPIO 21 (SDA), 22 (SCL)", "Chamber microclimate"),
             ("MQ-135 (spoilage gas)", "Analog ADC", "GPIO 34 (5V → 1 kΩ + 2 kΩ divider)", "Volatile headspace gas"),
-            ("External TFT Color Display", "SPI 3.3V", "ESP32 SPI bus (per final wiring)", "7 live params: Grade A–D (Grn→Red), Rem. Hours, Temp, RH, Gas, Fan PWM, Pump ON/OFF"),
+            ("2.4-inch SPI TFT Display (240×320)", "SPI 3.3V", "ESP32 SPI bus (per final wiring)", "7 live params: Grade A–D (Grn→Red), Rem. Hours, Temp, RH, Gas, Fan PWM, Pump ON/OFF"),
             ("Internal NVS flash", "Preferences.h", "On-chip", "Persists cumulative thermalHours"),
         ]
         pin_tr = []

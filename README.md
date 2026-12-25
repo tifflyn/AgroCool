@@ -17,10 +17,10 @@ Smallholder fruit and vegetable farmers in tropical Malaysia face **>32 °C** af
 1. **Mechanical & Thermal Cooling Core (40L Prototype):**
    * **520 × 380 × 310 mm** insulated crate (**20 mm XPS** insulation) with a **12W solar panel** on the lid.
    * **8-plate perforated M-Cycle sub-wet-bulb evaporative cooler** (3 dry channels, 4 wet channels, `54 × 6.0 mm` bottom split holes) designed for tropical baselines (Johor: `33.0 °C`, `75% RH`, `10 kg` banana/tomato payload).
-2. **Ethylene Control:**
-   * Internal **50 g KMnO₄–PKS biochar scrubber cartridge** with a 5V recirculation loop to keep headspace ethylene (C₂H₄) below the **0.1 ppm** ripening trigger threshold.
+2. **Ethylene Control (Scrubber-Free Active Fan Purge):**
+   * Replaced the chemical KMnO₄ scrubber with **MQ-135-triggered active airflow purging**: whenever internal ethylene/VOC concentration (ppm) exceeds the high-gas threshold, the ESP32 ramps up the `8025` fan speed to flush ethylene out of the chamber until gas falls below the safe reset threshold, then automatically falls back to the **ML-optimized Eco-Fan PWM** (`55–65%`) for optimal sub-wet-bulb cooling.
 3. **Offline Edge-AI Freshness Loop (ESP32):**
-   * Reads chamber temperature, relative humidity, and volatile spoilage gas every **15 minutes**, accumulates `Thermal_Hours` in internal flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, and displays live `Grade A–D` status on an **SSD1306 OLED** and **3 status LEDs**.
+   * Reads chamber temperature, relative humidity (**AHT20**), and volatile spoilage gas (**MQ-135**), accumulates `Thermal_Hours` in internal NVS flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, controls fan PWM (with ethylene purge override) + binary humidity-triggered water pump `ON/OFF`, and displays **7 live parameters** on a customizable **`2.4-inch` SPI TFT color display**.
 
 ---
 
@@ -155,7 +155,7 @@ streamlit run agrocool_sim.py
 
 | Member | Faculty | Core Role & Responsibilities |
 | :--- | :--- | :--- |
-| **Tong Guan Xin** | FKT *(Chemical & Energy Eng.)* | M-Cycle heat exchanger sizing, thermodynamic equations, bacterial cellulose hydrogel cultivation, KMnO₄ biochar scrubber & Chitosan–ZnO synthesis. |
+| **Tong Guan Xin** | FKT *(Chemical & Energy Eng.)* | M-Cycle heat exchanger sizing, AutoCAD 3D/2D assembly, thermodynamic equations, and physical prototype fabrication. |
 | **Danesh Vijayendiran** | FKT *(Chemical & Energy Eng.)* | Crate insulation assembly, water reservoir drip rate calibration, bench-scale thermal & produce weight-loss trials. |
 | **Tan Yu Jin** | FKE *(Electrical & Electronic Eng.)* | ESP32 hardware circuit design, sensor integration, 12W solar + battery power management, OLED & Grade A–D LED display firmware. |
 | **Tey Xin Yi** | FC *(Computing)* | Interactive 3D Thermal & Airflow Digital Twin (`Streamlit` + `Plotly`), thermodynamic simulation engine, repository & documentation. |
@@ -168,6 +168,6 @@ streamlit run agrocool_sim.py
 1. **Set Tropical Field Conditions (Sidebar Top):** Adjust **External Ambient Temp (°C)** and **External Ambient Humidity (%RH)** to simulate Malaysian morning, afternoon, or open-lorry conditions.
 2. **Test M-Cycle Air Split (λ) & Fan Speeds:**
    * Switch between **`1:1` (Balanced)**, **`1:2` (Sub-WB Boost)**, and **`1:3` (Max Dew-Point Push)** to observe the trade-off between sub-wet-bulb temperature drop and 2.5L water tank consumption.
-   * Adjust the **Rear M-Cycle Intake Fans** and **Inline Scrubber-Mounted Fan** sliders to see how internal air mixing eliminates hot spots near the far wall.
+   * Adjust the **M-Cycle Intake Fan PWM** slider to inspect how normal ML Eco-Fan cooling compares against high-speed airflow ethylene purging.
 3. **Compare Produce Load Modes:** Toggle between **Low Load (`6 kg`)** and **Full Crate (`32 kg`)** to inspect how crop respiration heat affects internal temperature and Grade-A shelf life.
-4. **Inspect the 3D Crate:** Click and drag on the 3D model to rotate it, scroll to zoom into the internal sensors (`P1–P5`), or toggle **Raise Lid** to inspect the M-Cycle core and inline KMnO₄ scrubber.
+4. **Inspect the 3D Crate:** Click and drag on the 3D model to rotate it, scroll to zoom into the internal sensors (`P1–P5`), or toggle **Raise Lid** to inspect the M-Cycle core and internal airflow paths.

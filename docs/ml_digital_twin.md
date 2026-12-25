@@ -112,7 +112,7 @@ Steps 1–5 establish our baseline Digital Twin on **physics-generated synthetic
 
 ### Step 6 — Build & Instrument the Physical Prototype
 Assemble the locked `10W / 10D` short-side Bio-Vault prototype:
-- **Cooling Core & Insulation:** `21 × 1.0 mm` Al plates (`240 × 200 mm`, `3.0 mm` gap, `20` wet `300 gsm` cellulose sheets bonded with thin V-Tech contact adhesive), `33 mm` composite walls + insulated lid, passive side-wall KMnO₄ scrubber.
+- **Cooling Core & Insulation:** `21 × 1.0 mm` Al plates (`240 × 200 mm`, `3.0 mm` gap, `20` wet `300 gsm` cellulose sheets bonded with thin V-Tech contact adhesive), `33 mm` composite walls + `5 mm` XPE Al-foil lid, and scrubber-free active gas-triggered fan ethylene purging.
 - **External Plumbing & Pump `ON / OFF` Rig:** External slanted `1.5 L` reservoir bottle (in 2-strap aluminum Ω-cradle) → `5V/6V` pump (controlled via **`ON / OFF` switching**, never run continuously) → sealed `Ø 5.5 × 13 cm` bottle plenum (`10` staggered outlets) → `10 × 4 mm` Tees → `20` level needles & boiled cotton threads.
 - **ESP32 Sensor & Logging Rig:** Logs internal `Temp`, `RH`, `Gas_ppm`, `Thermal_Hours`, fan PWM, and pump `ON/OFF` state every 15 minutes.
 
@@ -140,7 +140,7 @@ Then replace the synthetic baseline weights with **real hardware-calibrated weig
 
 ### Step 9 — Flash the Calibrated Real-Data Equations Into ESP32 Firmware
 Finally, paste the calibrated **5 freshness-grading weights**, **10 Eco-Fan weights**, and **Humidity `RH` pump `ON / OFF` thresholds** directly into the ESP32 Arduino/C++ firmware:
-- **Zero cloud or Wi-Fi required:** Every 15 minutes, the ESP32 reads its sensors, computes **`Remaining_Hours` & Fruit Grade (`A–D`)** (see [determin_grade.md](determin_grade.md)), updates the **customizable external TFT color display** with all **7 live parameters** (**Freshness Grade A–D [Green → Red]**, **Remaining Shelf Life**, **Internal Temp**, **Humidity**, **Gas**, **Fan Speed**, and **Water Pump `ON / OFF`**), adjusts **`8025` fan speed (`55–65%` PWM)**, and switches the **water pump `ON` or `OFF`** safely based on **Humidity (`RH`)** with cooldown protection.
+- **Zero cloud or Wi-Fi required:** Every 5–15 minutes, the ESP32 reads its sensors, computes **`Remaining_Hours` & Fruit Grade (`A–D`)** (see [determin_grade.md](determin_grade.md)), updates the **customizable `2.4-inch` SPI TFT color display** with all **7 live parameters** (**Freshness Grade A–D [Green → Red]**, **Remaining Shelf Life**, **Internal Temp**, **Humidity**, **Gas**, **Fan Speed**, and **Water Pump `ON / OFF`**), adjusts **`8025` fan speed** using the **ML Eco-Fan PWM (`55–65%`) with high-speed ethylene gas-purge override** (ramps fan up whenever MQ-135 ppm exceeds the high-gas threshold to flush ethylene out, then falls back to ML optimal cooling PWM once cleared), and switches the **water pump `ON` or `OFF`** safely based on **Humidity (`RH`)** with cooldown protection.
 
 ---
 
@@ -150,10 +150,11 @@ Finally, paste the calibrated **5 freshness-grading weights**, **10 Eco-Fan weig
 | :--- | :--- | :--- | :--- |
 | **AHT20 (Temp & RH)** | `I²C 3.3V` | `GPIO 21 (SDA), 22 (SCL)` | Chamber microclimate & humidity-based pump `ON / OFF` trigger |
 | **MQ-135 (Spoilage Gas)** | `Analog ADC` | `GPIO 34` (`5V → 1 kΩ + 2 kΩ` divider) | Volatile headspace VOC / ethylene gas sensing |
-| **External TFT Color Display** | `SPI 3.3V` | ESP32 SPI bus *(per final wiring)* | Displays all **7 live parameters**: Grade A–D (Green→Red), Remaining Hours, Internal Temp, Humidity, Gas, Fan Speed & Pump `ON / OFF` |
-| **Internal NVS Flash** | `Preferences.h` | On-chip | Persists cumulative `thermalHours` across resets / power cycles |
-| **8025 5V Fan (PWM)** | `PWM` via MOSFET | Per final `main.cpp` wiring | `55–65%` duty cycle (`0.27–0.39 W`) for energy-efficient cooling |
-| **5V/6V Water Pump** | Binary `ON / OFF` via MOSFET/Relay | Per final `main.cpp` wiring | Short humidity-triggered `ON` bursts + mandatory `OFF` cooldown (with `1N4007` flyback diode) to prevent pump/ESP32 overheating |
+| **2.4-inch SPI TFT Color Display (`240×320`)** | `SPI 3.3V` | ESP32 SPI bus *(per final wiring)* | Displays all **7 live parameters**: Grade A–D (Green→Red), Remaining Hours, Internal Temp, Humidity, Gas, Fan Speed & Pump `ON / OFF` |
+| **Internal NVS Flash** | `Preferences.h` | On-chip (`agrocool_ml`) | Persists cumulative `thermal_hours` every `15 min` across resets / power cycles |
+| **8025 5V Fan (PWM)** | `PWM` via MOSFET | Per final `main.cpp` wiring | ML variable PWM (`55–65%` Eco-Fan optimal cooling) + **High-Speed Ethylene Gas-Purge Override** (boosts fan when MQ-135 ppm is high until below threshold, then returns to ML cooling PWM) |
+| **5V/6V Water Pump** | Binary `ON / OFF` via MOSFET/Relay | Per final `main.cpp` wiring | Hysteresis switching (`computePumpOn()`): `ON` if `RH ≤ 78%` or (`T ≥ 25.5 °C` & `RH ≤ 88%`); `OFF` if `T ≤ 24.0 °C` or `RH ≥ 92%` mold cutoff (with `1N4007` flyback diode) |
+| **6V 5W Solar Panel Charger** | `6V / 5W` DC | Battery charger input | Recharges the off-grid battery bank during daytime operation |
 
 - **Thermal Isolation:** Mount the **ESP32** outside the `5 mm` XPE insulated lid so electronics heat stays out of the produce chamber.
 - **Actuator Safety Rule:** Never drive the `8025` fan or `5V/6V` water pump directly from an ESP32 GPIO pin—always switch through a dedicated transistor/MOSFET/relay stage with enforced pump cooldown timers in firmware.

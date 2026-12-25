@@ -26,7 +26,7 @@ All parameters below were held constant across both parametric studies unless ex
 | | Working Air Split Ratio (`r`) | **`38%`** | `38%` working (exhaust) / `62%` cooled product airflow |
 | **Hardware & Load** | Cooling Fan | `1 × 8025 5V` Axial Fan | `80 × 80 × 25 mm` (`11.5 L/s` free air, `22 Pa` max static, `1.0 W` rated) |
 | | Produce Payload | **`7.5 kg` (Full Load)** | Bananas (`0.11 W/kg` @ `20 °C`, `Q10 = 2.1`) |
-| | Scrubber & Electronics | Passive KMnO₄ (`0 W`) + External ESP32 (`0.05 W`) | Fanless side-wall scrubber; only internal sensors inside chamber |
+| | Ethylene Control & Electronics | Active MQ-135 Gas-Purge Fan Override (no chemical scrubber) + External ESP32 (`0.05 W`) | Boosts fan speed when ethylene ppm spikes, then falls back to ML optimal cooling PWM; only internal sensors inside chamber |
 | | Water Reservoir | `1.5 L` | Top-partition gravity/capillary feed trough |
 
 ---

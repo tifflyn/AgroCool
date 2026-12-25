@@ -34,7 +34,7 @@ To evaluate and validate an adhesive bonding method that keeps the `0.4 mm` hot-
   3. **Scrape razor-thin (`~0.05–0.15 mm`)** using a flat plastic card/ruler so zero thick puddles or ridges remain.
   4. **Wait `3–5 minutes` until tacky-dry** (no wet adhesive transfers to skin) before laying down the cellulose paper — preventing solvent adhesive from soaking into the front evaporating pores.
   5. **Roll dry cellulose flat** from one edge across the plate with a smooth roller/bottle to expel all trapped air pockets.
-  6. **Pre-condition the exposed watercolor paper face** (gentle warm water + trace dish soap wipe, then clean water rinse; optional light `320–400 grit` scuff) to break the hot-pressed paper's factory hydrophobic surface sizing so water spreads evenly instead of beading.
+  6. **Pre-condition the exposed watercolor paper face (sanding-only method):** Lightly scuff the dry front face of the `300 gsm` hot-pressed watercolor paper with fine sandpaper (`220–400 grit` in gentle circular strokes) and wipe off loose paper dust with a dry tissue. This breaks the factory hydrophobic surface sizing mechanically so water spreads evenly instead of beading — **no dish soap** is used, keeping the wetting surface 100% identical to the fabricated prototype core.
   7. **Ventilate for `12–24 hours`** under a fan until zero solvent odor remains before enclosing inside the vault (prevents solvent VOCs from causing false spikes on the internal MQ-135 gas sensor).
 
 ---
@@ -65,7 +65,7 @@ Simulated impact on the finalized `10W / 10D` prototype (`33 °C`, `58% RH`, `65
 
 ## 4. Verification Bench Tests Conducted on V-Tech Bonded `300 gsm` Plates
 
-> **Special Note for Hot-Pressed `300 gsm` Watercolor Paper:** Because factory surface sizing causes an initial water droplet to bead up on bone-dry watercolor paper, standard single-drop dry timing is unreliable. Both the **V-Tech glued test plate** and the **unglued control sheet** are identically pre-conditioned (warm water + trace dish soap wipe and clean rinse) before running Tests 1 and 2.
+> **Special Note for Hot-Pressed `300 gsm` Watercolor Paper:** Because factory surface sizing causes an initial water droplet to bead up on bone-dry watercolor paper, standard single-drop dry timing is unreliable. Both the **V-Tech glued test plate** and the **unglued control sheet** are identically pre-conditioned using the **light sanding-only method** (no dish soap) to match the actual fabricated prototype core before running Tests 1 and 2.
 
 ---
 
@@ -75,7 +75,7 @@ Simulated impact on the finalized `10W / 10D` prototype (`33 °C`, `58% RH`, `65
 
 **Procedure:**
 1. Prepare **Sample A (V-Tech glued `300 gsm` plate, cured ≥ 30 min)** and **Control B (unglued `300 gsm` watercolor strip of the same paper)**.
-2. Pre-condition both front faces identically (warm soap-water wipe + clean water rinse) to neutralize factory hydrophobic sizing.
+2. Pre-condition both front faces identically using **light dry sanding (`220–400 grit`)** only (no soap) and dust off with a dry tissue so both samples match the actual prototype core.
 3. Stand the bottom **`10 mm`** edge of both samples vertically in a shallow saucer of water tinted with food coloring / coffee so the wetting front is clearly visible.
 4. Measure the vertical capillary climb height above the waterline at **`t = 5 min`** and **`t = 15 min`**, and inspect for dry patches.
 
@@ -89,24 +89,25 @@ Simulated impact on the finalized `10W / 10D` prototype (`33 °C`, `58% RH`, `65
 
 ---
 
-### Test 2 — 90-Second "Cold Back-Face" Evaporative Conduction Test *(Thermal Transfer Check)*
+### Test 2 — 2–3 Minute "Cold Back-Face" Evaporative Conduction Test *(Thermal Transfer Check Using Prototype AHT20)*
 
 **Purpose:** Directly verify that evaporative cooling on the wet `300 gsm` paper face conducts cleanly through the thin V-Tech adhesive and `1.0 mm` aluminum plate to cool the dry aluminum back face.
 
 **Procedure:**
-1. Saturate the pre-conditioned `300 gsm` paper on **Sample A (V-Tech glued plate)** until evenly matte-wet (no standing puddles).
-2. Prepare **Control B (unglued saturated `300 gsm` sheet pressed completely flat by hand onto bare degreased aluminum)**.
-3. Record baseline ambient room temperature ($T_{\text{room}}$) and initial dry aluminum back-face temperature ($T_0$).
-4. Blow the **`8025` 5V axial fan** steadily across the **wet paper face** of each plate for **`90 seconds`**.
-5. Measure the **bare dry aluminum back-face temperature** ($T_{\text{back,90s}}$) using the contact temperature sensor / IR thermometer and compute $\Delta T_{\text{cool}} = T_{\text{room}} - T_{\text{back,90s}}$.
+1. Saturate the lightly sanded `300 gsm` paper on **Sample A (V-Tech glued plate)** until evenly matte-wet (no standing puddles).
+2. Prepare **Control B (lightly sanded unglued saturated `300 gsm` sheet pressed completely flat by hand onto bare degreased aluminum)**.
+3. Record baseline ambient room temperature ($T_{\text{room}}$) and initial dry aluminum back-face temperature ($T_0$) using the prototype's **AHT20 (`I²C`)** sensor.
+4. Tape the **AHT20 sensor gently against the dry bare aluminum back face** and cover the back of the sensor with a small scrap of **`5 mm` XPE foam** (so warm room air cannot hit the sensor). Wait ~`1–2 minutes` for the AHT20 reading to stabilize.
+5. Blow the **`8025` 5V axial fan** steadily across the **wet paper face** of each plate for **`2–3 minutes`** until the AHT20 temperature reading stabilizes.
+6. Record the steady dry aluminum back-face temperature ($T_{\text{back}}$) from the AHT20 and compute $\Delta T_{\text{cool}} = T_{\text{room}} - T_{\text{back}}$.
 
-**Pass Criterion:** Dry aluminum back face drops **`3–5 °C`** below ambient within `90 s`, and Sample A stays within **`±0.3–0.5 °C`** of unglued Control B.
+**Pass Criterion:** Dry aluminum back face drops **`3–5 °C`** below ambient once stabilized, and Sample A stays within **`±0.3–0.5 °C`** of unglued Control B.
 
 #### Test 2 Results Log
-| Sample | Ambient $T_{\text{room}}$ (°C) | Initial $T_0$ (°C) | Dry Back Face @ `90 s` (°C) | Cooling Drop $\Delta T_{\text{cool}}$ (°C) | Diff vs. Control (°C) | Pass / Fail |
+| Sample | Ambient $T_{\text{room}}$ (°C) | Initial $T_0$ (°C) | Dry Back Face via AHT20 (°C) | Cooling Drop $\Delta T_{\text{cool}}$ (°C) | Diff vs. Control (°C) | Pass / Fail |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| **Control B (Unglued wet pad on bare Al)** | *(record)* | *(record)* | *(record)* | *(record)* | `0.0 °C` | Baseline |
-| **Sample A (V-Tech thin-film glued plate)** | *(record)* | *(record)* | *(record)* | *(record)* | *(record)* | *(Pass/Fail)* |
+| **Control B (Sanded unglued wet pad on bare Al)** | *(record)* | *(record)* | *(record)* | *(record)* | `0.0 °C` | Baseline |
+| **Sample A (Sanded V-Tech thin-film glued plate)** | *(record)* | *(record)* | *(record)* | *(record)* | *(record)* | *(Pass/Fail)* |
 
 ---
 
