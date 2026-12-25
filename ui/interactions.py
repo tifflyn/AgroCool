@@ -114,6 +114,7 @@ def handle_action(name: str) -> None:
         ss.farmer_pump_last_pulse_at = {}
         ss.farmer_water_refilled_at = {}
         ss.farmer_scrubber_replaced_at = {}
+        ss.farmer_battery_replaced_at = {}
         ss.farmer_grade_preview_on = False
         ss.farmer_grade_preview_rem_h = 64.0
         ss.show_legacy_seeded = False

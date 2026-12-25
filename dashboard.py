@@ -14,7 +14,9 @@ from __future__ import annotations
 import base64
 import importlib
 import inspect
+import math
 import os
+import re
 import tempfile
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -148,6 +150,7 @@ DEFAULT_STATE = {
     "farmer_pump_last_pulse_at": {},
     "farmer_water_refilled_at": {},
     "farmer_scrubber_replaced_at": {},
+    "farmer_battery_replaced_at": {},
     "farmer_grade_preview_on": False,
     "farmer_grade_preview_rem_h": 64.0,
     "farmer_page_mode": "Real Data",
@@ -215,7 +218,7 @@ DEFAULT_STATE = {
     "roi_coir_cost": 23.92,
     "roi_coir_life_mo": 18,
     "roi_battery_cost": 45.00,
-    "roi_battery_life_mo": 24,
+    "roi_battery_life_mo": 6,
     "roi_sync_boxes": True,
     "roi_num_boxes": 1,
 }
@@ -239,7 +242,7 @@ def _save_live_refresh_prefs() -> None:
 for _k in (
     "farmer_crate_idx", "farmer_grade_filter", "farmer_intake_mode", "farmer_thermal_offset",
     "farmer_fan_override", "farmer_pump_override", "farmer_pump_last_pulse_sec", "farmer_pump_last_pulse_at",
-    "farmer_water_refilled_at", "farmer_scrubber_replaced_at",
+    "farmer_water_refilled_at", "farmer_scrubber_replaced_at", "farmer_battery_replaced_at",
     "farmer_grade_preview_on", "farmer_grade_preview_rem_h",
     "farmer_page_mode", "farmer_sales", "farmer_empty_crates", "farmer_sold_batches",
     "farmer_demo_sales", "farmer_demo_empty_crates",
@@ -323,7 +326,7 @@ def compute_roi_metrics(
     coir_cost: float = 23.92,
     coir_life_months: int = 18,
     battery_cost: float = 45.00,
-    battery_life_months: int = 24,
+    battery_life_months: int = 6,
     n_units: int = 1,
     grade: str = "A",
 ) -> dict:
@@ -736,37 +739,101 @@ def load_repo_dataset(file_path_str: str) -> pd.DataFrame:
     return load_dataset(Path(file_path_str))
 
 
+_ESP32_WEIGHTS_HEADER = Path(__file__).parent / "firmware" / "ml_export" / "model_weights.h"
+_ESP32_FALLBACK_WEIGHTS: dict[str, float] = {
+    "bias": 110.448645,
+    "w_temp": -3.170107,
+    "w_rh": 0.633933,
+    "w_gas": -0.016773,
+    "w_thermal": -0.034138,
+}
+
+
 @st.cache_data
+def load_esp32_firmware_weights() -> dict:
+    """Parse SHELF_* Ridge weights directly from firmware/ml_export/model_weights.h (read-only single source of truth)."""
+    parsed = dict(_ESP32_FALLBACK_WEIGHTS)
+    header_loaded = False
+    if _ESP32_WEIGHTS_HEADER.exists():
+        try:
+            text = _ESP32_WEIGHTS_HEADER.read_text(encoding="utf-8")
+            key_map = {
+                "SHELF_BIAS": "bias",
+                "SHELF_W_TEMP": "w_temp",
+                "SHELF_W_RH": "w_rh",
+                "SHELF_W_GAS": "w_gas",
+                "SHELF_W_THERMAL": "w_thermal",
+            }
+            found = 0
+            for c_name, py_key in key_map.items():
+                m = re.search(rf"static\s+constexpr\s+float\s+{c_name}\s*=\s*([-+0-9.eE]+)f?\s*;", text)
+                if m:
+                    parsed[py_key] = float(m.group(1))
+                    found += 1
+            header_loaded = found == len(key_map)
+        except Exception:  # noqa: BLE001
+            header_loaded = False
+    return {
+        **parsed,
+        "header_loaded": header_loaded,
+        "header_path": "firmware/ml_export/model_weights.h",
+    }
+
+
 def fit_ridge_weights(df: pd.DataFrame) -> dict:
+    """Return synced ESP32 firmware weights for preview/small trials (<4 real batches);
+    calibrate via GroupShuffleSplit Ridge only when >=4 real non-legacy trial batches exist."""
+    fw = load_esp32_firmware_weights()
+    default_x_mean = {"Temp": 25.0, "RH": 85.0, "Gas": 200.0, "Thermal_Hours": 250.0}
+
     if df.empty or "BatchID" not in df.columns:
         return {
-            "bias": 0.0,
-            "w_temp": 0.0,
-            "w_rh": 0.0,
-            "w_gas": 0.0,
-            "w_thermal": 0.0,
-            "x_mean": {"Temp": 25.0, "RH": 85.0, "Gas": 200.0, "Thermal_Hours": 0.0},
-            "mae": 0.0,
-            "r2": 0.0,
-            "validation_mode": "empty",
+            "bias": fw["bias"],
+            "w_temp": fw["w_temp"],
+            "w_rh": fw["w_rh"],
+            "w_gas": fw["w_gas"],
+            "w_thermal": fw["w_thermal"],
+            "x_mean": default_x_mean,
+            "mae": None,
+            "r2": None,
+            "validation_mode": "esp32_firmware_baseline",
+            "weight_source": "esp32_firmware",
             "n_batches": 0,
         }
+
     labeled = df.dropna(subset=FEATURE_COLUMNS + ["Remaining_Hours"]).reset_index(drop=True)
-    if len(labeled) < 4 or labeled["BatchID"].nunique() < 2:
-        fallback_path = DATA_DIR / "sample_trial.json"
-        if fallback_path.exists():
-            labeled = load_repo_dataset(str(fallback_path))
+    x_mean = (
+        {
+            "Temp": float(labeled["Temp"].mean()),
+            "RH": float(labeled["RH"].mean()),
+            "Gas": float(labeled["Gas"].mean()),
+            "Thermal_Hours": float(labeled["Thermal_Hours"].mean()),
+        }
+        if not labeled.empty else default_x_mean
+    )
+
+    is_preview = bool(st.session_state.get("_is_preview_data", False))
+    real_batches = 0 if is_preview else int(labeled["BatchID"].nunique())
+
+    if is_preview or real_batches < 4 or len(labeled) < 8:
+        return {
+            "bias": fw["bias"],
+            "w_temp": fw["w_temp"],
+            "w_rh": fw["w_rh"],
+            "w_gas": fw["w_gas"],
+            "w_thermal": fw["w_thermal"],
+            "x_mean": x_mean,
+            "mae": None,
+            "r2": None,
+            "validation_mode": "esp32_firmware_baseline",
+            "weight_source": "esp32_firmware",
+            "n_batches": real_batches,
+        }
+
     X = labeled[FEATURE_COLUMNS]
     y = labeled["Remaining_Hours"]
-    n_batches = int(labeled["BatchID"].nunique())
-    if n_batches >= 4:
-        gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
-        train_idx, test_idx = next(gss.split(X, y, groups=labeled["BatchID"]))
-        validation_mode = "cross_batch"
-    else:
-        train_idx = np.arange(len(labeled))
-        test_idx = train_idx
-        validation_mode = "small_trial"
+    gss = GroupShuffleSplit(n_splits=1, test_size=0.2, random_state=42)
+    train_idx, test_idx = next(gss.split(X, y, groups=labeled["BatchID"]))
 
     scaler = StandardScaler()
     model = Ridge(alpha=1.0).fit(scaler.fit_transform(X.iloc[train_idx]), y.iloc[train_idx])
@@ -779,21 +846,22 @@ def fit_ridge_weights(df: pd.DataFrame) -> dict:
         "w_rh": float(raw_coefs[1]),
         "w_gas": float(raw_coefs[2]),
         "w_thermal": float(raw_coefs[3]),
-        "x_mean": {
-            "Temp": float(X["Temp"].mean()),
-            "RH": float(X["RH"].mean()),
-            "Gas": float(X["Gas"].mean()),
-            "Thermal_Hours": float(X["Thermal_Hours"].mean()),
-        },
+        "x_mean": x_mean,
         "mae": float(mean_absolute_error(y.iloc[test_idx], preds)),
         "r2": float(r2_score(y.iloc[test_idx], preds)),
-        "validation_mode": validation_mode,
-        "n_batches": n_batches,
+        "validation_mode": "cross_batch",
+        "weight_source": "live_calibrated",
+        "n_batches": real_batches,
     }
 
 
 def predict_hours(w: dict, temp: float, rh: float, gas: float, thermal: float) -> float:
-    return max(0.0, w["bias"] + w["w_temp"] * temp + w["w_rh"] * rh + w["w_gas"] * gas + w["w_thermal"] * thermal)
+    """Exact parity with AgroCoolML::predictRemainingHours() in firmware/ml_export/agrocool_ml_module.h."""
+    vals = (float(temp), float(rh), float(gas), float(thermal))
+    if not all(math.isfinite(v) for v in vals):
+        return 0.0
+    raw = w["bias"] + w["w_temp"] * vals[0] + w["w_rh"] * vals[1] + w["w_gas"] * vals[2] + w["w_thermal"] * vals[3]
+    return raw if raw > 0.0 else 0.0
 
 
 def classify_grade(rem_hours: float) -> str:
@@ -2473,7 +2541,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                                 st.caption(f"Last manual pulse: **30 s** at `{pulse_at_val}`.")
                             st.caption("Pump guardrail triggers automatically above 92% RH.")
 
-        # Card 2: MAINTENANCE PANEL (unified top-right header pill, zero "?" icon)
+        # Card 2: MAINTENANCE PANEL (Water tank + KMnO4 filter + Battery 6-month cycle)
         with b2:
             with st.container(border=True, key="farmer_bento_1"):
                 maint_status = next_action(ctx_live)
@@ -2484,16 +2552,33 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 w_col = "#DC2626" if water_pct < 10 else ("#D97706" if water_pct < 25 else gt_green["primary"])
                 s_col = "#DC2626" if scrubber_pct < 10 else ("#D97706" if scrubber_pct < 25 else gt_green["accent"])
 
+                # 6-month (180-day) battery replacement lifecycle estimate
+                batt_cycle_days = 180.0
+                batt_rep_at = st.session_state.get("farmer_battery_replaced_at", {}).get(active_idx)
+                if batt_rep_at:
+                    try:
+                        elapsed_d = max(0.0, (datetime.now() - datetime.fromisoformat(batt_rep_at)).total_seconds() / 86400.0)
+                    except Exception:  # noqa: BLE001
+                        elapsed_d = 0.0
+                else:
+                    # Estimate from active batch elapsed days (or small initial wear in Demo Data)
+                    elapsed_d = float(ctx.get("step", 0)) * 0.5 if is_demo_page else 0.0
+                batt_days_left = max(0.0, batt_cycle_days - elapsed_d)
+                batt_life_pct = int(max(0, min(100, round((batt_days_left / batt_cycle_days) * 100.0))))
+                b_col = "#DC2626" if batt_life_pct < 10 else ("#D97706" if batt_life_pct < 25 else gt_green["primary"])
+
                 st.markdown(
                     f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
                     f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; display:flex; align-items:center; white-space:nowrap;">Maintenance<span class="est-pill">Est.</span></div>'
                     f'<span style="font-size:13px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; '
                     f'background:{maint_bg}; color:{maint_fg}; border:1px solid {maint_bd};">{maint_status}</span>'
                     f'</div>'
-                    f'<div class="care-row" style="margin-top:12px;"><div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Water tank</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
+                    f'<div class="care-row" style="margin-top:10px;"><div class="care-head" style="font-size:13px; color:#334155;"><span>Water tank</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{water_pct}% · ~{water_days_left:.1f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{water_pct}%; background:{w_col};"></div></div></div>'
                     f'<div class="care-row"><div class="care-head" style="font-size:13px; color:#334155;"><span>Freshness filter (KMnO₄)</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{scrubber_pct}% · ~{scrubber_days_left:.0f} d</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{scrubber_pct}%; background:{s_col};"></div></div></div>'
+                    f'<div class="care-row"><div class="care-head" style="font-size:13px; color:#334155;"><span>Battery (6-month)</span><span style="color:{gt_green["text"]}; font-family:\'JetBrains Mono\',monospace;">{batt_life_pct}% · ~{batt_days_left:.0f} d</span></div>'
+                    f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{batt_life_pct}%; background:{b_col};"></div></div></div>'
                     f'</div>',
                     unsafe_allow_html=True,
                 )
@@ -2510,77 +2595,52 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             st.session_state.farmer_scrubber_replaced_at[active_idx] = now_iso
                             st.toast(f"{sel['crate_id']}: Absorber life reset to 100% ({now_iso[11:]})")
                             st.rerun()
-                        st.caption("Resets the data-driven estimate timer (no live tank/absorber sensor).")
+                        if st.button("Replaced Battery (6 mths)", key=f"replace_batt_{crate_key_slug}", use_container_width=True):
+                            now_iso = datetime.now().isoformat(timespec="seconds")
+                            st.session_state.farmer_battery_replaced_at[active_idx] = now_iso
+                            st.toast(f"{sel['crate_id']}: Battery 6-month timer reset to 100% ({now_iso[11:]})")
+                            st.rerun()
+                        st.caption("Resets the data-driven estimate timer (Water, KMnO₄ & 6-month battery cycle).")
 
-        # Card 3: SOLAR & BATTERY (Solar panel ON/OFF charging + Battery % & charge-needed status)
+        # Card 3: SOLAR POWER (Solar panel ON/OFF & live charging detection)
         with b3:
             with st.container(border=True, key="farmer_bento_2"):
                 sol_chg = ctx.get("solar_charging")
                 batt_live = ctx.get("battery_pct")
-                batt_v = ctx.get("battery_v")
 
-                # 1) Solar panel ON / OFF & charging detection
                 if sol_chg is True:
-                    sol_input_txt = "ON · Charging"
-                    sol_input_col = gt_green["text"]
+                    sol_hdr_txt = "Solar ON · Charging"
+                    sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
+                    sol_panel_txt = "ON"
+                    sol_panel_col = gt_green["text"]
+                    sol_chg_txt = "Charging battery"
+                    sol_chg_col = gt_green["text"]
                 elif sol_chg is False:
-                    sol_input_txt = "OFF · Not charging"
-                    sol_input_col = "#64748B"
+                    sol_hdr_txt = "Solar OFF · On battery"
+                    sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#FEF3C7", "#92400E", "#FDE68A"
+                    sol_panel_txt = "OFF"
+                    sol_panel_col = "#92400E"
+                    sol_chg_txt = "Not charging"
+                    sol_chg_col = "#64748B"
                 else:
-                    sol_input_txt = "Waiting for sensor"
-                    sol_input_col = "#64748B"
-
-                # 2) Battery remaining % & whether charging is needed
-                if batt_live is not None:
-                    batt_bar_w = int(max(0, min(100, round(batt_live))))
-                    if batt_bar_w < 15:
-                        batt_need_txt = "Charge now"
-                        batt_bar_col = "#DC2626"
-                        sol_hdr_txt = "Charge battery now"
-                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#FEE2E2", "#B91C1C", "#FCA5A5"
-                    elif batt_bar_w < 30:
-                        batt_need_txt = "Charging" if sol_chg is True else "Charge soon"
-                        batt_bar_col = "#D97706"
-                        sol_hdr_txt = "Solar ON · Charging" if sol_chg is True else "Charge soon"
-                        sol_hdr_bg = gt_green["tint"] if sol_chg is True else "#FEF3C7"
-                        sol_hdr_fg = gt_green["text"] if sol_chg is True else "#92400E"
-                        sol_hdr_bd = gt_green["border"] if sol_chg is True else "#FDE68A"
-                    else:
-                        batt_need_txt = "No charge needed"
-                        batt_bar_col = gt_green["primary"]
-                        if sol_chg is True:
-                            sol_hdr_txt = "Solar ON · Charging"
-                            sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
-                        else:
-                            sol_hdr_txt = "Battery OK · No charge needed"
-                            sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
-                    batt_txt = f"{batt_bar_w}% · {batt_need_txt}"
-                else:
-                    batt_bar_w = 0
-                    batt_bar_col = gt_green["primary"]
-                    batt_txt = "-- % · Sensor pending"
-                    if sol_chg is True:
-                        sol_hdr_txt = "Solar ON · Charging"
-                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
-                    elif sol_chg is False:
-                        sol_hdr_txt = "Solar OFF · Battery pending"
-                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
-                    else:
-                        sol_hdr_txt = "Standby · Sensor pending"
-                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
+                    sol_hdr_txt = "Standby · Sensor pending"
+                    sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
+                    sol_panel_txt = "Waiting for sensor"
+                    sol_panel_col = "#64748B"
+                    sol_chg_txt = "Waiting for sensor"
+                    sol_chg_col = "#64748B"
 
                 st.markdown(
                     f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
-                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; white-space:nowrap;">Solar &amp; Battery</div>'
+                    f'<div class="farmer-eyebrow" style="margin-bottom:0; font-size:13px; color:#334155; white-space:nowrap;">Solar Power</div>'
                     f'<span style="font-size:13px; font-weight:700; padding:2px 9px; border-radius:999px; white-space:nowrap; '
                     f'background:{sol_hdr_bg}; color:{sol_hdr_fg}; border:1px solid {sol_hdr_bd};">{sol_hdr_txt}</span>'
                     f'</div>'
                     f'<div class="care-row" style="margin-top:12px;">'
-                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Solar panel</span><span style="color:{sol_input_col}; font-weight:700;">{sol_input_txt}</span></div>'
+                    f'<div class="care-head" style="font-size:13px; color:#334155;"><span>Solar panel</span><span style="color:{sol_panel_col}; font-weight:700;">{sol_panel_txt}</span></div>'
                     f'</div>'
                     f'<div class="care-row" style="margin-top:12px;">'
-                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Battery</span><span style="color:#334155; font-family:\'JetBrains Mono\',monospace;">{batt_txt}</span></div>'
-                    f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{batt_bar_w}%; background:{batt_bar_col};"></div></div>'
+                    f'<div class="care-head" style="font-size:13px; color:#334155;"><span>Charging status</span><span style="color:{sol_chg_col}; font-weight:700;">{sol_chg_txt}</span></div>'
                     f'</div></div>',
                     unsafe_allow_html=True,
                 )
@@ -3250,8 +3310,13 @@ def _render_ml_machine_monitor(
     pump_badge_txt = "ML Auto · Binary ON/OFF" if ml_auto else "Manual ON/OFF"
     pump_badge_cls = "badge-green" if (ml_auto and pump_on) else ("badge-teal" if ml_auto else "badge-amber")
 
+    shelf_fit_note = (
+        f"Shelf-life R² = {weights['r2']:.3f}"
+        if weights.get("r2") is not None
+        else "Shelf-life: ESP32 firmware baseline (pending field calibration)"
+    )
     r2_note = (
-        f"ESP32 ML controller: Fan Ridge R² = {fan_r2:.3f} · Shelf-life R² = {weights['r2']:.3f}"
+        f"ESP32 ML controller: Fan Ridge R² = {fan_r2:.3f} · {shelf_fit_note}"
     )
 
     pump_cards = [
@@ -3427,7 +3492,7 @@ def _render_prototype_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> Non
             scrubber_gas_reduction_pct=sim.scrubber_gas_reduction_pct,
             camera_preset=st.session_state.cam_preset,
             exploded_default=bool(st.session_state.exploded_3d),
-            height=525,
+            height=625,
             box_mode="prototype",
             box_label="PROTOTYPE 470×330×300",
             outer_l_mm=cfg.outer_l_mm,
@@ -3700,7 +3765,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
             scrubber_gas_reduction_pct=sim.scrubber_gas_reduction_pct,
             camera_preset=st.session_state.cam_preset,
             exploded_default=bool(st.session_state.exploded_3d),
-            height=525,
+            height=625,
             box_mode="commercial",
             box_label="COMMERCIAL 480L BIN",
             outer_l_mm=cfg.outer_l_mm,
@@ -3814,29 +3879,35 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
     wg = float(weights["w_gas"])
     wth = float(weights["w_thermal"])
 
-    def _signed_term(val: float, sym: str, dp: int = 2) -> str:
+    def _signed_term(val: float, sym: str, dp: int = 4) -> str:
         sgn = "+" if val >= 0 else "−"
         return f" {sgn} {abs(val):.{dp}f}·{sym}"
 
-    def _signed_sub(val: float, x_str: str, dp: int = 2) -> str:
+    def _signed_sub(val: float, x_str: str, dp: int = 4) -> str:
         sgn = "+" if val >= 0 else "−"
         return f" {sgn} {abs(val):.{dp}f}({x_str})"
 
     eq_gen = (
-        f"Remaining Hours = max(0, {b0:.2f}"
-        + _signed_term(wt, "Temp")
-        + _signed_term(wr, "RH")
-        + _signed_term(wg, "Gas")
-        + _signed_term(wth, "ThermalHours")
+        f"Remaining Hours = max(0, {b0:.4f}"
+        + _signed_term(wt, "Temp", 4)
+        + _signed_term(wr, "RH", 4)
+        + _signed_term(wg, "Gas", 4)
+        + _signed_term(wth, "ThermalHours", 4)
         + ")"
     )
     eq_sub = (
-        f"= {b0:.2f}"
-        + _signed_sub(wt, f"{ctx['temp']:.1f}")
-        + _signed_sub(wr, f"{ctx['rh']:.1f}")
-        + _signed_sub(wg, f"{ctx['gas']:.0f}")
-        + _signed_sub(wth, f"{ctx['thermal']:.0f}")
+        f"= {b0:.4f}"
+        + _signed_sub(wt, f"{ctx['temp']:.1f}", 4)
+        + _signed_sub(wr, f"{ctx['rh']:.1f}", 4)
+        + _signed_sub(wg, f"{ctx['gas']:.0f}", 4)
+        + _signed_sub(wth, f"{ctx['thermal']:.0f}", 4)
         + f" = <strong>{ctx['pred_rem']:.1f} h</strong> → <strong>Grade {grade}</strong>"
+    )
+    is_fw_baseline = weights.get("weight_source", "esp32_firmware") == "esp32_firmware"
+    model_sync_note = (
+        "Synced with ESP32 model_weights.h (computed in full float precision) · Prototype baseline (pending field calibration)"
+        if is_fw_baseline
+        else f"Calibrated on live trial data ({weights.get('n_batches', 0)} batches · computed in full float precision)"
     )
     rule_chips = []
     for g_k, g_rng in (("A", "≥ 48 h"), ("B", "24–48 h"), ("C", "8–24 h"), ("D", "< 8 h")):
@@ -3863,7 +3934,9 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
         f'<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;">'
         f'<span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>'
         f'{"".join(rule_chips)}'
-        f'</div></div>',
+        f'</div>'
+        f'<div style="font-size:12px; color:#64748B; margin-top:7px;">{model_sync_note}</div>'
+        f'</div>',
         unsafe_allow_html=True,
     )
 
@@ -3938,9 +4011,14 @@ def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_pre
         )
         with chart_container(f"{key_prefix}_why_model", animate_now):
             st.plotly_chart(fig_m, width="stretch", config={"displayModeBar": False}, key=f"{key_prefix}_model_chart")
-        st.caption(
-            f"The model is typically off by about ±{weights['mae']:.1f} h on batches it has not seen."
-        )
+        if weights.get("mae") is not None:
+            st.caption(
+                f"Held-out validation MAE: ±{weights['mae']:.1f} h on unseen trial batches."
+            )
+        else:
+            st.caption(
+                "Using synced ESP32 firmware baseline weights (model_weights.h); field-trial MAE activates once calibrated on live batches."
+            )
 
 
 def render_management_overview(df: pd.DataFrame, weights: dict, batch, step_idx: int, max_idx: int) -> None:
@@ -4270,6 +4348,10 @@ def _reset_roi_defaults() -> None:
 
 def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None) -> None:
     all_presets = get_all_crop_presets()
+    pending_preset = st.session_state.pop("_pending_roi_preset", None)
+    if pending_preset and pending_preset in all_presets:
+        st.session_state.roi_preset = pending_preset
+        _on_roi_preset_change()
     if st.session_state.get("roi_preset") not in all_presets:
         st.session_state.roi_preset = BANANA_KEY
 
@@ -4368,12 +4450,7 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                                 custom_map = dict(st.session_state.get("custom_crop_presets", {}))
                                 custom_map[clean_name] = new_spec
                                 st.session_state.custom_crop_presets = custom_map
-                                st.session_state.roi_preset = clean_name
-                                st.session_state.roi_p_normal = new_spec["price_rm_kg"]
-                                st.session_state.roi_batch_kg = new_spec["batch_kg"]
-                                st.session_state.roi_spoil_amb = new_spec["spoilage_ambient"]
-                                st.session_state.roi_spoil_cool = new_spec["spoilage_agrocool"]
-                                st.session_state.roi_distress_bonus = new_spec["distress_bonus"]
+                                st.session_state._pending_roi_preset = clean_name
                                 st.toast(f"Saved custom crop: {clean_name}")
                                 st.rerun()
 
@@ -4387,8 +4464,7 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                                 custom_map.pop(del_target, None)
                                 st.session_state.custom_crop_presets = custom_map
                                 if st.session_state.get("roi_preset") == del_target:
-                                    st.session_state.roi_preset = BANANA_KEY
-                                    _on_roi_preset_change()
+                                    st.session_state._pending_roi_preset = BANANA_KEY
                                 st.toast(f"Deleted custom crop: {del_target}")
                                 st.rerun()
 
@@ -4480,14 +4556,51 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
             battery_life_months=int(battery_life_mo),
             n_units=int(n_boxes),
         )
+
+        # Pull recorded sales from Farmer Mode -> EARNINGS (Real Data or Demo Data, whichever is active)
+        active_farmer_mode = st.session_state.get("farmer_page_mode", "Real Data")
+        farmer_sales_key = "farmer_demo_sales" if active_farmer_mode == "Demo Data" else "farmer_sales"
+        farmer_sales = list(st.session_state.get(farmer_sales_key, []))
+        n_logged_sales = len(farmer_sales)
+        total_logged_rm = sum(float(s.get("amount_rm", 0.0)) for s in farmer_sales)
+        total_logged_kg = sum(float(s.get("weight_kg", 0.0)) for s in farmer_sales)
+        using_farmer_earnings = n_logged_sales > 0 and total_logged_rm > 0.0
+
+        if using_farmer_earnings:
+            avg_sale_batch = total_logged_rm / n_logged_sales
+            # Realized per-batch gross gain = actual logged sale/batch - ambient baseline/batch
+            realized_gross_batch = avg_sale_batch - m["open_crate_rev_batch"]
+            realized_net_batch = realized_gross_batch - m["opex_per_batch"]
+            eff_net_benefit_mo = realized_net_batch * int(batches_mo) * int(n_boxes)
+            eff_annual_net = eff_net_benefit_mo * 12.0
+            eff_net_profit_1yr = eff_annual_net - m["capex"]
+            eff_roi_1yr_pct = (eff_net_profit_1yr / m["capex"]) * 100.0 if m["capex"] > 0 else 0.0
+            eff_payback_mths = (m["capex"] / eff_net_benefit_mo) if eff_net_benefit_mo > 0 else None
+        else:
+            avg_sale_batch = 0.0
+            eff_net_benefit_mo = m["net_benefit_mo"]
+            eff_annual_net = m["annual_net_benefit"]
+            eff_net_profit_1yr = m["net_profit_1yr"]
+            eff_roi_1yr_pct = m["roi_1yr_pct"]
+            eff_payback_mths = m["payback_months"]
+
         co2e_saved_yr = m["saved_kg_yr"] * CO2E_FACTOR_KG_PER_KG
         fleet_lbl = f"{n_boxes} {'box' if n_boxes == 1 else 'boxes'}"
 
         with right:
             # R2: Payback Period as the largest primary card; 4 secondary cards below; bottom text lines replacing "?"
-            payback_str = f"{m['payback_months']:.1f} mths" if m["payback_months"] is not None else "N/A"
-            pb_badge_cls = "badge-green" if (m["payback_months"] is not None and m["payback_months"] <= 12.0) else "badge-amber"
-            pb_badge_txt = "Recovers CAPEX within 1 year" if (m["payback_months"] is not None and m["payback_months"] <= 12.0) else "Longer than 12 months"
+            payback_str = f"{eff_payback_mths:.1f} mths" if eff_payback_mths is not None else "N/A"
+            pb_badge_cls = "badge-green" if (eff_payback_mths is not None and eff_payback_mths <= 12.0) else "badge-amber"
+            pb_badge_txt = (
+                "From Farmer Earnings · Recovers within 1 yr"
+                if (using_farmer_earnings and eff_payback_mths is not None and eff_payback_mths <= 12.0)
+                else ("Recovers CAPEX within 1 year" if (eff_payback_mths is not None and eff_payback_mths <= 12.0) else "Longer than 12 months")
+            )
+            pb_basis_note = (
+                f"Based on {n_logged_sales} Farmer Mode {'sale' if n_logged_sales == 1 else 'sales'} (RM {total_logged_rm:,.2f} logged · avg RM {avg_sale_batch:.2f}/batch)"
+                if using_farmer_earnings
+                else "Projected from assumed inputs (no Farmer Mode sales recorded yet)"
+            )
             st.markdown(
                 f'<div class="roi-hero-payback">'
                 f'<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">'
@@ -4495,13 +4608,23 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                 f'<span class="kpi-badge {pb_badge_cls}" style="margin:0; font-size:12px;">{pb_badge_txt}</span>'
                 f'</div>'
                 f'<div style="font-family:\'JetBrains Mono\',monospace; font-variant-numeric:tabular-nums; font-size:2.35rem; font-weight:800; color:#0F172A; line-height:1.1; margin:6px 0 8px;">{payback_str}</div>'
-                f'<div class="roi-sec-foot">CAPEX (RM {m["capex"]:,.2f}) ÷ monthly net benefit (RM {m["net_benefit_mo"]:,.2f}/mo after OPEX) · Based on assumed inputs</div>'
+                f'<div class="roi-sec-foot">CAPEX (RM {m["capex"]:,.2f}) ÷ monthly net benefit (RM {eff_net_benefit_mo:,.2f}/mo after OPEX) · {pb_basis_note}</div>'
                 f'</div>',
                 unsafe_allow_html=True,
             )
 
-            roi_badge_cls = "badge-teal" if m["roi_1yr_pct"] >= 0 else "badge-amber"
-            prof_badge_cls = "badge-green" if m["net_profit_1yr"] >= 0 else "badge-amber"
+            roi_badge_cls = "badge-teal" if eff_roi_1yr_pct >= 0 else "badge-amber"
+            prof_badge_cls = "badge-green" if eff_net_profit_1yr >= 0 else "badge-amber"
+            prof_badge_txt = (
+                f"Farmer Earnings ({n_logged_sales} logged)"
+                if using_farmer_earnings
+                else "Projected · No Farmer sales yet"
+            )
+            prof_foot = (
+                f"Farmer Earnings: RM {total_logged_rm:,.2f} ({total_logged_kg:.1f} kg, avg RM {avg_sale_batch:.2f}/batch) annualized − OPEX − CAPEX."
+                if using_farmer_earnings
+                else f"12 × RM {eff_net_benefit_mo:,.2f}/mo projected net minus RM {m['capex']:,.2f} CAPEX. Log sales in Farmer Mode to use actual earnings."
+            )
             capex_foot = (
                 f"RM {m['unit_capex']:,.2f}/box × {n_boxes} boxes"
                 if n_boxes > 1 else "Prototype hardware build cost excluding reusable tools."
@@ -4512,15 +4635,15 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
                 f'<span class="roi-sec-lbl">1-yr ROI</span>'
                 f'<span class="kpi-badge {roi_badge_cls}" style="margin:0; font-size:12px;">Annual return</span></div>'
-                f'<div class="roi-sec-val">{m["roi_1yr_pct"]:.1f}%</div>'
+                f'<div class="roi-sec-val">{eff_roi_1yr_pct:.1f}%</div>'
                 f'<div class="roi-sec-foot">1-year net profit divided by total CAPEX (RM {m["capex"]:,.2f}).</div>'
                 f'</div>'
                 f'<div class="roi-sec-card">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
                 f'<span class="roi-sec-lbl">1-yr net profit ({fleet_lbl})</span>'
-                f'<span class="kpi-badge {prof_badge_cls}" style="margin:0; font-size:12px;">After CAPEX &amp; OPEX</span></div>'
-                f'<div class="roi-sec-val">RM {m["net_profit_1yr"]:,.2f}</div>'
-                f'<div class="roi-sec-foot">12 × RM {m["net_benefit_mo"]:,.2f}/mo net benefit minus RM {m["capex"]:,.2f} CAPEX.</div>'
+                f'<span class="kpi-badge {prof_badge_cls}" style="margin:0; font-size:12px;">{prof_badge_txt}</span></div>'
+                f'<div class="roi-sec-val">RM {eff_net_profit_1yr:,.2f}</div>'
+                f'<div class="roi-sec-foot">{prof_foot}</div>'
                 f'</div>'
                 f'<div class="roi-sec-card">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
@@ -4552,17 +4675,17 @@ def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None)
             )
 
             months = list(range(0, 13))
-            cum = [-m["capex"] + mo * m["net_benefit_mo"] for mo in months]
+            cum = [-m["capex"] + mo * eff_net_benefit_mo for mo in months]
             fig = go.Figure(go.Scatter(
                 x=months, y=cum, mode="lines+markers", name="Cumulative net profit (RM)",
                 line=dict(color=LEAF, width=3), marker=dict(size=6, color=LEAF),
                 fill="tozeroy", fillcolor="rgba(21,128,61,0.10)",
             ))
             fig.add_hline(y=0, line_dash="dash", line_color="#94A3B8", annotation_text="Break-even", annotation_position="top left", annotation_font=dict(size=12, color="#475569"))
-            if m["payback_months"] is not None and 0.0 < m["payback_months"] <= 12.0:
+            if eff_payback_mths is not None and 0.0 < eff_payback_mths <= 12.0:
                 fig.add_vline(
-                    x=m["payback_months"], line_dash="dot", line_color=MANGO, line_width=1.6,
-                    annotation_text=f"Payback {m['payback_months']:.1f} mths",
+                    x=eff_payback_mths, line_dash="dot", line_color=MANGO, line_width=1.6,
+                    annotation_text=f"Payback {eff_payback_mths:.1f} mths",
                     annotation_position="bottom right",
                     annotation_yshift=14,
                     annotation_bgcolor="rgba(255,255,255,0.92)",
@@ -4612,14 +4735,13 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
 
     c1, c2 = st.columns(2, gap="large")
     with c1:
-        st.markdown('<div class="sec-title" style="margin-top:0;">Exportable ESP32 Ridge regression weights</div>', unsafe_allow_html=True)
+        st.markdown('<div class="sec-title" style="margin-top:0;">ESP32 Ridge shelf-life model weights</div>', unsafe_allow_html=True)
 
-        if is_preview:
-            src_pill = '<span class="kpi-badge badge-amber" style="margin:0; font-size:12px;">Preview Data · Not Real Trial</span>'
-        elif st.session_state.get("data_source") == SRC_LIVE:
-            src_pill = '<span class="kpi-badge badge-green" style="margin:0; font-size:12px;">Live Trial Data</span>'
+        is_fw_baseline = weights.get("weight_source", "esp32_firmware") == "esp32_firmware"
+        if is_fw_baseline:
+            src_pill = '<span class="kpi-badge badge-amber" style="margin:0; font-size:12px;">ESP32 Firmware Weights · Prototype baseline (pending field calibration)</span>'
         else:
-            src_pill = f'<span class="kpi-badge badge-teal" style="margin:0; font-size:12px;">Uploaded Trial · {source_label}</span>'
+            src_pill = f'<span class="kpi-badge badge-green" style="margin:0; font-size:12px;">Calibrated on live trial data ({weights.get("n_batches", 0)} batches)</span>'
 
         st.markdown(
             f'<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:2px 0 10px 0;">'
@@ -4629,60 +4751,54 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
             unsafe_allow_html=True,
         )
 
-        # E2: Main validation progress bar + smaller in-sample R² and MAE strip
-        val_status_txt = (
-            "Cross-batch validation active"
-            if real_batches >= val_target
-            else f"{real_batches} / {val_target} batches collected for cross-batch validation"
-        )
-        bar_col = "#15803D" if real_batches >= val_target else "#D97706"
-        fit_tag = "in-sample" if (is_small_trial or is_preview) else "held-out"
-        fit_badge_cls = "badge-amber" if (is_small_trial or is_preview) else "badge-green"
-        st.markdown(
-            f'<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid {bar_col}; border-radius:14px; '
-            f'padding:14px 16px; margin-bottom:12px; box-shadow:0 2px 8px rgba(15,23,42,0.035);">'
-            f'<div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">'
-            f'<span style="font-size:13.5px; font-weight:800; color:#0F172A;">{val_status_txt}</span>'
-            f'<span class="kpi-badge {fit_badge_cls}" style="margin:0; font-size:12px;">{val_pct}% ready</span>'
-            f'</div>'
-            f'<div style="width:100%; height:10px; background:#E5ECE8; border-radius:999px; overflow:hidden; margin:10px 0 10px 0;">'
-            f'<div style="width:{val_pct}%; height:100%; background:{bar_col}; border-radius:999px; transition:width .35s ease;"></div>'
-            f'</div>'
-            f'<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; padding-top:8px; border-top:1px solid #EEF2EF;">'
-            f'<div style="display:flex; align-items:baseline; justify-content:space-between; gap:6px;">'
-            f'<span style="font-size:12px; font-weight:700; color:#475569;">MAE ({fit_tag})</span>'
-            f'<span style="font-family:\'JetBrains Mono\',monospace; font-size:14px; font-weight:800; color:#0F172A;">{weights["mae"]:.2f} h</span>'
-            f'</div>'
-            f'<div style="display:flex; align-items:baseline; justify-content:space-between; gap:6px;">'
-            f'<span style="font-size:12px; font-weight:700; color:#475569;">R² ({fit_tag})</span>'
-            f'<span style="font-family:\'JetBrains Mono\',monospace; font-size:14px; font-weight:800; color:#0F172A;">{weights["r2"]:.3f}</span>'
-            f'</div>'
-            f'</div></div>',
-            unsafe_allow_html=True,
-        )
+        # Honest validation status: hide misleading 24-row in-sample R²/MAE when on prototype baseline
+        if is_fw_baseline or weights.get("mae") is None or weights.get("r2") is None:
+            st.markdown(
+                '<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #D97706; border-radius:12px; '
+                'padding:11px 14px; margin-bottom:12px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px;">'
+                '<span style="font-size:13px; font-weight:700; color:#0F172A;">Validation: Pending field trial calibration</span>'
+                '<span class="kpi-badge badge-teal" style="margin:0; font-size:12px;">Exact parity with model_weights.h</span>'
+                '</div>',
+                unsafe_allow_html=True,
+            )
+        else:
+            st.markdown(
+                f'<div style="display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px;">'
+                f'<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:12px; padding:11px 14px; display:flex; align-items:baseline; justify-content:space-between; gap:8px; box-shadow:0 1px 4px rgba(15,23,42,0.03);">'
+                f'<span style="font-size:12px; font-weight:700; color:#475569;">MAE (held-out)</span>'
+                f'<span style="font-family:\'JetBrains Mono\',monospace; font-size:16px; font-weight:800; color:#0F172A;">{weights["mae"]:.2f} h</span>'
+                f'</div>'
+                f'<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:12px; padding:11px 14px; display:flex; align-items:baseline; justify-content:space-between; gap:8px; box-shadow:0 1px 4px rgba(15,23,42,0.03);">'
+                f'<span style="font-size:12px; font-weight:700; color:#475569;">R² (held-out)</span>'
+                f'<span style="font-family:\'JetBrains Mono\',monospace; font-size:16px; font-weight:800; color:#0F172A;">{weights["r2"]:.3f}</span>'
+                f'</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
 
-        # E1: Wrapped formula rounded to 2 decimals (never clipped); full precision preserved in C++ block
-        def _term_2dp(val: float, sym: str) -> str:
+        # Wrapped formula with 4-decimal precision so hand calculation matches Remaining Hours within +/-0.1 h
+        def _term_4dp(val: float, sym: str) -> str:
             sign = "+" if val >= 0 else "−"
-            return f" {sign} {abs(val):.2f}·{sym}"
+            return f" {sign} {abs(val):.4f}·{sym}"
 
         def _fmt_signed(val: float, decimals: int = 2) -> str:
             sign = "+" if val >= 0 else "−"
             return f"{sign}{abs(val):.{decimals}f}"
 
         eq_wrapped = (
-            f"Remaining Hours = {exported_w['BIAS']:.2f}"
-            + _term_2dp(exported_w["W_TEMP"], "Temp")
-            + _term_2dp(exported_w["W_RH"], "RH")
-            + _term_2dp(exported_w["W_GAS"], "Gas")
-            + _term_2dp(exported_w["W_THERMAL"], "ThermalHours")
+            f"Remaining Hours = max(0, {exported_w['BIAS']:.4f}"
+            + _term_4dp(exported_w["W_TEMP"], "Temp")
+            + _term_4dp(exported_w["W_RH"], "RH")
+            + _term_4dp(exported_w["W_GAS"], "Gas")
+            + _term_4dp(exported_w["W_THERMAL"], "ThermalHours")
+            + ")"
         )
 
         with st.container(border=True, key="hw_formula_card"):
             st.markdown(
                 f'<div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#475569; margin-bottom:6px;">'
-                f'Shelf-life prediction formula (Ridge · 2-decimal summary)</div>'
-                f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:14px; font-weight:700; color:#0F172A; '
+                f'Shelf-life prediction formula (Ridge model)</div>'
+                f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:13.5px; font-weight:700; color:#0F172A; '
                 f'background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:10px 12px; '
                 f'line-height:1.65; white-space:normal; overflow-wrap:break-word;">{eq_wrapped}</div>'
                 f'<div style="font-size:12px; color:#334155; line-height:1.5; margin-top:8px;">'
@@ -4691,19 +4807,20 @@ def render_hardware_view(weights: dict, source_label: str, df: pd.DataFrame) -> 
                 f'<span style="color:#64748B;">(within safe humidity bounds)</span> · '
                 f'<strong>{_fmt_signed(exported_w["W_GAS"] * 100.0, 2)} h</strong> per +100 ppm gas · '
                 f'<strong>{_fmt_signed(exported_w["W_THERMAL"] * 100.0, 2)} h</strong> per +100 thermal-hrs'
-                f'</div>',
+                f'</div>'
+                f'<div style="font-size:12px; color:#64748B; margin-top:6px;">Synced with ESP32 model_weights.h (computed in full float precision)</div>',
                 unsafe_allow_html=True,
             )
 
-        # Collapsed C++ Firmware Expander (full 4-decimal precision)
-        with st.expander("Developer: Copy C++ Firmware Weights (full precision · main.cpp)", expanded=False):
+        # Collapsed C++ Firmware Expander (exact 6-decimal float constants matching model_weights.h)
+        with st.expander("Developer: Copy C++ Firmware Weights (full precision · model_weights.h)", expanded=False):
             st.code(
-                "// Raw-space unscaled weights for firmware/src/main.cpp\n"
-                f"const float BIAS      = {exported_w['BIAS']:.4f}f;\n"
-                f"const float W_TEMP    = {exported_w['W_TEMP']:.4f}f;\n"
-                f"const float W_RH      = {exported_w['W_RH']:.4f}f;\n"
-                f"const float W_GAS     = {exported_w['W_GAS']:.4f}f;\n"
-                f"const float W_THERMAL = {exported_w['W_THERMAL']:.4f}f;",
+                "// Raw-space unscaled weights synced with firmware/ml_export/model_weights.h\n"
+                f"static constexpr float SHELF_BIAS      = {exported_w['BIAS']:.6f}f;\n"
+                f"static constexpr float SHELF_W_TEMP    = {exported_w['W_TEMP']:.6f}f;\n"
+                f"static constexpr float SHELF_W_RH      = {exported_w['W_RH']:.6f}f;\n"
+                f"static constexpr float SHELF_W_GAS     = {exported_w['W_GAS']:.6f}f;\n"
+                f"static constexpr float SHELF_W_THERMAL = {exported_w['W_THERMAL']:.6f}f;",
                 language="cpp",
             )
 

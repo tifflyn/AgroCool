@@ -474,7 +474,7 @@ const PART_X = CORE_X_LEFT - 0.05;
 const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
-let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extWireGroup;
+let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extBottleGroup, extWireGroup;
 let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null, cadPipeGroup = null;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
@@ -665,11 +665,25 @@ function buildCrate() {
     buildInsulationLayerBox(insulationGroup, BOX_L - 2 * SHELL_T, BOX_W - 2 * SHELL_T, yStartIns, hAvailIns, INSUL_W, slabColor, 0.17, insulInfo);
   }
 
-  // ---------------- 3. LID + LID XPE FOIL + SOLAR + ESP32 ----------------
+  // ---------------- 3. LID + SILVER FOIL WRAP + SOLAR + SENSORS + EXTERNAL SIDE ATTACHMENTS ----------------
   lidGroup = new THREE.Group(); lidGroup.position.set(0, FOOT_H + BOX_H + 0.06, 0); shellGroup.add(lidGroup);
-  const lidT = Math.max(0.06, CFG.lid_hdpe_mm * MM * 1.4);
-  const lidSlab = new THREE.Mesh(new THREE.BoxGeometry(BOX_L + 0.10, lidT, BOX_W + 0.10), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, transparent: true, opacity: 0.78 }));
+  const lidT = Math.max(0.08, CFG.lid_hdpe_mm * MM * 1.5);
+  const isProtoMode = CFG.box_mode === 'prototype';
+  // Frosted white EPS lid body (semi-transparent ~0.52 so internal parts stay visible)
+  const lidSlab = new THREE.Mesh(
+    new THREE.BoxGeometry(BOX_L + 0.10, lidT, BOX_W + 0.10),
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.62, metalness: 0.04, transparent: true, opacity: isProtoMode ? 0.52 : 0.78 })
+  );
   lidSlab.castShadow = true; lidGroup.add(lidSlab);
+  // Reflective silver thermal foil wrap on top surface of prototype lid (surrounding the 2 solar panels)
+  if (isProtoMode) {
+    const lidFoilTop = new THREE.Mesh(
+      new THREE.BoxGeometry(BOX_L + 0.04, 0.016, BOX_W + 0.04),
+      new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.24, metalness: 0.72, transparent: true, opacity: 0.58 })
+    );
+    lidFoilTop.position.set(0, lidT / 2 + 0.008, 0);
+    lidGroup.add(lidFoilTop);
+  }
 
   // Lid underside insulation (5 mm XPE foil on prototype, or configurable lid foam on commercial)
   const lidInsT = Math.max(0.025, CFG.lid_insul_mm * MM);
@@ -738,7 +752,7 @@ function buildCrate() {
       live: CFG.gas_now.toFixed(0) + ' ppm'
     });
 
-    // --- 3. EXTERNAL ELECTRICAL BOX MOUNTED OUTSIDE +Z SIDE WALL BESIDE LONG L-SHAPED PIPE ---
+    // --- 3. EXTERNAL BLUE SEMI-TRANSPARENT ELECTRONICS ENCLOSURE (MOUNTED ON +Z SIDE WALL) ---
     extBoxGroup = new THREE.Group();
     const ebDepth = 0.40;
     const ebHeight = 1.02;
@@ -751,9 +765,9 @@ function buildCrate() {
     extBoxGroup.userData = { baseX: ebBaseX, baseZ: ebBaseZ };
     crateGroup.add(extBoxGroup);
 
-    const encBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.08 });
-    const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.35, metalness: 0.45 });
-    const encCoverMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, transparent: true, opacity: 0.26, roughness: 0.15, depthWrite: false });
+    const encBodyMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.36, metalness: 0.10, transparent: true, opacity: 0.82 });
+    const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.30, metalness: 0.35 });
+    const encCoverMat = new THREE.MeshStandardMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.34, roughness: 0.16, depthWrite: false });
     // Backplate + 4 side walls of sealed enclosure
     const ebBack = new THREE.Mesh(new THREE.BoxGeometry(0.05, ebHeight, ebWidth), encBodyMat);
     ebBack.position.set(ebDepth / 2 - 0.025, 0, 0);
@@ -810,25 +824,84 @@ function buildCrate() {
       live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left'
     });
 
-    // --- 4. NEAT EXTERIOR CONDUIT / WIRES ROUTED TO +Z ELECTRICAL BOX BESIDE L-PIPE ---
+    // --- 3B. EXTERNAL CLEAR UPRIGHT WATER BOTTLE & TINY WHITE MICRO-PUMP (MOUNTED ON +Z SIDE WALL) ---
+    extBottleGroup = new THREE.Group();
+    const botR = 0.34;
+    const botH = 1.52;
+    const botBaseX = 0.34;
+    const botBaseY = FOOT_H + botH / 2 + 0.04;
+    const botBaseZ = BOX_W / 2 + botR + 0.08;
+    extBottleGroup.position.set(botBaseX, botBaseY, botBaseZ);
+    extBottleGroup.userData = { baseX: botBaseX, baseZ: botBaseZ };
+    crateGroup.add(extBottleGroup);
+
+    // Clear PET bottle body + tapered shoulder + blue cap + live water level
+    const petMat = new THREE.MeshPhysicalMaterial({ color: 0xf0f9ff, roughness: 0.12, metalness: 0.02, transparent: true, opacity: 0.36, depthWrite: false });
+    const botBody = new THREE.Mesh(new THREE.CylinderGeometry(botR, botR, botH * 0.78, 22), petMat);
+    botBody.position.y = -botH * 0.10;
+    const botShoulder = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.36, botR, botH * 0.18, 22), petMat);
+    botShoulder.position.y = botH * 0.38;
+    const botCap = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.38, botR * 0.38, 0.13, 18), new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.38 }));
+    botCap.position.y = botH * 0.50;
+    const waterFrac = Math.max(0.12, Math.min(0.95, CFG.water_pct / 100.0));
+    const waterFillH = botH * 0.72 * waterFrac;
+    const botWater = new THREE.Mesh(
+      new THREE.CylinderGeometry(botR * 0.90, botR * 0.90, waterFillH, 20),
+      new THREE.MeshPhysicalMaterial({ color: 0x38bdf8, roughness: 0.12, transparent: true, opacity: 0.58 })
+    );
+    botWater.position.y = -botH * 0.47 + waterFillH / 2;
+    extBottleGroup.add(botBody, botShoulder, botCap, botWater);
+
+    // Tiny white micro-pump mounted cleanly beside the bottle
+    const miniPump = new THREE.Group();
+    miniPump.position.set(botR + 0.22, -botH * 0.22, -0.02);
+    const mpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.08 }));
+    mpBody.rotation.z = Math.PI / 2;
+    const mpHead = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.24, 0.24), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.36 }));
+    mpHead.position.x = 0.20;
+    miniPump.add(mpBody, mpHead);
+    extBottleGroup.add(miniPump);
+
+    // Clean transparent feed tube: bottle cap -> tiny white micro-pump -> into internal M-Cycle plenum
+    const tubeMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, roughness: 0.15, transparent: true, opacity: 0.68 });
+    const feedCurve1 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, botH * 0.54, 0),
+      new THREE.Vector3(botR + 0.14, botH * 0.50, 0),
+      new THREE.Vector3(botR + 0.24, -botH * 0.06, -0.02),
+    ]);
+    extBottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(feedCurve1, 18, 0.022, 8, false), tubeMat));
+    const feedCurve2 = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(botR + 0.36, -botH * 0.22, -0.02),
+      new THREE.Vector3(botR + 0.46, botH * 0.36, -0.10),
+      new THREE.Vector3(botR + 0.42, botH * 0.58, -botR - 0.16),
+    ]);
+    extBottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(feedCurve2, 18, 0.022, 8, false), tubeMat));
+
+    tag(extBottleGroup, {
+      title: 'External Water Bottle & Mini Pump',
+      desc: 'Clear upright external reservoir feeding a compact white micro-pump that supplies the internal M-Cycle evaporative core.',
+      live: 'Water level est.: ' + CFG.water_pct.toFixed(0) + '% · Core evap ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h'
+    });
+
+    // --- 4. NEAT BLACK & RED EXTERIOR WIRING ROUTED TIGHTLY ALONG LID EDGE INTO BLUE ENCLOSURE ---
     extWireGroup = new THREE.Group();
     crateGroup.add(extWireGroup);
     const lidTopY = FOOT_H + BOX_H + 0.06 + lidT / 2;
     const ebTopY = ebBaseY + ebHeight / 2 + 0.03;
     const wireSolarCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(ebBaseX - 0.22, lidTopY + 0.03, BOX_W * 0.35),
-      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.02, BOX_W / 2 + 0.14),
-      new THREE.Vector3(ebBaseX - 0.22, ebTopY + 0.26, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.01, BOX_W / 2 + 0.09),
+      new THREE.Vector3(ebBaseX - 0.22, ebTopY + 0.22, ebBaseZ - 0.02),
       new THREE.Vector3(ebBaseX - 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
-    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.020, 8, false), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 })));
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 })));
     const wireSensCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01),
-      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.18, BOX_W / 2 + 0.16),
-      new THREE.Vector3(ebBaseX + 0.22, ebTopY + 0.22, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.16, BOX_W / 2 + 0.10),
+      new THREE.Vector3(ebBaseX + 0.22, ebTopY + 0.20, ebBaseZ - 0.02),
       new THREE.Vector3(ebBaseX + 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
-    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })));
+    extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42 })));
     // Sealed side-wall grommet for under-lid sensor cable
     const wallGrom = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
     wallGrom.rotation.x = Math.PI / 2;
@@ -1513,6 +1586,9 @@ function animate(ts) {
   if (extBoxGroup) {
     extBoxGroup.position.z = extBoxGroup.userData.baseZ + currentExplode * 0.45;
   }
+  if (extBottleGroup) {
+    extBottleGroup.position.z = extBottleGroup.userData.baseZ + currentExplode * 0.52;
+  }
   if (extWireGroup) {
     extWireGroup.visible = currentExplode < 0.12 && showShell;
   }
@@ -1586,48 +1662,48 @@ async function replaceWithExactCadMeshes(cadData) {
     while (mcycleGroup.children.length) mcycleGroup.remove(mcycleGroup.children[0]);
     platesArray = [];
 
-    // 1. Exact AutoCAD Tapered Outer Crate Shell + Exhaust Vents + Partition (Translucent Frosted HDPE + Crisp Edges)
+    // 1. White Insulated EPS Cooler Box Shell + Air Vent Slots + Internal Partition (Frosted Semi-Transparent White)
     const cadShellMat = new THREE.MeshPhysicalMaterial({
-      color: 0xe6f4ec, roughness: 0.24, metalness: 0.04, transparent: true, opacity: 0.26,
+      color: 0xf8fafc, roughness: 0.68, metalness: 0.02, transparent: true, opacity: 0.44,
       side: THREE.DoubleSide, depthWrite: false
     });
     const cadShellMesh = new THREE.Mesh(gShell, cadShellMat);
     shellGroup.add(cadShellMesh);
     const shellEdges = new THREE.LineSegments(
       new THREE.EdgesGeometry(gShell, 24),
-      new THREE.LineBasicMaterial({ color: 0x1f7a4d, transparent: true, opacity: 0.52 })
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.34 })
     );
     shellGroup.add(shellEdges);
     tag(cadShellMesh, {
-      title: 'AutoCAD Prototype Crate Shell (Tapered HDPE + Vents + Partition)',
-      desc: 'Exact FKT AutoCAD outer enclosure (570×372×306 mm rim, tapered walls, side exhaust louvers, handles, and vertical cooling-core partition).',
+      title: 'White Insulated EPS Cooler Box + Air Vents + Partition',
+      desc: 'Thick-walled white insulated EPS prototype enclosure (470×330×300 mm) with intake/exhaust vent slots and internal multi-zone partition (~1/3 cooling core, ~2/3 banana storage).',
       live: 'Wall U = ' + CFG.u_side.toFixed(2) + ' W/m²K · Conduction ' + CFG.q_cond.toFixed(1) + ' W'
     });
 
-    // 2. Exact AutoCAD Perforated Porous Under-Plate (Always visible even when Produce is toggled OFF!)
-    const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.42, metalness: 0.14 });
+    // 2. Perforated Blue/White Ventilation Floor Grid (Always visible even when Produce is toggled OFF!)
+    const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.36, metalness: 0.10 });
     const cadFloorMesh = new THREE.Mesh(gFloor, cadFloorMat);
     cadFloorMesh.receiveShadow = true;
     floorGroup.add(cadFloorMesh);
     floorGroup.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(gFloor, 35),
-      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 })
+      new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.45 })
     ));
     tag(cadFloorMesh, {
-      title: 'AutoCAD Perforated Porous Under-Plate (399 × 259 × 29 mm)',
-      desc: 'Exact CAD bottom distribution plate with angled support rails and perforated airflow holes channeling chilled product air upward through the bananas.',
+      title: 'Blue Perforated Ventilation Floor Grid (399 × 259 × 29 mm)',
+      desc: 'Raised blue perforated ventilation grid elevating bananas off the base while channeling chilled air evenly upward from the M-Cycle plenum.',
       live: 'Product flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
     });
 
-    // 3. Exact AutoCAD 10W / 10D M-Cycle Aluminum Plate Core (85 × 246 × 200 mm)
+    // 3. M-Cycle Evaporative Cooling Core wrapped in reflective silver foil / absorbent layers (85 × 246 × 200 mm)
     cadCoreGroup = new THREE.Group();
-    const cadCoreMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.28, metalness: 0.64 });
+    const cadCoreMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.24, metalness: 0.72 });
     const cadCoreMesh = new THREE.Mesh(gCore, cadCoreMat);
     cadCoreMesh.castShadow = true;
     cadCoreGroup.add(cadCoreMesh);
     cadCoreGroup.add(new THREE.LineSegments(
       new THREE.EdgesGeometry(gCore, 25),
-      new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.48 })
+      new THREE.LineBasicMaterial({ color: 0x0f766e, transparent: true, opacity: 0.42 })
     ));
     mcycleGroup.add(cadCoreGroup);
     tag(cadCoreMesh, {
@@ -1703,6 +1779,10 @@ async function replaceWithExactCadMeshes(cadData) {
     if (extBoxGroup) {
       extBoxGroup.userData.baseZ = extBoxGroup.userData.baseZ + cadShiftZ;
       extBoxGroup.position.z = extBoxGroup.userData.baseZ;
+    }
+    if (extBottleGroup) {
+      extBottleGroup.userData.baseZ = extBottleGroup.userData.baseZ + cadShiftZ;
+      extBottleGroup.position.z = extBottleGroup.userData.baseZ;
     }
     if (extWireGroup) {
       extWireGroup.position.z = cadShiftZ;
