@@ -26,12 +26,21 @@ from ui.embed import embed_html
 _CAD_JSON_PATH = Path(__file__).resolve().parent.parent / "cad" / "prototype_cad_meshes.json"
 
 
-@lru_cache(maxsize=1)
-def _load_prototype_cad_meshes() -> dict | None:
+@lru_cache(maxsize=4)
+def _load_prototype_cad_meshes_by_mtime(_mtime: float) -> dict | None:
     if not _CAD_JSON_PATH.exists():
         return None
     try:
         return json.loads(_CAD_JSON_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        return None
+
+
+def _load_prototype_cad_meshes() -> dict | None:
+    if not _CAD_JSON_PATH.exists():
+        return None
+    try:
+        return _load_prototype_cad_meshes_by_mtime(_CAD_JSON_PATH.stat().st_mtime)
     except Exception:
         return None
 
@@ -131,16 +140,49 @@ _TEMPLATE = r"""<!DOCTYPE html>
     font-family: 'Plus Jakarta Sans', sans-serif; font-size: 10.5px; font-weight: 600; color: #64748B;
     background: rgba(255,255,255,0.88); padding: 3px 9px; border-radius: 999px; border: 1px solid #E2E8E4;
   }
-  .vault-shell.farmer-compact { border: none; border-radius: 12px; box-shadow: none; background: #FFFFFF; }
+  .vault-shell.farmer-compact { border: none; border-radius: 10px; box-shadow: none; background: #FFFFFF; }
   .vault-shell.farmer-compact .toolbar,
   .vault-shell.farmer-compact .hud,
   .vault-shell.farmer-compact .bottom-bar,
   .vault-shell.farmer-compact .legend-panel,
   .vault-shell.farmer-compact .callout { display: none !important; }
-  .vault-shell.farmer-compact .viewport {
-    background: radial-gradient(ellipse at 50% 82%, rgba(15, 23, 42, 0.08) 0%, rgba(15, 23, 42, 0.0) 48%), linear-gradient(180deg, #F7FAF8 0%, #EAF0EC 100%);
-  }
+  .vault-shell.farmer-compact .viewport { background: #FFFFFF; }
   .vault-shell.farmer-compact .compact-hint { display: inline-block; }
+
+  /* Management Clean Flat Mode: "3D vault" + 6 segmented buttons (Isometric|Core|Floor|Top|Exploded|Airflow) */
+  .vault-title { display: none; font-family: 'Inter', system-ui, sans-serif; font-size: 13.5px; font-weight: 700; color: #111827; margin-right: auto; }
+  .vault-shell.mgmt-clean { border: none; border-radius: 0; box-shadow: none; background: #FFFFFF; }
+  .vault-shell.mgmt-clean .toolbar {
+    background: #FFFFFF; border-bottom: none; padding: 0 2px 10px 2px; gap: 6px;
+    justify-content: flex-end; align-items: center;
+  }
+  .vault-shell.mgmt-clean .vault-title { display: inline-block; }
+  .vault-shell.mgmt-clean .cam-track {
+    background: transparent; border: none; padding: 0; gap: 5px;
+  }
+  .vault-shell.mgmt-clean .cam-pill { display: none; }
+  .vault-shell.mgmt-clean .cam-btn {
+    border: 1px solid #E2E7E4; background: #FFFFFF; color: #111827; font-size: 11.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 7px; box-shadow: none;
+  }
+  .vault-shell.mgmt-clean .cam-btn:hover { background: #F8FAF9; border-color: #B7C4BC; }
+  .vault-shell.mgmt-clean .cam-btn.active { background: #146133; border-color: #146133; color: #FFFFFF; }
+  .vault-shell.mgmt-clean .cam-ico { display: none; }
+  .vault-shell.mgmt-clean .tog-btn {
+    border: 1px solid #E2E7E4; background: #FFFFFF; color: #111827; font-size: 11.5px; font-weight: 600;
+    padding: 5px 10px; border-radius: 7px; box-shadow: none; transform: none !important;
+  }
+  .vault-shell.mgmt-clean .tog-btn:hover { background: #F8FAF9; border-color: #B7C4BC; }
+  .vault-shell.mgmt-clean .tog-btn.on,
+  .vault-shell.mgmt-clean .tog-btn.explode-on { background: #F0FDF4; border-color: #146133; color: #146133; }
+  .vault-shell.mgmt-clean #btnShell,
+  .vault-shell.mgmt-clean #btnInsulation,
+  .vault-shell.mgmt-clean #btnProduce,
+  .vault-shell.mgmt-clean #btnResetView { display: none !important; }
+  .vault-shell.mgmt-clean .hud,
+  .vault-shell.mgmt-clean .bottom-bar,
+  .vault-shell.mgmt-clean .legend-panel { display: none !important; }
+  .vault-shell.mgmt-clean .viewport { background: #FFFFFF; }
 
   @media (max-width: 640px) {
     .toolbar { padding: 6px 8px; gap: 6px; }
@@ -160,20 +202,21 @@ _TEMPLATE = r"""<!DOCTYPE html>
 <body>
 <div class="vault-shell" id="vaultShell">
   <div class="toolbar">
+    <span class="vault-title">3D vault</span>
     <div class="cam-track" id="camTrack">
       <div class="cam-pill" id="camPill"></div>
-      <button class="cam-btn" data-cam="iso" title="Isometric view"><span>🧊</span><span class="tx">Isometric</span></button>
-      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span>🌀</span><span class="tx">M-Cycle Core</span></button>
-      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span>🕳️</span><span class="tx">Porous Floor</span></button>
-      <button class="cam-btn" data-cam="top" title="Top airflow"><span>🌬️</span><span class="tx">Top View</span></button>
+      <button class="cam-btn" data-cam="iso" title="Isometric view"><span class="cam-ico">🧊</span><span class="tx">Isometric</span></button>
+      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span class="cam-ico">🌀</span><span class="tx">Core</span></button>
+      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span class="cam-ico">🕳️</span><span class="tx">Floor</span></button>
+      <button class="cam-btn" data-cam="top" title="Top airflow"><span class="cam-ico">🌬️</span><span class="tx">Top</span></button>
     </div>
     <div class="layer-group">
-      <button id="btnExplode" class="tog-btn">❖ Exploded</button>
+      <button id="btnExplode" class="tog-btn">Exploded</button>
       <button id="btnShell" class="tog-btn on">Shell</button>
       <button id="btnInsulation" class="tog-btn insul-on">Insulation</button>
       <button id="btnProduce" class="tog-btn on">Produce</button>
       <button id="btnAirflow" class="tog-btn on">Airflow</button>
-      <button id="btnResetView" class="tog-btn" title="Reset camera to Isometric">↺ Reset View</button>
+      <button id="btnResetView" class="tog-btn" title="Reset camera to Isometric">Reset</button>
     </div>
   </div>
 
@@ -216,8 +259,11 @@ _TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const CFG = __CFG__;
 const isFarmerCompact = CFG.viewer_mode === 'farmer_compact';
+const isMgmtClean = CFG.viewer_mode === 'mgmt_clean';
 if (isFarmerCompact) {
   document.getElementById('vaultShell').classList.add('farmer-compact');
+} else if (isMgmtClean) {
+  document.getElementById('vaultShell').classList.add('mgmt-clean');
 }
 
 // ---------------- HUD ----------------
@@ -413,7 +459,7 @@ const CORE_CENTER_Z = 0.0;
 
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extWireGroup;
-let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null;
+let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null, cadPipeGroup = null;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
@@ -676,15 +722,17 @@ function buildCrate() {
       live: CFG.gas_now.toFixed(0) + ' ppm'
     });
 
-    // --- 3. EXTERNAL ELECTRICAL BOX MOUNTED OUTSIDE LEFT WALL (Mainboard + ESP32) ---
+    // --- 3. EXTERNAL ELECTRICAL BOX MOUNTED OUTSIDE +Z SIDE WALL BESIDE LONG L-SHAPED PIPE ---
     extBoxGroup = new THREE.Group();
     const ebDepth = 0.40;
     const ebHeight = 1.02;
     const ebWidth = 1.24;
-    const ebBaseX = -BOX_L / 2 - ebDepth / 2 - 0.02;
-    const ebBaseY = FOOT_H + BOX_H * 0.55;
-    extBoxGroup.position.set(ebBaseX, ebBaseY, 0);
-    extBoxGroup.userData = { baseX: ebBaseX };
+    const ebBaseX = 1.56;
+    const ebBaseY = FOOT_H + BOX_H * 0.52;
+    const ebBaseZ = BOX_W / 2 + ebDepth / 2 + 0.02;
+    extBoxGroup.position.set(ebBaseX, ebBaseY, ebBaseZ);
+    extBoxGroup.rotation.y = Math.PI / 2;
+    extBoxGroup.userData = { baseX: ebBaseX, baseZ: ebBaseZ };
     crateGroup.add(extBoxGroup);
 
     const encBodyMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.48, metalness: 0.08 });
@@ -746,29 +794,29 @@ function buildCrate() {
       live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left'
     });
 
-    // --- 4. NEAT EXTERIOR CONDUIT / WIRES (Hidden cleanly during Exploded view) ---
+    // --- 4. NEAT EXTERIOR CONDUIT / WIRES ROUTED TO +Z ELECTRICAL BOX BESIDE L-PIPE ---
     extWireGroup = new THREE.Group();
     crateGroup.add(extWireGroup);
     const lidTopY = FOOT_H + BOX_H + 0.06 + lidT / 2;
     const ebTopY = ebBaseY + ebHeight / 2 + 0.03;
     const wireSolarCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-BOX_L * 0.43, lidTopY + 0.03, -0.22),
-      new THREE.Vector3(-BOX_L / 2 - 0.14, lidTopY - 0.02, -0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.26, -0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY, -0.22)
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY + 0.03, BOX_W * 0.35),
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.02, BOX_W / 2 + 0.14),
+      new THREE.Vector3(ebBaseX - 0.22, ebTopY + 0.26, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX - 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
     extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.020, 8, false), new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.45 })));
     const wireSensCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22),
-      new THREE.Vector3(-BOX_L / 2 - 0.16, FOOT_H + BOX_H - 0.18, 0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY + 0.22, 0.22),
-      new THREE.Vector3(ebBaseX + 0.02, ebTopY, 0.22)
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01),
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.18, BOX_W / 2 + 0.16),
+      new THREE.Vector3(ebBaseX + 0.22, ebTopY + 0.22, ebBaseZ - 0.02),
+      new THREE.Vector3(ebBaseX + 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
     extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45 })));
     // Sealed side-wall grommet for under-lid sensor cable
     const wallGrom = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
-    wallGrom.rotation.z = Math.PI / 2;
-    wallGrom.position.set(-BOX_L / 2 - 0.01, FOOT_H + BOX_H - 0.08, 0.22);
+    wallGrom.rotation.x = Math.PI / 2;
+    wallGrom.position.set(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01);
     extWireGroup.add(wallGrom);
   } else {
     // Commercial Wholesale Bin lid solar + controller (unchanged)
@@ -885,34 +933,13 @@ function buildCrate() {
     mcycleGroup.add(upperHood);
     tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws ambient air from the top right short-wall cut-out straight down into the top axial fan.', live: CFG.show_ambient === false ? 'Internal sensor mode (no external probe)' : ('Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH') });
 
-    // Slim rectangular Water Reservoir trough mounted at TOP of the Partition (cooling-space side, exact FKT sketch!)
+    // Water tank trough removed (replaced by external L-shaped pipe manifold feed)
     const resThickX = 0.36;
     const resH = 0.44;
     const resSpanZ = CORE_W * 0.84;
     const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
     const resX = PART_X - 0.04 - resThickX / 2;
     const resZCenter = CORE_CENTER_Z + CORE_W * 0.07;
-    const resGroup = new THREE.Group();
-    resGroup.position.set(resX, resY, resZCenter);
-    const resShell = new THREE.Mesh(
-      new THREE.BoxGeometry(resThickX, resH, resSpanZ),
-      new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.48, roughness: 0.18 })
-    );
-    resGroup.add(resShell);
-    const resWaterH = (resH - 0.05) * Math.max(0.10, CFG.water_pct / 100.0);
-    const resWater = new THREE.Mesh(
-      new THREE.BoxGeometry(resThickX - 0.05, resWaterH, resSpanZ - 0.06),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 })
-    );
-    resWater.position.y = -resH / 2 + 0.025 + resWaterH / 2;
-    resGroup.add(resWater);
-    resGroup.userData.keepWithCad = true;
-    mcycleGroup.add(resGroup);
-    tag(resGroup, {
-      title: 'Top partition water reservoir (' + CFG.reservoir_l.toFixed(1) + ' L · FKT sketch)',
-      desc: 'Slim covered trough mounted along the top of the partition on the cooling-space side. Feeds the 5V mini peristaltic dosing pump without stealing short-wall core width.',
-      live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
-    });
 
     // 5V Mini Peristaltic Dosing Pump mounted neatly beside rear end of top trough (isolated from fan blast!)
     const pumpGroup = new THREE.Group();
@@ -1457,12 +1484,16 @@ function animate(ts) {
     cadPortsGroup.position.x = currentExplode * 0.85;
     cadPortsGroup.position.y = currentExplode * 0.62;
   }
+  if (cadPipeGroup) {
+    cadPipeGroup.position.x = currentExplode * 0.85;
+    cadPipeGroup.position.y = currentExplode * 0.82;
+  }
   platesArray.forEach((pg, idx) => {
     if (IS_SHORT) { pg.position.x = pg.userData.baseX + currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.06); }
     else { pg.position.z = pg.userData.baseZ - currentExplode * (0.20 + (N_PLATES - 1 - idx) * 0.09); }
   });
   if (extBoxGroup) {
-    extBoxGroup.position.x = extBoxGroup.userData.baseX - currentExplode * 0.45;
+    extBoxGroup.position.z = extBoxGroup.userData.baseZ + currentExplode * 0.45;
   }
   if (extWireGroup) {
     extWireGroup.visible = currentExplode < 0.12 && showShell;
@@ -1517,12 +1548,13 @@ async function decodeCadGeo(part) {
 async function replaceWithExactCadMeshes(cadData) {
   try {
     const p = cadData.parts;
-    const [gShell, gFloor, gCore, gFan, gPorts] = await Promise.all([
+    const [gShell, gFloor, gCore, gFan, gPorts, gPipe] = await Promise.all([
       decodeCadGeo(p.shell),
       decodeCadGeo(p.porous_floor),
       decodeCadGeo(p.mcycle_core),
       decodeCadGeo(p.fan_hood),
       decodeCadGeo(p.drip_ports),
+      p.pipe_manifold ? decodeCadGeo(p.pipe_manifold) : Promise.resolve(null),
     ]);
 
     // Clear procedural box shell, floor, and M-Cycle plates while preserving lid, insulation, bananas, pump & scrubber!
@@ -1616,7 +1648,26 @@ async function replaceWithExactCadMeshes(cadData) {
       live: CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h (' + dpmPerThread.toFixed(2) + ' drops/min/thread · ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min)'
     });
 
-    // Re-attach the animated 5V peristaltic pump + top partition reservoir trough aligned to the CAD partition (X ≈ 1.11)!
+    // 6. Updated AutoCAD L-Shaped Water Pipe Manifold (63 × 309 × 179 mm) mounted alongside fan
+    if (gPipe) {
+      cadPipeGroup = new THREE.Group();
+      const cadPipeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.30, metalness: 0.25, side: THREE.DoubleSide });
+      const cadPipeMesh = new THREE.Mesh(gPipe, cadPipeMat);
+      cadPipeMesh.castShadow = true;
+      cadPipeGroup.add(cadPipeMesh);
+      cadPipeGroup.add(new THREE.LineSegments(
+        new THREE.EdgesGeometry(gPipe, 26),
+        new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.52 })
+      ));
+      mcycleGroup.add(cadPipeGroup);
+      tag(cadPipeMesh, {
+        title: 'AutoCAD L-Shaped Distribution Pipe Manifold (63 × 309 × 179 mm)',
+        desc: 'Multi-tube feed manifold spanning across the top of the M-Cycle core with vertical L-drop leg beside the external electrical box.',
+        live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h · ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min'
+      });
+    }
+
+    // Re-attach the animated 5V peristaltic pump (water tank trough removed)
     keepInMcycle.forEach(ch => {
       ch.position.x -= 0.16;
       mcycleGroup.add(ch);
@@ -1630,13 +1681,13 @@ async function replaceWithExactCadMeshes(cadData) {
       lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
       if (lidGroup.parent !== shellGroup) shellGroup.add(lidGroup);
     }
-    const cadShiftX = -(5.70 - BOX_L) / 2;
+    const cadShiftZ = (3.72 - BOX_W) / 2;
     if (extBoxGroup) {
-      extBoxGroup.userData.baseX = extBoxGroup.userData.baseX + cadShiftX;
-      extBoxGroup.position.x = extBoxGroup.userData.baseX;
+      extBoxGroup.userData.baseZ = extBoxGroup.userData.baseZ + cadShiftZ;
+      extBoxGroup.position.z = extBoxGroup.userData.baseZ;
     }
     if (extWireGroup) {
-      extWireGroup.position.x = cadShiftX;
+      extWireGroup.position.z = cadShiftZ;
     }
     if (insulationGroup) {
       insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);
@@ -1810,7 +1861,7 @@ def render_vault_3d(
         "drops_per_min": round(eff_dpm, 1),
         "pump_pulse_sec_5min": round(eff_pulse, 1),
         "show_ambient": bool(show_ambient),
-        "viewer_mode": "farmer_compact" if viewer_mode == "farmer_compact" else "full",
+        "viewer_mode": viewer_mode if viewer_mode in ("farmer_compact", "mgmt_clean") else "full",
         "cad_meshes": _load_prototype_cad_meshes() if box_mode == "prototype" else None,
     }
     html = _TEMPLATE.replace("__CFG__", json.dumps(payload)).replace("__SHELL_H__", str(height - 4))
