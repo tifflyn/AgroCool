@@ -71,12 +71,12 @@ _TEMPLATE = r"""<!DOCTYPE html>
     box-shadow: 0 2px 0 #166534; transition: transform .36s cubic-bezier(0.34,1.56,0.64,1), width .36s cubic-bezier(0.34,1.56,0.64,1);
     pointer-events: none; z-index: 0;
   }
-  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #334155; font-family: inherit; font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
+  .cam-btn { position: relative; z-index: 1; border: none; background: transparent; color: #334155; font-family: inherit; font-size: 12px; font-weight: 700; padding: 5px 11px; border-radius: 8px; cursor: pointer; transition: color .18s; display: inline-flex; gap: 5px; align-items: center; }
   .cam-btn.active { color: #FFFFFF; }
-  .layer-group { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+  .layer-group { position: relative; display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
   .tog-btn {
-    border: 1px solid #E2E8E4; background: #FFFFFF; color: #334155; font-family: inherit; font-size: 11px; font-weight: 700;
-    padding: 5px 9px; border-radius: 9px; cursor: pointer; box-shadow: 0 2px 0 #E2E8E4; transition: transform .12s, box-shadow .12s, border-color .15s;
+    border: 1px solid #E2E8E4; background: #FFFFFF; color: #334155; font-family: inherit; font-size: 12px; font-weight: 700;
+    padding: 5px 11px; border-radius: 9px; cursor: pointer; box-shadow: 0 1px 0 #E2E8E4; transition: transform .12s, box-shadow .12s, border-color .15s, background .15s;
   }
   .tog-btn:hover { transform: translateY(-1px); border-color: #15803D; }
   .tog-btn:active { transform: translateY(1px); box-shadow: 0 0 0 #E2E8E4; }
@@ -84,24 +84,35 @@ _TEMPLATE = r"""<!DOCTYPE html>
   .tog-btn.insul-on { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
   .tog-btn.explode-on { background: #FEF3C7; border-color: #F59E0B; color: #92400E; }
 
-  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8F0 100%); cursor: grab; touch-action: none; }
+  .layers-wrap { position: relative; }
+  .layers-menu {
+    position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; display: none; min-width: 176px;
+    background: #FFFFFF; border: 1px solid #E2E8E4; border-radius: 12px; padding: 6px;
+    box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12); flex-direction: column; gap: 4px;
+  }
+  .layers-menu.open { display: flex; }
+  .layers-menu .tog-btn {
+    width: 100%; text-align: left; display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 10px; box-shadow: none; transform: none !important;
+  }
+  .layers-menu .tog-btn::after { content: 'OFF'; font-size: 12px; font-weight: 700; opacity: 0.6; }
+  .layers-menu .tog-btn.on::after,
+  .layers-menu .tog-btn.insul-on::after,
+  .layers-menu .tog-btn.explode-on::after { content: 'ON'; opacity: 1; }
+
+  .viewport { position: relative; flex: 1; width: 100%; background: radial-gradient(circle at 50% 30%, #F8FAFC 0%, #EFF4F9 60%, #E2E8E4 100%); cursor: grab; touch-action: none; }
   .viewport:active { cursor: grabbing; }
 
   .hud {
-    position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.84);
-    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid #E2E8E4; border-radius: 12px;
-    padding: 7px 11px; box-shadow: 0 4px 14px rgba(15,23,42,0.07); min-width: 204px;
+    position: absolute; top: 10px; left: 10px; z-index: 10; pointer-events: none; background: rgba(255,255,255,0.92);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border: 1px solid #E2E8E4; border-radius: 10px;
+    padding: 6px 12px; box-shadow: 0 2px 10px rgba(15,23,42,0.06); display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;
   }
-  .hud-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 2px; }
-  .hud-tag { font-family: 'JetBrains Mono', monospace; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: #475569; line-height: 1.2; }
-  .led-strip { display: inline-flex; gap: 4px; align-items: center; }
-  .led { width: 8px; height: 8px; border-radius: 50%; }
-  .hud-main { display: flex; align-items: baseline; gap: 8px; font-family: 'JetBrains Mono', monospace; line-height: 1.15; }
-  .hud-temp { font-size: 15.5px; font-weight: 700; color: #0284C7; }
-  .hud-rh { font-size: 10.5px; color: #334155; font-weight: 600; }
-  .hud-grade { font-size: 10px; font-weight: 800; padding: 1.5px 7px; border-radius: 999px; color: #FFFFFF; }
-  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155; margin-top: 2px; line-height: 1.25; }
-  .hud-sub.dim { color: #64748B; font-size: 9px; margin-top: 1px; line-height: 1.2; }
+  .hud-temp { font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 800; color: #0F766E; }
+  .hud-rh { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155; font-weight: 700; }
+  .hud-grade { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 800; padding: 1px 8px; border-radius: 999px; color: #FFFFFF; }
+  .hud-sep { color: #CBD5E1; font-size: 12px; }
+  .hud-sub { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155; font-weight: 600; }
 
   /* Consolidated bottom bar */
   .bottom-bar {
@@ -110,29 +121,29 @@ _TEMPLATE = r"""<!DOCTYPE html>
   }
   .legend-btn {
     pointer-events: auto; border: 1px solid #E2E8E4; background: rgba(255,255,255,0.94);
-    color: #334155; font-family: inherit; font-size: 11px; font-weight: 700; padding: 6px 11px; border-radius: 10px; cursor: pointer;
+    color: #334155; font-family: inherit; font-size: 12px; font-weight: 700; padding: 6px 12px; border-radius: 10px; cursor: pointer;
     box-shadow: 0 2px 6px rgba(15,23,42,0.06);
   }
   .legend-panel {
-    position: absolute; bottom: 46px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.96); border: 1px solid #E2E8E4;
-    border-radius: 12px; padding: 8px 11px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: #334155;
+    position: absolute; bottom: 48px; left: 12px; z-index: 11; display: none; background: rgba(255,255,255,0.97); border: 1px solid #E2E8E4;
+    border-radius: 12px; padding: 9px 12px; font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #334155;
     box-shadow: 0 8px 20px rgba(15,23,42,0.1);
   }
   .legend-panel.open { display: block; }
   .leg-item { display: flex; align-items: center; gap: 6px; padding: 2px 0; }
   .leg-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-  .hint { font-family: 'JetBrains Mono', monospace; font-size: 9.5px; color: #475569; background: rgba(255,255,255,0.88); padding: 5px 9px; border-radius: 9px; border: 1px solid #E2E8E4; }
+  .hint { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #475569; background: rgba(255,255,255,0.9); padding: 5px 10px; border-radius: 9px; border: 1px solid #E2E8E4; }
 
   .callout {
-    position: absolute; right: 12px; bottom: 46px; z-index: 12; width: min(290px, calc(100% - 24px)); display: none;
+    position: absolute; right: 12px; bottom: 48px; z-index: 12; width: min(300px, calc(100% - 24px)); display: none;
     background: #FFFFFF; border: 1px solid #E2E8E4; border-left: 4px solid #15803D; border-radius: 13px;
     padding: 10px 12px 10px 13px; box-shadow: 0 10px 26px rgba(15,23,42,0.12);
   }
   .callout.open { display: block; }
-  .co-title { font-size: 12.5px; font-weight: 800; color: #0F172A; padding-right: 18px; }
-  .co-desc { font-size: 11px; color: #475569; margin-top: 3px; line-height: 1.4; }
-  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 10.5px; font-weight: 700; color: #166534; margin-top: 5px; }
-  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 13px; color: #64748B; cursor: pointer; }
+  .co-title { font-size: 13px; font-weight: 800; color: #0F172A; padding-right: 18px; }
+  .co-desc { font-size: 12px; color: #475569; margin-top: 3px; line-height: 1.4; }
+  .co-live { font-family: 'JetBrains Mono', monospace; font-size: 12px; font-weight: 700; color: #166534; margin-top: 5px; }
+  .co-x { position: absolute; top: 6px; right: 8px; border: none; background: transparent; font-size: 14px; color: #64748B; cursor: pointer; }
 
   /* Simplified Farmer Compact Mode: drag-to-rotate crate preview only */
   .compact-hint {
@@ -207,34 +218,34 @@ _TEMPLATE = r"""<!DOCTYPE html>
     <span class="vault-title">3D vault</span>
     <div class="cam-track" id="camTrack">
       <div class="cam-pill" id="camPill"></div>
-      <button class="cam-btn" data-cam="iso" title="Isometric view"><span class="cam-ico">🧊</span><span class="tx">Isometric</span></button>
-      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span class="cam-ico">🌀</span><span class="tx">Core</span></button>
-      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span class="cam-ico">🕳️</span><span class="tx">Floor</span></button>
-      <button class="cam-btn" data-cam="top" title="Top airflow"><span class="cam-ico">🌬️</span><span class="tx">Top</span></button>
+      <button class="cam-btn" data-cam="iso" title="Isometric view"><span class="tx">Isometric</span></button>
+      <button class="cam-btn" data-cam="mcycle" title="M-Cycle core & top fan"><span class="tx">Core</span></button>
+      <button class="cam-btn" data-cam="bottom" title="Bottom plenum & porous plate"><span class="tx">Floor</span></button>
+      <button class="cam-btn" data-cam="top" title="Top airflow"><span class="tx">Top</span></button>
     </div>
     <div class="layer-group">
-      <button id="btnExplode" class="tog-btn">Exploded</button>
-      <button id="btnShell" class="tog-btn on">Shell</button>
-      <button id="btnInsulation" class="tog-btn insul-on">Insulation</button>
-      <button id="btnProduce" class="tog-btn on">Produce</button>
-      <button id="btnAirflow" class="tog-btn on">Airflow</button>
-      <button id="btnResetView" class="tog-btn" title="Reset camera to Isometric">Reset</button>
+      <div class="layers-wrap">
+        <button id="btnLayersMenu" class="tog-btn" type="button" aria-expanded="false">Layers ▾</button>
+        <div class="layers-menu" id="layersMenu">
+          <button id="btnExplode" class="tog-btn" type="button">Exploded</button>
+          <button id="btnShell" class="tog-btn on" type="button">Shell</button>
+          <button id="btnInsulation" class="tog-btn insul-on" type="button">Insulation</button>
+          <button id="btnProduce" class="tog-btn on" type="button">Produce</button>
+          <button id="btnAirflow" class="tog-btn on" type="button">Airflow</button>
+        </div>
+      </div>
+      <button id="btnResetView" class="tog-btn" type="button" title="Reset camera to Isometric">Reset</button>
     </div>
   </div>
 
   <div class="viewport" id="canvasContainer">
     <div class="hud">
-      <div class="hud-top">
-        <span class="hud-tag" id="hudTag"></span>
-        <span class="led-strip"><span class="led" id="ledG"></span><span class="led" id="ledY"></span><span class="led" id="ledR"></span></span>
-      </div>
-      <div class="hud-main">
-        <span class="hud-temp" id="hudTemp"></span>
-        <span class="hud-rh" id="hudRh"></span>
-        <span class="hud-grade" id="hudGrade"></span>
-      </div>
-      <div class="hud-sub">Shelf life <strong id="hudLife"></strong> · Supply <strong id="hudSupply"></strong></div>
-      <div class="hud-sub dim"><span id="pAmbWrap">Outside <span id="pAmb"></span> · </span>Flow <span id="pFlow"></span> · <span id="pInsul"></span></div>
+      <span class="hud-temp" id="hudTemp"></span>
+      <span class="hud-sep">·</span>
+      <span class="hud-rh" id="hudRh"></span>
+      <span class="hud-grade" id="hudGrade"></span>
+      <span class="hud-sep">·</span>
+      <span class="hud-sub">Supply <strong id="hudSupply"></strong></span>
     </div>
 
     <div class="legend-panel" id="legendPanel">
@@ -268,29 +279,32 @@ if (isFarmerCompact) {
   document.getElementById('vaultShell').classList.add('mgmt-clean');
 }
 
-// ---------------- HUD ----------------
+// ---------------- HUD & LAYERS DROPDOWN ----------------
 const gradeColors = { A: '#15803D', B: '#D97706', C: '#EA580C', D: '#DC2626' };
 document.getElementById('btnResetView').addEventListener('click', () => setCameraPreset('iso', false));
 
-document.getElementById('hudTag').textContent = CFG.box_label + ' · ' + CFG.selected_batch;
-document.getElementById('hudTemp').textContent = CFG.temp_now.toFixed(1) + '°C';
+const btnLayersMenu = document.getElementById('btnLayersMenu');
+const layersMenu = document.getElementById('layersMenu');
+if (btnLayersMenu && layersMenu) {
+  btnLayersMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const isOpen = layersMenu.classList.toggle('open');
+    btnLayersMenu.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  });
+  document.addEventListener('click', (e) => {
+    if (!layersMenu.contains(e.target) && e.target !== btnLayersMenu) {
+      layersMenu.classList.remove('open');
+      btnLayersMenu.setAttribute('aria-expanded', 'false');
+    }
+  });
+}
+
+document.getElementById('hudTemp').textContent = 'Box ' + CFG.temp_now.toFixed(1) + '°C';
 document.getElementById('hudRh').textContent = CFG.rh_now.toFixed(0) + '% RH';
 const gEl = document.getElementById('hudGrade');
-gEl.textContent = 'GR ' + CFG.grade;
-gEl.style.background = gradeColors[CFG.grade] || '#1F7A4D';
-document.getElementById('hudLife').textContent = CFG.pred_rem.toFixed(1) + 'h';
+gEl.textContent = 'Grade ' + CFG.grade;
+gEl.style.background = gradeColors[CFG.grade] || '#15803D';
 document.getElementById('hudSupply').textContent = CFG.supply_temp.toFixed(1) + '°C';
-document.getElementById('ledG').style.background = CFG.grade === 'A' ? '#10B981' : '#D9D2C3';
-document.getElementById('ledY').style.background = (CFG.grade === 'B' || CFG.grade === 'C') ? '#F59E0B' : '#D9D2C3';
-document.getElementById('ledR').style.background = (CFG.grade === 'C' || CFG.grade === 'D') ? '#EF4444' : '#D9D2C3';
-const ambWrap = document.getElementById('pAmbWrap');
-if (CFG.show_ambient === false) {
-  if (ambWrap) ambWrap.style.display = 'none';
-} else {
-  document.getElementById('pAmb').textContent = CFG.ambient_temp.toFixed(1) + '°C';
-}
-document.getElementById('pFlow').textContent = CFG.vtot_ls.toFixed(2) + ' L/s';
-document.getElementById('pInsul').textContent = CFG.wall_insul_mm.toFixed(0) + ' mm insul';
 document.getElementById('lWork').textContent = CFG.work_split_pct;
 document.getElementById('lProd').textContent = (100 - CFG.work_split_pct);
 document.getElementById('lScrub').innerHTML = CFG.scrubber_mode === 'passive'

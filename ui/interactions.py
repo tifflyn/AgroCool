@@ -419,9 +419,77 @@ header[data-testid="stHeader"] { background:transparent !important; height:0 !im
   display:flex; justify-content:space-between; font-size:0.64rem; font-weight:700;
   color:var(--muted); margin-top:4px; gap:4px;
 }
-.badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#E0F2FE; color:#0369A1; }
+.badge-green { background:#DCFCE7; color:var(--leaf-d); } .badge-aqua { background:#CCFBF1; color:#0F766E; }
 .badge-amber { background:#FEF3C7; color:#92400E; } .badge-red { background:#FEE2E2; color:#B91C1C; }
-.badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#FAE8FF; color:#86198F; }
+.badge-slate { background:#F1F5F9; color:#334155; } .badge-purple { background:#CCFBF1; color:#0F766E; }
+.badge-teal { background:#CCFBF1; color:#0F766E; }
+
+/* Recolor Streamlit info/success alerts strictly into green/teal/amber palette (G3) */
+div[data-testid="stAlert"] { border-radius:12px !important; font-size:0.84rem !important; }
+div[data-testid="stAlert"][data-baseweb="notification"] { border:1px solid #99F6E4 !important; background:#F0FDFA !important; color:#115E59 !important; }
+
+/* Management G2 Shared 4-Metric Headline Strip & O2 Unified 4-Col Pump/Water Grid */
+.mgmt-headline-grid {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin:0 0 12px 0;
+}
+.mgmt-headline-card {
+  background:#FFFFFF; border:1px solid #E2E8E4; border-top:3px solid #15803D; border-radius:14px;
+  padding:12px 15px; box-shadow:0 2px 8px rgba(15,23,42,0.035);
+}
+.mgmt-headline-card.teal { border-top-color:#0F766E; }
+.mgmt-headline-lbl {
+  font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;
+  display:flex; align-items:center; justify-content:space-between; gap:6px;
+}
+.mgmt-headline-val {
+  font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.45rem;
+  font-weight:800; color:#0F172A; line-height:1.15; margin-top:4px;
+}
+.mgmt-headline-sub { font-size:12px; color:#475569; margin-top:3px; }
+.mgmt-kpi-grid-4 {
+  display:grid; grid-template-columns:repeat(4, minmax(0, 1fr)); gap:12px; margin:6px 0 14px 0;
+}
+.mgmt-kpi-grid-4 .kpi-card { margin-bottom:0 !important; height:100%; display:flex; flex-direction:column; justify-content:space-between; }
+.mgmt-op-banner {
+  background:#F0FDF4; border:1px solid #BBF7D0; border-left:4px solid #15803D; border-radius:14px;
+  padding:12px 16px; margin:8px 0 14px 0;
+}
+.mgmt-op-grid {
+  display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; margin-top:10px;
+}
+.mgmt-op-chip {
+  background:#FFFFFF; border:1px solid #D5E2DA; border-radius:10px; padding:8px 12px;
+}
+.mgmt-op-chip-lbl { font-size:12px; font-weight:700; color:#475569; }
+.mgmt-op-chip-val { font-family:'JetBrains Mono',monospace; font-size:13.5px; font-weight:800; color:#0F172A; margin-top:2px; }
+
+/* ROI R1: Sticky right-hand results column while editing assumptions on the left */
+.st-key-roi_sticky_layout [data-testid="stHorizontalBlock"] { align-items:flex-start !important; }
+.st-key-roi_sticky_layout [data-testid="stColumn"]:nth-child(2) {
+  position:sticky !important; top:76px !important; align-self:flex-start !important;
+}
+.roi-hero-payback {
+  background:#FFFFFF; border:1px solid #BBF7D0; border-left:4px solid #15803D; border-radius:16px;
+  padding:18px 20px 16px; box-shadow:0 4px 16px rgba(15,23,42,0.05); margin-bottom:12px;
+}
+.roi-sec-grid {
+  display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; margin-bottom:12px;
+}
+.roi-sec-card {
+  background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:13px 15px 12px;
+  box-shadow:0 2px 8px rgba(15,23,42,0.03); display:flex; flex-direction:column; justify-content:space-between; gap:6px;
+}
+.roi-sec-lbl { font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; }
+.roi-sec-val { font-family:'JetBrains Mono',monospace; font-variant-numeric:tabular-nums; font-size:1.38rem; font-weight:800; color:#0F172A; line-height:1.15; }
+.roi-sec-foot { font-size:12px; color:#475569; line-height:1.35; padding-top:6px; border-top:1px solid #EEF2EF; }
+@media (max-width: 900px) {
+  .st-key-roi_sticky_layout [data-testid="stColumn"]:nth-child(2) { position:static !important; }
+  .roi-sec-grid { grid-template-columns:1fr; }
+}
+@media (max-width: 900px) {
+  .mgmt-headline-grid, .mgmt-kpi-grid-4 { grid-template-columns:repeat(2, minmax(0, 1fr)); }
+  .mgmt-op-grid { grid-template-columns:1fr; }
+}
 
 /* Farmer status chips */
 .chip-card { background:#FFFFFF; border:1px solid var(--line); border-radius:16px; padding:1rem 1.1rem; box-shadow:0 3px 12px rgba(15,23,42,0.04); height:100%; display:flex; gap:12px; align-items:flex-start; }
@@ -1273,20 +1341,20 @@ def style_plotly(
             pad=dict(t=4, b=8),
             font=dict(family="Plus Jakarta Sans", size=14, color=INK),
         ),
-        font=dict(family="Plus Jakarta Sans", color="#334155", size=11.5),
+        font=dict(family="Plus Jakarta Sans", color="#334155", size=12),
         paper_bgcolor="#FFFFFF",
         plot_bgcolor="#FFFFFF",
         height=height,
-        margin=dict(l=48, r=right_margin, t=82, b=48),
+        margin=dict(l=50, r=right_margin, t=82, b=50),
         showlegend=legend,
         legend=dict(
             orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0,
-            font=dict(size=10.5), tracegroupgap=4,
+            font=dict(size=12), tracegroupgap=4,
         ),
-        hoverlabel=dict(font=dict(family="Plus Jakarta Sans")),
+        hoverlabel=dict(font=dict(family="Plus Jakarta Sans", size=12)),
     )
-    fig.update_xaxes(title=dict(text=x_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
-    fig.update_yaxes(title=dict(text=y_title, standoff=10), automargin=True, gridcolor="#E2E8E4", zeroline=False)
+    fig.update_xaxes(title=dict(text=x_title, standoff=10, font=dict(size=12.5)), tickfont=dict(size=12), automargin=True, gridcolor="#E2E8E4", zeroline=False)
+    fig.update_yaxes(title=dict(text=y_title, standoff=10, font=dict(size=12.5)), tickfont=dict(size=12), automargin=True, gridcolor="#E2E8E4", zeroline=False)
     return fig
 
 
