@@ -17,6 +17,8 @@ A **Digital Twin** is a **live, physics-accurate virtual copy** of your physical
   - **Prevents Pump & ESP32 Burnout:** Keeping the mini DC water pump powered continuously causes the pump motor (and driver circuitry/ESP32 rail) to heat up rapidly and risk burning out. Short intermittent **`ON`** bursts followed by **`OFF`** cooldown periods protect hardware longevity.
   - **No Dedicated Water/Wetness Sensor Required:** Because the crate does not carry an internal water-level or pad-wetness sensor, **Relative Humidity (`RH`)** acts as the direct physical proxy for evaporation demand—triggering the pump **`ON`** briefly when low `RH` accelerates pad drying, and keeping the pump **`OFF`** when high `RH` (e.g., cool humid Malaysian nights) slows evaporation and risks flooding.
 
+![How the AgroCool Bio-Vault ML Digital Twin Works — 5 Simple Steps](figures/ml_digital_twin_pipeline.png)
+
 ---
 
 ## 2. End-to-End Architecture Diagram
@@ -155,6 +157,7 @@ Finally, paste the calibrated **5 freshness-grading weights**, **10 Eco-Fan weig
 
 | Study / Topic | Reference |
 | :--- | :--- |
+| **Phase 1: 5-Step ML Digital Twin Pipeline (Steps 1–5)** | [`figures/ml_digital_twin_pipeline.png`](figures/ml_digital_twin_pipeline.png) |
 | **Phase 2: Prototype Testing → CSV → Retrain → ESP32 (Steps 6–9)** | [`figures/prototype_field_testing_workflow.png`](figures/prototype_field_testing_workflow.png) |
 | **Phase 2: Storage Mode vs. Hot-Lorry Transport Climate Coverage** | [`figures/two_scenario_test_profile.png`](figures/two_scenario_test_profile.png) |
 | **Fan Speed & Electrical Watt Optimization** | [`figures/fan_speed_optimization.png`](figures/fan_speed_optimization.png) |
