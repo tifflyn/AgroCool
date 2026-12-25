@@ -126,6 +126,7 @@ def handle_action(name: str) -> None:
             "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
             "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
             "roi_coir_cost", "roi_coir_life_mo",
+            "roi_battery_cost", "roi_battery_life_mo",
         ):
             ss.pop(_rk, None)
         ss.pop("sel_batch", None)

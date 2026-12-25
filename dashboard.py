@@ -165,7 +165,7 @@ DEFAULT_STATE = {
     "farmer_custom_weight": {},
     "farmer_added_crates": {"Real Data": [], "Demo Data": []},
     "show_legacy_seeded": False,
-    "live_auto_refresh": True,
+    "live_auto_refresh": False,
     "live_refresh_interval": "30s",
     "cam_preset": "iso",
     "exploded_3d": False,
@@ -214,9 +214,26 @@ DEFAULT_STATE = {
     "roi_cellulose_life_mo": 6,
     "roi_coir_cost": 23.92,
     "roi_coir_life_mo": 18,
+    "roi_battery_cost": 45.00,
+    "roi_battery_life_mo": 24,
+    "roi_sync_boxes": True,
+    "roi_num_boxes": 1,
 }
 for _k, _v in DEFAULT_STATE.items():
     st.session_state.setdefault(_k, _v.copy() if isinstance(_v, dict) else _v)
+
+# Restore saved Auto-refresh preference from URL query params (persists across browser refreshes)
+if "_ar_restored" not in st.session_state:
+    if "ar" in st.query_params:
+        st.session_state.live_auto_refresh = str(st.query_params.get("ar", "0")) == "1"
+    if str(st.query_params.get("iv", "")) in ("3s", "15s", "30s"):
+        st.session_state.live_refresh_interval = str(st.query_params.get("iv"))
+    st.session_state._ar_restored = True
+
+
+def _save_live_refresh_prefs() -> None:
+    st.query_params["ar"] = "1" if bool(st.session_state.get("live_auto_refresh", False)) else "0"
+    st.query_params["iv"] = str(st.session_state.get("live_refresh_interval", "30s"))
 
 # Keep widget state alive while those widgets are not rendered (e.g. when switching modes)
 for _k in (
@@ -238,6 +255,8 @@ for _k in (
     "roi_spoil_amb", "roi_spoil_cool", "roi_distress_bonus",
     "roi_kmno4_cost", "roi_kmno4_life", "roi_cellulose_cost", "roi_cellulose_life_mo",
     "roi_coir_cost", "roi_coir_life_mo",
+    "roi_battery_cost", "roi_battery_life_mo",
+    "roi_sync_boxes", "roi_num_boxes",
 ):
     if _k in st.session_state:
         st.session_state[_k] = st.session_state[_k]
@@ -303,11 +322,15 @@ def compute_roi_metrics(
     cellulose_life_months: int = 6,
     coir_cost: float = 23.92,
     coir_life_months: int = 18,
+    battery_cost: float = 45.00,
+    battery_life_months: int = 24,
+    n_units: int = 1,
     grade: str = "A",
 ) -> dict:
-    """Single source of truth for non-double-counted Normal-Price ROI & 3-item OPEX metrics."""
+    """Single source of truth for non-double-counted Normal-Price ROI & 4-item OPEX metrics (supports multi-box fleet scaling)."""
     q_batch = max(0.0, float(produce_kg_per_batch))
     n_mo = max(1, int(batches_per_month))
+    n_u = max(1, int(n_units))
     q_mo = q_batch * n_mo
 
     s0 = min(1.0, max(0.0, float(spoil_no_cool)))
@@ -323,11 +346,14 @@ def compute_roi_metrics(
     cel_life_mo = max(1, int(cellulose_life_months))
     c_cost = max(0.0, float(coir_cost))
     c_life_mo = max(1, int(coir_life_months))
+    bat_cost = max(0.0, float(battery_cost))
+    bat_life_mo = max(1, int(battery_life_months))
 
     kmno4_mo = (k_cost / k_life) * n_mo
     cellulose_mo = cel_cost / cel_life_mo
     coir_mo = c_cost / c_life_mo
-    opex_mo = kmno4_mo + cellulose_mo + coir_mo
+    battery_mo = bat_cost / bat_life_mo
+    opex_mo = kmno4_mo + cellulose_mo + coir_mo + battery_mo
     opex_yr = opex_mo * 12.0
     opex_per_batch = opex_mo / n_mo
 
@@ -356,24 +382,29 @@ def compute_roi_metrics(
     gross_benefit_batch = (saved_kg_batch * p_batch_achieved) + (baseline_sellable_kg_batch * b_batch_eff)
     net_protected_gain_batch = gross_benefit_batch - opex_per_batch
 
-    # Monthly & 12-Month (Management Mode steady-state AgroCool operation)
-    saved_kg_mo = q_mo * (s0 - s1)
+    # Monthly & 12-Month (Management Mode steady-state AgroCool operation, scaled by n_units boxes)
+    saved_kg_mo = q_mo * (s0 - s1) * n_u
     saved_kg_yr = saved_kg_mo * 12.0
-    baseline_sellable_kg_mo = q_mo * (1.0 - s0)
-    agrocool_sellable_kg_mo = q_mo * (1.0 - s1)
+    baseline_sellable_kg_mo = q_mo * (1.0 - s0) * n_u
+    agrocool_sellable_kg_mo = q_mo * (1.0 - s1) * n_u
     open_crate_rev_mo = baseline_sellable_kg_mo * p_dist
     agrocool_rev_mo = agrocool_sellable_kg_mo * p_norm
-    gross_benefit_mo = (saved_kg_mo * p_norm) + (baseline_sellable_kg_mo * b_val)
-    net_benefit_mo = gross_benefit_mo - opex_mo
+    gross_benefit_mo = ((saved_kg_mo * p_norm) + (baseline_sellable_kg_mo * b_val))
+    total_capex = cap * n_u
+    total_opex_mo = opex_mo * n_u
+    total_opex_yr = opex_yr * n_u
+    net_benefit_mo = gross_benefit_mo - total_opex_mo
     annual_net_benefit = net_benefit_mo * 12.0
-    net_profit_1yr = annual_net_benefit - cap
-    roi_1yr_pct = (net_profit_1yr / cap) * 100.0 if cap > 0 else 0.0
-    payback_months = (cap / net_benefit_mo) if net_benefit_mo > 0 else None
+    net_profit_1yr = annual_net_benefit - total_capex
+    roi_1yr_pct = (net_profit_1yr / total_capex) * 100.0 if total_capex > 0 else 0.0
+    payback_months = (total_capex / net_benefit_mo) if net_benefit_mo > 0 else None
 
     return {
+        "n_units": n_u,
+        "unit_capex": cap,
         "q_batch": q_batch,
         "n_mo": n_mo,
-        "q_mo": q_mo,
+        "q_mo": q_mo * n_u,
         "s0": s0,
         "s1": s1,
         "s1_batch": s1_batch,
@@ -384,19 +415,22 @@ def compute_roi_metrics(
         "b_batch_eff": b_batch_eff,
         "grade": grade,
         "grade_note": grade_note,
-        "capex": cap,
+        "capex": total_capex,
         "kmno4_cost": k_cost,
         "kmno4_life": k_life,
         "cellulose_cost": cel_cost,
         "cellulose_life_mo": cel_life_mo,
         "coir_cost": c_cost,
         "coir_life_mo": c_life_mo,
-        "kmno4_mo": kmno4_mo,
-        "cellulose_mo": cellulose_mo,
-        "coir_mo": coir_mo,
+        "battery_cost": bat_cost,
+        "battery_life_mo": bat_life_mo,
+        "kmno4_mo": kmno4_mo * n_u,
+        "cellulose_mo": cellulose_mo * n_u,
+        "coir_mo": coir_mo * n_u,
+        "battery_mo": battery_mo * n_u,
         "opex_per_batch": opex_per_batch,
-        "opex_mo": opex_mo,
-        "opex_yr": opex_yr,
+        "opex_mo": total_opex_mo,
+        "opex_yr": total_opex_yr,
         # Farmer per-batch
         "saved_kg_batch": saved_kg_batch,
         "baseline_sellable_kg_batch": baseline_sellable_kg_batch,
@@ -437,7 +471,7 @@ def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
         f"- **Est. Crate Value:** `{m['agrocool_sellable_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f} =` **RM {m['est_crate_value_batch']:.2f}**\n"
         f"- **Open-Crate Baseline Revenue:** `{m['baseline_sellable_kg_batch']:.2f} kg × RM {m['p_distress']:.2f} =` **RM {m['open_crate_rev_batch']:.2f}**\n"
         f"- **Gross Gain (Per Batch):** `({m['saved_kg_batch']:.2f} kg × RM {m['p_batch_achieved']:.2f}) + ({m['baseline_sellable_kg_batch']:.2f} kg × RM {m['b_batch_eff']:.2f}) = RM {m['saved_kg_batch'] * m['p_batch_achieved']:.2f} + RM {m['baseline_sellable_kg_batch'] * m['b_batch_eff']:.2f} =` **RM {m['gross_benefit_batch']:.2f}**\n"
-        f"- **Monthly OPEX (3 Consumables):** `KMnO₄ RM {m['kmno4_mo']:.2f} + Cellulose Pad RM {m['cellulose_mo']:.2f} + Coconut Coir RM {m['coir_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** → `÷ {m['n_mo']} batches =` **RM {m['opex_per_batch']:.2f}/batch**\n"
+        f"- **Monthly OPEX (4 Maintenance Items):** `KMnO₄ RM {m['kmno4_mo']:.2f} + Cellulose Pad RM {m['cellulose_mo']:.2f} + Coconut Coir RM {m['coir_mo']:.2f} + Battery RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** → `÷ {m['n_mo']} batches =` **RM {m['opex_per_batch']:.2f}/batch**\n"
         f"- **Net Protected Gain:** `RM {m['gross_benefit_batch']:.2f} − RM {m['opex_per_batch']:.2f} =` **RM {m['net_protected_gain_batch']:.2f} / batch**"
     )
 
@@ -456,7 +490,7 @@ def show_farmer_roi_dialog(m: dict, crate_label: str, crop_label: str) -> None:
         f"| $P_{{\\text{{normal}}}}$ | Fresh market selling price | `RM {m['p_normal']:.2f}/kg` |\n"
         f"| $B$ | Distress-sale discount avoided | `RM {m['distress_bonus']:.2f}/kg` (eff. `RM {m['b_batch_eff']:.2f}`) |\n"
         f"| $P_{{\\text{{distress}}}}$ | Baseline distressed price ($P_{{\\text{{normal}}}} - B$) | `RM {m['p_distress']:.2f}/kg` |\n"
-        f"| OPEX (3 items) | KMnO₄ (`RM {m['kmno4_mo']:.2f}`) + Cellulose (`RM {m['cellulose_mo']:.2f}`) + Coir (`RM {m['coir_mo']:.2f}`) | `RM {m['opex_mo']:.2f}/mo` (`RM {m['opex_per_batch']:.2f}/batch`) |\n"
+        f"| OPEX (4 items) | KMnO₄ (`RM {m['kmno4_mo']:.2f}`) + Cellulose (`RM {m['cellulose_mo']:.2f}`) + Coir (`RM {m['coir_mo']:.2f}`) + Battery (`RM {m['battery_mo']:.2f}`) | `RM {m['opex_mo']:.2f}/mo` (`RM {m['opex_per_batch']:.2f}/batch`) |\n"
         f"| Solar Power | Off-grid 12W solar lid electricity cost | `RM 0.00` |"
     )
     st.caption("Note: Water consumption cost (< RM 0.10/mo) is negligible. Default spoilage rates can be replaced directly with measured bench-trial values in Management Mode.")
@@ -480,8 +514,9 @@ def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
         f"- **Maintenance OPEX / mo (3 Consumables):**\n"
         f"  - `KMnO₄ Scrubber:` `(RM {m['kmno4_cost']:.2f} / {m['kmno4_life']} batches) × {m['n_mo']} = RM {m['kmno4_mo']:.2f}/mo`\n"
         f"  - `Cellulose Wicking Pad:` `RM {m['cellulose_cost']:.2f} / {m['cellulose_life_mo']} mo = RM {m['cellulose_mo']:.2f}/mo`\n"
-        f"  - `Coconut Coir Pad:` `RM {m['coir_cost']:.2f} / {m['coir_life_mo']} mo = RM {m['coir_mo']:.2f}/mo`\n"
-        f"  - **Total OPEX:** `RM {m['kmno4_mo']:.2f} + RM {m['cellulose_mo']:.2f} + RM {m['coir_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** (`RM {m['opex_yr']:.2f}/yr` · `RM {m['opex_per_batch']:.2f}/batch`)\n"
+        f"  - `Coconut Coir Pad:` `RM {m['coir_cost']:.2f} / {m['coir_life_mo']} mths = RM {m['coir_mo']:.2f}/mo`\n"
+        f"  - `Battery Replacement:` `RM {m['battery_cost']:.2f} / {m['battery_life_mo']} mths = RM {m['battery_mo']:.2f}/mo`\n"
+        f"  - **Total OPEX:** `RM {m['kmno4_mo']:.2f} + RM {m['cellulose_mo']:.2f} + RM {m['coir_mo']:.2f} + RM {m['battery_mo']:.2f} =` **RM {m['opex_mo']:.2f}/mo** (`RM {m['opex_yr']:.2f}/yr` · `RM {m['opex_per_batch']:.2f}/batch`)\n"
         f"- **Net Monthly Benefit:** `RM {m['gross_benefit_mo']:.2f} − RM {m['opex_mo']:.2f} =` **RM {m['net_benefit_mo']:.2f}/mo** (`RM {m['annual_net_benefit']:,.2f}/yr`)\n"
         f"- **1-Yr Net Profit:** `RM {m['annual_net_benefit']:,.2f} − RM {m['capex']:.2f} (CAPEX) =` **RM {m['net_profit_1yr']:.2f}**\n"
         f"- **1-Yr ROI:** `(RM {m['net_profit_1yr']:.2f} / RM {m['capex']:.2f}) × 100% =` **{m['roi_1yr_pct']:.1f}%**\n"
@@ -506,7 +541,8 @@ def show_mgmt_roi_dialog(m: dict, focus_label: str) -> None:
         f"| CAPEX | Net BOM build cost (excl. reusable tools) | `RM {m['capex']:.2f}` |\n"
         f"| KMnO₄ | Ethylene scrubber (`RM {m['kmno4_cost']:.2f}` / `{m['kmno4_life']}` batches) | `RM {m['kmno4_mo']:.2f}/mo` |\n"
         f"| Cellulose Pad | Wicking pad (`RM {m['cellulose_cost']:.2f}` / `{m['cellulose_life_mo']}` mo) | `RM {m['cellulose_mo']:.2f}/mo` |\n"
-        f"| Coconut Coir | Insulation pad (`RM {m['coir_cost']:.2f}` / `{m['coir_life_mo']}` mo) | `RM {m['coir_mo']:.2f}/mo` |\n"
+        f"| Coconut Coir | Insulation pad (`RM {m['coir_cost']:.2f}` / `{m['coir_life_mo']}` mths) | `RM {m['coir_mo']:.2f}/mo` |\n"
+        f"| Battery | Solar battery pack (`RM {m['battery_cost']:.2f}` / `{m['battery_life_mo']}` mths) | `RM {m['battery_mo']:.2f}/mo` |\n"
         f"| Solar Power | Off-grid 12W solar lid electricity cost | `RM 0.00` |"
     )
     st.caption("Note: Evaporative water cost (< RM 0.10/mo) is negligible. Default spoilage rates can be replaced directly with measured bench-trial values.")
@@ -1465,9 +1501,16 @@ def _build_farmer_demo_crates() -> tuple[list[dict], pd.DataFrame]:
     custom_fruits = st.session_state.get("farmer_custom_fruit", {})
     custom_weights = st.session_state.get("farmer_custom_weight", {})
 
+    demo_power = [
+        (True, 92.0, 12.6),
+        (True, 76.0, 12.3),
+        (False, 26.0, 11.4),
+        (False, 12.0, 10.9),
+    ]
     for idx, (cid, bid, crop, kg, t_end, rh_end, gas_end, th_end, rem_end, grd, wp, sp, step, mx_step) in enumerate(specs):
         crop = str(custom_fruits.get(("Demo Data", idx), crop))
         kg = float(custom_weights.get(("Demo Data", idx), kg))
+        sol_on, bat_p, bat_v = demo_power[idx % len(demo_power)]
         # Generate 6 smooth points for sparklines
         for k in range(6):
             frac = k / 5.0
@@ -1501,9 +1544,9 @@ def _build_farmer_demo_crates() -> tuple[list[dict], pd.DataFrame]:
             "water_pct": wp,
             "scrubber_pct": sp,
             "ambient": float(st.session_state.ambient_ref),
-            "solar_charging": None,
-            "battery_pct": None,
-            "battery_v": None,
+            "solar_charging": sol_on,
+            "battery_pct": bat_p,
+            "battery_v": bat_v,
         }
         crates.append({
             "crate_id": cid,
@@ -1907,12 +1950,14 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     demo_auto_on = st.toggle(
                         "Auto-refresh",
                         key="live_auto_refresh",
+                        on_change=_save_live_refresh_prefs,
                         help="Checks Supabase every 3s/15s/30s using a 1-row marker query. Updates the page only when a new reading arrives (no flicker).",
                     )
                     st.selectbox(
                         "Interval",
                         ["3s", "15s", "30s"],
                         key="live_refresh_interval",
+                        on_change=_save_live_refresh_prefs,
                         disabled=not demo_auto_on,
                     )
                     if st.button("Refresh", key="farmer_manual_refresh", use_container_width=True):
@@ -1971,7 +2016,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
     # Background auto-refresh poller (Demo page ONLY)
     if (
         is_demo_page
-        and bool(st.session_state.get("live_auto_refresh", True))
+        and bool(st.session_state.get("live_auto_refresh", False))
         and not preview_on
     ):
         _iv = st.session_state.get("live_refresh_interval", "30s")
@@ -2150,6 +2195,8 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         cellulose_life_months=int(st.session_state.roi_cellulose_life_mo),
         coir_cost=float(st.session_state.roi_coir_cost),
         coir_life_months=int(st.session_state.roi_coir_life_mo),
+        battery_cost=float(st.session_state.roi_battery_cost),
+        battery_life_months=int(st.session_state.roi_battery_life_mo),
         grade=grade,
     )
 
@@ -2465,33 +2512,62 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             st.rerun()
                         st.caption("Resets the data-driven estimate timer (no live tank/absorber sensor).")
 
-        # Card 3: SOLAR & BATTERY (unified top-right header pill, zero "?" icon)
+        # Card 3: SOLAR & BATTERY (Solar panel ON/OFF charging + Battery % & charge-needed status)
         with b3:
             with st.container(border=True, key="farmer_bento_2"):
                 sol_chg = ctx.get("solar_charging")
                 batt_live = ctx.get("battery_pct")
                 batt_v = ctx.get("battery_v")
-                if sol_chg is not None:
-                    sol_hdr_txt = "Solar active · Charging" if sol_chg else "On battery"
-                    sol_hdr_bg = gt_green["tint"] if sol_chg else "#F1F5F9"
-                    sol_hdr_fg = gt_green["text"] if sol_chg else "#475569"
-                    sol_hdr_bd = gt_green["border"] if sol_chg else "#CBD5E1"
-                    sol_input_txt = "Charging" if sol_chg else "Idle (on battery)"
-                    sol_input_col = gt_green["text"] if sol_chg else "#475569"
+
+                # 1) Solar panel ON / OFF & charging detection
+                if sol_chg is True:
+                    sol_input_txt = "ON · Charging"
+                    sol_input_col = gt_green["text"]
+                elif sol_chg is False:
+                    sol_input_txt = "OFF · Not charging"
+                    sol_input_col = "#64748B"
                 else:
-                    sol_hdr_txt = "Standby · Sensor pending"
-                    sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
                     sol_input_txt = "Waiting for sensor"
                     sol_input_col = "#64748B"
 
+                # 2) Battery remaining % & whether charging is needed
                 if batt_live is not None:
-                    batt_txt = f"{batt_live:.0f}%" + (f" · {batt_v:.2f} V" if batt_v is not None else "")
                     batt_bar_w = int(max(0, min(100, round(batt_live))))
-                    batt_bar_col = "#DC2626" if batt_bar_w < 15 else ("#D97706" if batt_bar_w < 30 else gt_green["primary"])
+                    if batt_bar_w < 15:
+                        batt_need_txt = "Charge now"
+                        batt_bar_col = "#DC2626"
+                        sol_hdr_txt = "Charge battery now"
+                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#FEE2E2", "#B91C1C", "#FCA5A5"
+                    elif batt_bar_w < 30:
+                        batt_need_txt = "Charging" if sol_chg is True else "Charge soon"
+                        batt_bar_col = "#D97706"
+                        sol_hdr_txt = "Solar ON · Charging" if sol_chg is True else "Charge soon"
+                        sol_hdr_bg = gt_green["tint"] if sol_chg is True else "#FEF3C7"
+                        sol_hdr_fg = gt_green["text"] if sol_chg is True else "#92400E"
+                        sol_hdr_bd = gt_green["border"] if sol_chg is True else "#FDE68A"
+                    else:
+                        batt_need_txt = "No charge needed"
+                        batt_bar_col = gt_green["primary"]
+                        if sol_chg is True:
+                            sol_hdr_txt = "Solar ON · Charging"
+                            sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
+                        else:
+                            sol_hdr_txt = "Battery OK · No charge needed"
+                            sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
+                    batt_txt = f"{batt_bar_w}% · {batt_need_txt}"
                 else:
-                    batt_txt = "-- %"
                     batt_bar_w = 0
                     batt_bar_col = gt_green["primary"]
+                    batt_txt = "-- % · Sensor pending"
+                    if sol_chg is True:
+                        sol_hdr_txt = "Solar ON · Charging"
+                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = gt_green["tint"], gt_green["text"], gt_green["border"]
+                    elif sol_chg is False:
+                        sol_hdr_txt = "Solar OFF · Battery pending"
+                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
+                    else:
+                        sol_hdr_txt = "Standby · Sensor pending"
+                        sol_hdr_bg, sol_hdr_fg, sol_hdr_bd = "#F1F5F9", "#475569", "#CBD5E1"
 
                 st.markdown(
                     f'<div><div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:nowrap;">'
@@ -2500,10 +2576,10 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                     f'background:{sol_hdr_bg}; color:{sol_hdr_fg}; border:1px solid {sol_hdr_bd};">{sol_hdr_txt}</span>'
                     f'</div>'
                     f'<div class="care-row" style="margin-top:12px;">'
-                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Solar input</span><span style="color:{sol_input_col}; font-weight:700;">{sol_input_txt}</span></div>'
+                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Solar panel</span><span style="color:{sol_input_col}; font-weight:700;">{sol_input_txt}</span></div>'
                     f'</div>'
                     f'<div class="care-row" style="margin-top:12px;">'
-                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Battery level</span><span style="color:#475569; font-family:\'JetBrains Mono\',monospace;">{batt_txt}</span></div>'
+                    f'<div class="care-head" style="font-size:0.82rem; color:#334155;"><span>Battery</span><span style="color:#334155; font-family:\'JetBrains Mono\',monospace;">{batt_txt}</span></div>'
                     f'<div class="care-track" style="background:#E5ECE8;"><div class="care-fill" style="width:{batt_bar_w}%; background:{batt_bar_col};"></div></div>'
                     f'</div></div>',
                     unsafe_allow_html=True,
@@ -2516,7 +2592,8 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                             "mode": "manual" if is_manual else "ml_auto",
                             "fan_pct": fan_pct_num if fan_pct_num is not None else "auto",
                             "pump_state": pump_ov.lower().replace(" ", "_"),
-                            "pulse_sec": pulse_sec_val,
+                            "solar_charging": sol_chg,
+                            "battery_pct": batt_live,
                             "updated_at": pulse_at_val or datetime.now().strftime("%H:%M:%S"),
                         }
                         st.json(esp_payload)
@@ -2537,7 +2614,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         gain_bd = gt_green["border"] if net_gain >= 0 else "#FCA5A5"
         gain_sign = "+" if net_gain >= 0 else "-"
         gain_pill_txt = (
-            f"{gain_sign}RM {abs(net_gain):.2f} net vs open crate "
+            f"{gain_sign}RM {abs(net_gain):.2f} net vs ambient "
             f"(RM {gross_gain:.2f} − RM {opex_batch:.2f} OPEX)"
         )
         open_val = max(0.0, float(farmer_roi["open_crate_rev_batch"]))
@@ -2554,7 +2631,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         else:
             roi_telemetry_src = "Live Supabase (public.readings)"
         roi_source_note = (
-            f"Data source: FAMA Malaysia fresh farm-gate / retail price reference ({preset['fama_range']}) · "
+            f"Data source: FAMA Malaysia price reference ({preset['fama_range']}) · "
             f"Telemetry: {roi_telemetry_src}"
         )
 
@@ -2583,7 +2660,7 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
                 f'</div>'
                 f'<div style="border-left:1px solid #E2E8E4; padding-left:22px; display:flex; flex-direction:column; gap:10px;">'
                 f'<div><div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; color:#475569; margin-bottom:4px;">'
-                f'<span>Open crate</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {open_val:.2f}</span></div>'
+                f'<span>Ambient</span><span style="font-family:\'JetBrains Mono\',monospace;">RM {open_val:.2f}</span></div>'
                 f'<div style="width:100%; height:8px; background:#E5ECE8; border-radius:999px; overflow:hidden;">'
                 f'<div class="care-fill" style="width:{open_bar_pct}%; height:100%; background:#CBD5E1; border-radius:999px;"></div></div></div>'
                 f'<div><div style="display:flex; justify-content:space-between; font-size:13px; font-weight:700; color:{gt_green["text"]}; margin-bottom:4px;">'
@@ -3721,14 +3798,74 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
 
 
 def render_why_this_grade(df: pd.DataFrame, weights: dict, ctx: dict, *, key_prefix: str = "mgmt") -> None:
-    """Explain the prediction (waterfall) and show model-vs-actual for the selected batch."""
+    """Explain the prediction (formula, grade rules, waterfall) and show model-vs-actual for the selected batch."""
     grade = ctx["grade"]
     nxt, hrs_to_next = grade_countdown(ctx["pred_rem"], grade)
     pill = (
-        f'<span class="countdown-pill">⏳ Drops to Grade {nxt} in about {hrs_to_next:.0f} h if conditions stay the same</span>'
-        if nxt else '<span class="countdown-pill urgent">🚨 Already Grade D</span>'
+        f'<span class="countdown-pill">Drops to Grade {nxt} in about {hrs_to_next:.0f} h if conditions stay the same</span>'
+        if nxt else '<span class="countdown-pill urgent">Already Grade D (&lt; 8 h remaining)</span>'
     )
     st.markdown(f'<div class="sec-title">Why Grade {grade}?</div>{pill}', unsafe_allow_html=True)
+
+    # Live shelf-life formula + substituted values + Grade A-D classification rules
+    b0 = float(weights["bias"])
+    wt = float(weights["w_temp"])
+    wr = float(weights["w_rh"])
+    wg = float(weights["w_gas"])
+    wth = float(weights["w_thermal"])
+
+    def _signed_term(val: float, sym: str, dp: int = 2) -> str:
+        sgn = "+" if val >= 0 else "−"
+        return f" {sgn} {abs(val):.{dp}f}·{sym}"
+
+    def _signed_sub(val: float, x_str: str, dp: int = 2) -> str:
+        sgn = "+" if val >= 0 else "−"
+        return f" {sgn} {abs(val):.{dp}f}({x_str})"
+
+    eq_gen = (
+        f"Remaining Hours = max(0, {b0:.2f}"
+        + _signed_term(wt, "Temp")
+        + _signed_term(wr, "RH")
+        + _signed_term(wg, "Gas")
+        + _signed_term(wth, "ThermalHours")
+        + ")"
+    )
+    eq_sub = (
+        f"= {b0:.2f}"
+        + _signed_sub(wt, f"{ctx['temp']:.1f}")
+        + _signed_sub(wr, f"{ctx['rh']:.1f}")
+        + _signed_sub(wg, f"{ctx['gas']:.0f}")
+        + _signed_sub(wth, f"{ctx['thermal']:.0f}")
+        + f" = <strong>{ctx['pred_rem']:.1f} h</strong> → <strong>Grade {grade}</strong>"
+    )
+    rule_chips = []
+    for g_k, g_rng in (("A", "≥ 48 h"), ("B", "24–48 h"), ("C", "8–24 h"), ("D", "< 8 h")):
+        is_cur = g_k == grade
+        bg = "#DCFCE7" if (is_cur and g_k == "A") else ("#FEF3C7" if is_cur else "#F8FAF9")
+        fg = "#166534" if (is_cur and g_k == "A") else ("#92400E" if is_cur else "#475569")
+        bd = "#86EFAC" if (is_cur and g_k == "A") else ("#FCD34D" if is_cur else "#E2E8E4")
+        fw = "800" if is_cur else "600"
+        rule_chips.append(
+            f'<span style="display:inline-flex; align-items:center; padding:2px 9px; border-radius:999px; '
+            f'background:{bg}; color:{fg}; border:1px solid {bd}; font-size:12px; font-weight:{fw};">'
+            f'Grade {g_k}: {g_rng}</span>'
+        )
+    st.markdown(
+        f'<div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #15803D; border-radius:14px; '
+        f'padding:12px 16px; margin:10px 0 14px 0; box-shadow:0 2px 8px rgba(15,23,42,0.03);">'
+        f'<div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; margin-bottom:6px;">'
+        f'Shelf-life &amp; Grade prediction formula (Ridge model)</div>'
+        f'<div style="font-family:\'JetBrains Mono\',monospace; font-size:13px; color:#0F172A; background:#F8FAF9; '
+        f'border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; line-height:1.6; overflow-wrap:break-word;">'
+        f'<div>{eq_gen}</div>'
+        f'<div style="color:#0F766E; margin-top:2px;">{eq_sub}</div>'
+        f'</div>'
+        f'<div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;">'
+        f'<span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>'
+        f'{"".join(rule_chips)}'
+        f'</div></div>',
+        unsafe_allow_html=True,
+    )
 
     base, deltas = explain_prediction(weights, df, ctx)
     final = base + sum(d for _, d in deltas)
@@ -4125,12 +4262,27 @@ def _reset_roi_defaults() -> None:
     st.session_state.roi_cellulose_life_mo = int(DEFAULT_STATE["roi_cellulose_life_mo"])
     st.session_state.roi_coir_cost = float(DEFAULT_STATE["roi_coir_cost"])
     st.session_state.roi_coir_life_mo = int(DEFAULT_STATE["roi_coir_life_mo"])
+    st.session_state.roi_battery_cost = float(DEFAULT_STATE["roi_battery_cost"])
+    st.session_state.roi_battery_life_mo = int(DEFAULT_STATE["roi_battery_life_mo"])
+    st.session_state.roi_sync_boxes = True
+    st.session_state.roi_num_boxes = 1
 
 
-def render_roi_view() -> None:
+def render_roi_view(df: pd.DataFrame | None = None, weights: dict | None = None) -> None:
     all_presets = get_all_crop_presets()
     if st.session_state.get("roi_preset") not in all_presets:
         st.session_state.roi_preset = BANANA_KEY
+
+    # Detect active cooled AgroCool boxes (from live/preview dataset + any Farmer-added crates)
+    active_crates_list: list[dict] = []
+    if df is not None and not df.empty and weights is not None:
+        base_cooled = _pick_farmer_crates(df, weights)
+        active_crates_list, _ = _append_added_farmer_crates(base_cooled, df, "Real Data")
+    n_active_cooled = max(1, len(active_crates_list))
+    avg_active_kg = (
+        round(sum(float(c.get("weight_kg", 7.5)) for c in active_crates_list) / len(active_crates_list), 2)
+        if active_crates_list else float(st.session_state.get("roi_batch_kg", 7.5))
+    )
 
     with st.container(key="roi_sticky_layout"):
         left, right = st.columns([1.05, 1.55], gap="large")
@@ -4143,6 +4295,37 @@ def render_roi_view() -> None:
                 on_click=_reset_roi_defaults,
                 use_container_width=True,
                 help="Reset all ROI & OPEX inputs to default assumptions",
+            )
+
+            # Fleet size: auto-sync with active cooled boxes or manual what-if box count
+            sync_l, sync_r = st.columns([0.62, 0.38], gap="small", vertical_alignment="center")
+            sync_boxes = sync_l.toggle(
+                f"Sync active cooled boxes ({n_active_cooled} active)",
+                key="roi_sync_boxes",
+                help="Automatically multiplies CAPEX, OPEX, net profit, and CO₂e avoided by your current active cooled AgroCool crates (and uses their average kg/box).",
+            )
+            if sync_boxes:
+                n_boxes = int(n_active_cooled)
+                sync_r.number_input(
+                    "Boxes",
+                    min_value=1, max_value=100,
+                    value=n_boxes,
+                    step=1,
+                    disabled=True,
+                    key="roi_num_boxes_synced_disp",
+                    label_visibility="collapsed",
+                )
+            else:
+                n_boxes = int(sync_r.number_input(
+                    "Boxes",
+                    min_value=1, max_value=100,
+                    step=1,
+                    key="roi_num_boxes",
+                    label_visibility="collapsed",
+                ))
+            st.caption(
+                f"Scaling total CAPEX, profit & CO₂e for **{n_boxes} AgroCool {'box' if n_boxes == 1 else 'boxes'}**"
+                + (f" (auto-synced · avg **{avg_active_kg:.1f} kg/box**)" if sync_boxes else " (manual fleet estimate)")
             )
 
             # Row 1: Crop preset + "+ Add Crop" popover aligned with selectbox
@@ -4219,9 +4402,27 @@ def render_roi_view() -> None:
             p_normal = p2.number_input("Market price (RM/kg)", 1.0, 30.0, step=0.20, key="roi_p_normal")
             p2.caption("Source: **FAMA** (Malaysia)")
 
-            # Row 3: 2 sliders
-            batch_kg = st.slider("Produce per batch (kg) · team estimate", 2.5, 35.0, step=0.5, key="roi_batch_kg")
-            batches_mo = st.slider("Batches per month · team estimate", 2, 24, step=1, key="roi_batches_mo")
+            # Row 3: 2 sliders (average kg per batch — does not require fixed weight)
+            if sync_boxes:
+                batch_kg = float(avg_active_kg)
+                st.slider(
+                    "Avg. produce per batch (kg) · synced from active boxes",
+                    1.0, 35.0,
+                    value=float(min(35.0, max(1.0, round(avg_active_kg * 2) / 2.0))),
+                    step=0.5,
+                    disabled=True,
+                    key="roi_batch_kg_synced_disp",
+                    help="Average kg across your active cooled boxes. Turn off 'Sync active cooled boxes' to enter a custom average.",
+                )
+            else:
+                batch_kg = st.slider(
+                    "Avg. produce per batch (kg) · team estimate",
+                    1.0, 35.0,
+                    step=0.5,
+                    key="roi_batch_kg",
+                    help="Approximate average kg loaded per box per batch (does not need to be fixed every time).",
+                )
+            batches_mo = st.slider("Batches per month (per box) · team estimate", 2, 24, step=1, key="roi_batches_mo")
 
             # Row 4: Spoilage inputs with true source captions
             s1, s2 = st.columns(2, gap="small")
@@ -4238,7 +4439,8 @@ def render_roi_view() -> None:
             kmno4_mo_prev = (float(st.session_state.roi_kmno4_cost) / max(1, int(st.session_state.roi_kmno4_life))) * int(batches_mo)
             cell_mo_prev = float(st.session_state.roi_cellulose_cost) / max(1, int(st.session_state.roi_cellulose_life_mo))
             coir_mo_prev = float(st.session_state.roi_coir_cost) / max(1, int(st.session_state.roi_coir_life_mo))
-            opex_mo_preview = kmno4_mo_prev + cell_mo_prev + coir_mo_prev
+            bat_mo_prev = float(st.session_state.roi_battery_cost) / max(1, int(st.session_state.roi_battery_life_mo))
+            opex_mo_preview = kmno4_mo_prev + cell_mo_prev + coir_mo_prev + bat_mo_prev
 
             # Row 5: Collapsed secondary expanders
             with st.expander(f"Pricing & distress-sale · P_distress RM {p_distress_preview:.2f}/kg (team estimate)", expanded=False):
@@ -4255,6 +4457,9 @@ def render_roi_view() -> None:
                 o5, o6 = st.columns(2, gap="small")
                 coir_cost = o5.number_input("Coconut coir (RM)", 0.0, 100.0, step=0.50, key="roi_coir_cost")
                 coir_life_mo = o6.number_input("Coir life (mths)", 1, 36, step=1, key="roi_coir_life_mo")
+                o7, o8 = st.columns(2, gap="small")
+                battery_cost = o7.number_input("Battery replacement (RM)", 0.0, 300.0, step=5.0, key="roi_battery_cost")
+                battery_life_mo = o8.number_input("Battery life (mths)", 6, 60, step=6, key="roi_battery_life_mo")
                 st.caption("Electricity: **RM 0** (off-grid solar lid) · Water: **negligible** (< RM 0.10/mo) · Source: **team estimate**.")
 
         m = compute_roi_metrics(
@@ -4271,8 +4476,12 @@ def render_roi_view() -> None:
             cellulose_life_months=int(cellulose_life_mo),
             coir_cost=float(coir_cost),
             coir_life_months=int(coir_life_mo),
+            battery_cost=float(battery_cost),
+            battery_life_months=int(battery_life_mo),
+            n_units=int(n_boxes),
         )
         co2e_saved_yr = m["saved_kg_yr"] * CO2E_FACTOR_KG_PER_KG
+        fleet_lbl = f"{n_boxes} {'box' if n_boxes == 1 else 'boxes'}"
 
         with right:
             # R2: Payback Period as the largest primary card; 4 secondary cards below; bottom text lines replacing "?"
@@ -4293,6 +4502,10 @@ def render_roi_view() -> None:
 
             roi_badge_cls = "badge-teal" if m["roi_1yr_pct"] >= 0 else "badge-amber"
             prof_badge_cls = "badge-green" if m["net_profit_1yr"] >= 0 else "badge-amber"
+            capex_foot = (
+                f"RM {m['unit_capex']:,.2f}/box × {n_boxes} boxes"
+                if n_boxes > 1 else "Prototype hardware build cost excluding reusable tools."
+            )
             st.markdown(
                 f'<div class="roi-sec-grid">'
                 f'<div class="roi-sec-card">'
@@ -4300,28 +4513,28 @@ def render_roi_view() -> None:
                 f'<span class="roi-sec-lbl">1-yr ROI</span>'
                 f'<span class="kpi-badge {roi_badge_cls}" style="margin:0; font-size:12px;">Annual return</span></div>'
                 f'<div class="roi-sec-val">{m["roi_1yr_pct"]:.1f}%</div>'
-                f'<div class="roi-sec-foot">1-year net profit divided by unit CAPEX (RM {m["capex"]:,.2f}).</div>'
+                f'<div class="roi-sec-foot">1-year net profit divided by total CAPEX (RM {m["capex"]:,.2f}).</div>'
                 f'</div>'
                 f'<div class="roi-sec-card">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
-                f'<span class="roi-sec-lbl">1-yr net profit</span>'
+                f'<span class="roi-sec-lbl">1-yr net profit ({fleet_lbl})</span>'
                 f'<span class="kpi-badge {prof_badge_cls}" style="margin:0; font-size:12px;">After CAPEX &amp; OPEX</span></div>'
                 f'<div class="roi-sec-val">RM {m["net_profit_1yr"]:,.2f}</div>'
                 f'<div class="roi-sec-foot">12 × RM {m["net_benefit_mo"]:,.2f}/mo net benefit minus RM {m["capex"]:,.2f} CAPEX.</div>'
                 f'</div>'
                 f'<div class="roi-sec-card">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
-                f'<span class="roi-sec-lbl">Unit CAPEX</span>'
-                f'<span class="kpi-badge badge-slate" style="margin:0; font-size:12px;">Net BOM</span></div>'
+                f'<span class="roi-sec-lbl">{"Total CAPEX" if n_boxes > 1 else "Unit CAPEX"}</span>'
+                f'<span class="kpi-badge badge-slate" style="margin:0; font-size:12px;">{fleet_lbl} · BOM</span></div>'
                 f'<div class="roi-sec-val">RM {m["capex"]:,.2f}</div>'
-                f'<div class="roi-sec-foot">Prototype hardware build cost excluding reusable tools.</div>'
+                f'<div class="roi-sec-foot">{capex_foot}</div>'
                 f'</div>'
                 f'<div class="roi-sec-card">'
                 f'<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">'
                 f'<span class="roi-sec-lbl">Monthly OPEX</span>'
                 f'<span class="kpi-badge badge-amber" style="margin:0; font-size:12px;">RM {m["opex_per_batch"]:.2f}/batch</span></div>'
                 f'<div class="roi-sec-val">RM {m["opex_mo"]:,.2f}/mo</div>'
-                f'<div class="roi-sec-foot">KMnO₄ + cellulose pad + coir consumables (RM {m["opex_yr"]:,.0f}/yr; solar = RM 0).</div>'
+                f'<div class="roi-sec-foot">KMnO₄ + cellulose + coir + battery replacement (RM {m["opex_yr"]:,.0f}/yr; solar = RM 0).</div>'
                 f'</div>'
                 f'</div>',
                 unsafe_allow_html=True,
@@ -4674,6 +4887,8 @@ def render_management_headline_strip(
         cellulose_life_months=int(st.session_state.roi_cellulose_life_mo),
         coir_cost=float(st.session_state.roi_coir_cost),
         coir_life_months=int(st.session_state.roi_coir_life_mo),
+        battery_cost=float(st.session_state.roi_battery_cost),
+        battery_life_months=int(st.session_state.roi_battery_life_mo),
     )
     payback_str = f"{roi_m['payback_months']:.1f} mths" if roi_m["payback_months"] is not None else "N/A"
     net_yr_val = float(roi_m["annual_net_benefit"])
@@ -4805,7 +5020,7 @@ def render_input_strip() -> tuple[pd.DataFrame, str, object, int, int]:
                     st.info("Upload a `.csv` or `.json` trial file above to inspect batches, charts, and Edge-AI telemetry.")
 
         if src == SRC_LIVE:
-            auto_on = bool(st.session_state.get("live_auto_refresh", True))
+            auto_on = bool(st.session_state.get("live_auto_refresh", False))
             iv = st.session_state.get("live_refresh_interval", "30s")
             last_chk = str(st.session_state.get("_live_last_checked") or datetime.now().strftime("%H:%M"))[:5]
             live_lbl = f"Live check {iv} · {last_chk}" if auto_on else f"Live check off · {last_chk}"
@@ -4814,13 +5029,15 @@ def render_input_strip() -> tuple[pd.DataFrame, str, object, int, int]:
                     st.toggle(
                         "Auto-refresh",
                         key="live_auto_refresh",
+                        on_change=_save_live_refresh_prefs,
                         help="Checks Supabase using a lightweight 1-row marker query; reruns only when a new reading arrives.",
                     )
                     st.selectbox(
                         "Interval",
                         ["3s", "15s", "30s"],
                         key="live_refresh_interval",
-                        disabled=not bool(st.session_state.get("live_auto_refresh", True)),
+                        on_change=_save_live_refresh_prefs,
+                        disabled=not bool(st.session_state.get("live_auto_refresh", False)),
                     )
             with st_ref:
                 with st.container(key="farmer_refresh_icon"):
@@ -4856,7 +5073,7 @@ if view_mode == "farmer":
 elif active_nav == "trends":
     render_trends_view(df, weights, sel_batch)
 elif active_nav == "roi":
-    render_roi_view()
+    render_roi_view(df, weights)
 elif active_nav == "hardware":
     render_hardware_view(weights, source_label, df)
 else:
