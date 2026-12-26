@@ -56,6 +56,18 @@ Deno.serve(async (req: Request) => {
     payload.remaining_hours === undefined || payload.remaining_hours === null
       ? null
       : Number(payload.remaining_hours);
+  const solar_charging =
+    payload.solar_charging === undefined || payload.solar_charging === null
+      ? null
+      : Boolean(payload.solar_charging);
+  const battery_pct =
+    payload.battery_pct === undefined || payload.battery_pct === null
+      ? null
+      : Number(payload.battery_pct);
+  const battery_v =
+    payload.battery_v === undefined || payload.battery_v === null
+      ? null
+      : Number(payload.battery_v);
 
   if (!batch_id) return jsonResp({ error: "batch_id is required." }, 400);
   if (!Number.isFinite(temp)) return jsonResp({ error: "temp must be a finite number." }, 400);
@@ -70,6 +82,12 @@ Deno.serve(async (req: Request) => {
   }
   if (remaining_hours !== null && (!Number.isFinite(remaining_hours) || remaining_hours < 0)) {
     return jsonResp({ error: "remaining_hours must be >= 0 or null." }, 400);
+  }
+  if (battery_pct !== null && (!Number.isFinite(battery_pct) || battery_pct < 0 || battery_pct > 100)) {
+    return jsonResp({ error: "battery_pct must be between 0 and 100 or null." }, 400);
+  }
+  if (battery_v !== null && (!Number.isFinite(battery_v) || battery_v < 0)) {
+    return jsonResp({ error: "battery_v must be >= 0 or null." }, 400);
   }
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
@@ -91,6 +109,9 @@ Deno.serve(async (req: Request) => {
       gas,
       thermal_hours,
       remaining_hours,
+      ...(solar_charging !== null ? { solar_charging } : {}),
+      ...(battery_pct !== null ? { battery_pct } : {}),
+      ...(battery_v !== null ? { battery_v } : {}),
     }),
   });
 

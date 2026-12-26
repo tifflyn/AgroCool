@@ -24,6 +24,9 @@
       gas: 'gas',
       thermal_hours: 'thermal_hours',
       remaining_hours: 'remaining_hours',
+      solar_charging: 'solar_charging',
+      battery_pct: 'battery_pct',
+      battery_v: 'battery_v',
     },
     HISTORY_LIMIT: 2000,
     POLL_INTERVAL_MS: 3000, // 3-second ESP32 telemetry cadence
@@ -2604,6 +2607,11 @@
     const fanDuty = raw.fan_duty_pct != null ? Number(raw.fan_duty_pct) : (raw.fan_on != null ? (raw.fan_on ? 100 : 0) : null);
     const fanOn = raw.fan_on != null ? Boolean(raw.fan_on) : (fanDuty != null ? fanDuty > 0 : null);
     const pumpOn = raw.pump_on != null ? Boolean(raw.pump_on) : null;
+    const solarCharging = raw.solar_charging != null ? Boolean(raw.solar_charging) : null;
+    const batPctRaw = raw.battery_pct != null ? Number(raw.battery_pct) : null;
+    const batteryPct = batPctRaw != null && Number.isFinite(batPctRaw) ? +Math.min(100, Math.max(0, batPctRaw)).toFixed(1) : null;
+    const batVRaw = raw.battery_v != null ? Number(raw.battery_v) : null;
+    const batteryV = batVRaw != null && Number.isFinite(batVRaw) && batVRaw >= 0 ? +batVRaw.toFixed(2) : null;
     return {
       crate_id: String(raw.crate_id || BLE_CONFIG.DEFAULT_CRATE_ID),
       batch_id: String(raw.batch_id || BLE_CONFIG.DEFAULT_BATCH_ID),
@@ -2616,6 +2624,9 @@
       fan_duty_pct: fanDuty,
       fan_on: fanOn,
       pump_on: pumpOn,
+      solar_charging: solarCharging,
+      battery_pct: batteryPct,
+      battery_v: batteryV,
       created_at: raw.created_at || new Date().toISOString(),
     };
   }
@@ -2684,6 +2695,15 @@
       [CONFIG.COLUMN_MAP.thermal_hours]: pkt.thermal_hours,
       [CONFIG.COLUMN_MAP.remaining_hours]: pkt.remaining_hours,
     };
+    if (pkt.solar_charging !== null && pkt.solar_charging !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.solar_charging] = pkt.solar_charging;
+    }
+    if (pkt.battery_pct !== null && pkt.battery_pct !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.battery_pct] = pkt.battery_pct;
+    }
+    if (pkt.battery_v !== null && pkt.battery_v !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.battery_v] = pkt.battery_v;
+    }
 
     if (dryRunLocal) {
       return Object.assign({ id: `local-${Date.now()}`, created_at: pkt.created_at }, dbPayload);
@@ -2736,6 +2756,9 @@
         fan_on: pkt.fan_on,
         pump_on: pkt.pump_on,
         predicted_grade: pkt.predicted_grade,
+        solar_charging: inserted.solar_charging ?? pkt.solar_charging,
+        battery_pct: inserted.battery_pct ?? pkt.battery_pct,
+        battery_v: inserted.battery_v ?? pkt.battery_v,
       });
       recordUploadedEcho(syncedRow);
       appState.lastSent = syncedRow;
