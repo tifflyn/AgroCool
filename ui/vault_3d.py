@@ -225,7 +225,6 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <button class="cam-btn" data-cam="top" title="Top airflow"><span class="tx">Top</span></button>
     </div>
     <div class="layer-group">
-      <button id="btnLid" class="tog-btn on" type="button" title="Toggle cooler box lid (box_with_lid.stl / box_no_lid.stl)">Lid</button>
       <div class="layers-wrap">
         <button id="btnLayersMenu" class="tog-btn" type="button" aria-expanded="false">Layers ▾</button>
         <div class="layers-menu" id="layersMenu">
@@ -476,12 +475,11 @@ const CORE_CENTER_Z = 0.0;
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extBottleGroup, extWireGroup;
 let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null, cadPipeGroup = null;
-let cadBoxWithLidGroup = null, cadBoxNoLidGroup = null, cadDualMat = null, cadDualMode = false;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
 const pickables = [];
-let showLid = true, showShell = true, showInsulation = true, showProduce = true, showAirflow = !isFarmerCompact;
+let showShell = true, showInsulation = true, showProduce = true, showAirflow = !isFarmerCompact;
 let exploded = CFG.exploded_default;
 let targetExplode = exploded ? 1.0 : 0.0;
 let currentExplode = targetExplode;
@@ -600,7 +598,7 @@ function buildCrate() {
   crateGroup = new THREE.Group(); scene.add(crateGroup);
   const pearlWallMat = new THREE.MeshStandardMaterial({ color: 0xfffdf8, roughness: 0.42, metalness: 0.04, transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide });
   const baseSolidMat = new THREE.MeshStandardMaterial({ color: 0xf5efe3, roughness: 0.55, metalness: 0.05 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: CFG.box_mode === 'commercial' ? 0x94a3b8 : 0x1f7a4d, roughness: 0.42, metalness: 0.08 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: CFG.box_mode === 'commercial' ? 0x0f766e : 0x1f7a4d, roughness: 0.38, metalness: 0.12 });
   const baffleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.45, transparent: true, opacity: 0.46 });
   const alMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.22, metalness: 0.82, side: THREE.DoubleSide });
   const padMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.90, side: THREE.DoubleSide });
@@ -619,21 +617,14 @@ function buildCrate() {
         foot.position.set(fx, FOOT_H / 2, fz); foot.castShadow = true; shellGroup.add(foot);
       });
     });
-    // Subtle frosted AutoCAD-style vertical standoff ribs + side carrying handles
-    const ribMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.48, metalness: 0.06 });
+    // External vertical standoff ribs
+    const ribMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.45 });
     for (let r = -2; r <= 2; r++) {
       const rx = r * (BOX_L * 0.2);
-      const ribF = new THREE.Mesh(new THREE.BoxGeometry(0.055, BOX_H * 0.90, 0.04), ribMat);
-      ribF.position.set(rx, FOOT_H + BOX_H / 2, BOX_W / 2 + 0.02); shellGroup.add(ribF);
-      const ribB = ribF.clone(); ribB.position.z = -BOX_W / 2 - 0.02; shellGroup.add(ribB);
+      const ribF = new THREE.Mesh(new THREE.BoxGeometry(0.06, BOX_H * 0.92, 0.05), ribMat);
+      ribF.position.set(rx, FOOT_H + BOX_H / 2, BOX_W / 2 + 0.025); shellGroup.add(ribF);
+      const ribB = ribF.clone(); ribB.position.z = -BOX_W / 2 - 0.025; shellGroup.add(ribB);
     }
-    const handleMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.40, metalness: 0.10 });
-    [-1, 1].forEach(sx => {
-      const hBar = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.22, BOX_W * 0.34), handleMat);
-      hBar.position.set(sx * (BOX_L / 2 + 0.07), FOOT_H + BOX_H * 0.84, 0);
-      hBar.castShadow = true;
-      shellGroup.add(hBar);
-    });
   }
 
   const base = new THREE.Mesh(new THREE.BoxGeometry(BOX_L, SHELL_T, BOX_W), baseSolidMat);
@@ -926,76 +917,29 @@ function buildCrate() {
     wallGrom.position.set(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01);
     extWireGroup.add(wallGrom);
   } else {
-    // Commercial Wholesale Bin (480 L): keep box size + configurable hardware, styled after AutoCAD prototype
+    // Commercial Wholesale Bin lid solar + controller (unchanged)
     const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
     const sFrame = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.46, 0.05, BOX_W * 0.54), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 }));
-    sFrame.position.set(-BOX_L * 0.14, lidT / 2 + 0.03, 0.04);
+    sFrame.position.set(-BOX_L * 0.18, lidT / 2 + 0.03, 0.05);
     const sCells = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.43, 0.02, BOX_W * 0.50), new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.45, roughness: 0.18 }));
-    sCells.position.set(-BOX_L * 0.14, lidT / 2 + 0.06, 0.04);
+    sCells.position.set(-BOX_L * 0.18, lidT / 2 + 0.06, 0.05);
     solarGroup.add(sFrame, sCells);
     tag(solarGroup, { title: 'Solar + battery array', desc: 'Powers top axial intake fan(s) and external ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
 
-    // AutoCAD-style External Blue Control Box + 2.4" TFT on front-right exterior wall
-    extBoxGroup = new THREE.Group();
-    const ebW = BOX_L * 0.19, ebH = BOX_H * 0.34, ebD = 0.28;
-    const ebX = BOX_L * 0.28, ebY = FOOT_H + BOX_H * 0.52, ebZ = BOX_W / 2 + ebD / 2 + 0.04;
-    extBoxGroup.position.set(ebX, ebY, ebZ);
-    extBoxGroup.userData = { baseZ: ebZ };
-    const blueBoxMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.34, metalness: 0.12 });
-    const blueBody = new THREE.Mesh(new THREE.BoxGeometry(ebW, ebH, ebD), blueBoxMat);
-    blueBody.castShadow = true; extBoxGroup.add(blueBody);
-    const pcbMesh = new THREE.Mesh(new THREE.BoxGeometry(ebW * 0.38, ebH * 0.68, 0.04), new THREE.MeshStandardMaterial({ color: 0x22c55e, roughness: 0.45 }));
-    pcbMesh.position.set(-ebW * 0.22, 0, ebD / 2 + 0.01); extBoxGroup.add(pcbMesh);
-    const tftBezel = new THREE.Mesh(new THREE.BoxGeometry(ebW * 0.38, ebH * 0.68, 0.04), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.30 }));
-    tftBezel.position.set(ebW * 0.22, 0, ebD / 2 + 0.01); extBoxGroup.add(tftBezel);
-    const gradeHex = CFG.grade === 'A' ? 0x10b981 : (CFG.grade === 'B' ? 0xf59e0b : (CFG.grade === 'C' ? 0xf97316 : 0xef4444));
-    const tftScreen = new THREE.Mesh(new THREE.BoxGeometry(ebW * 0.28, ebH * 0.38, 0.02), new THREE.MeshStandardMaterial({ color: gradeHex, emissive: gradeHex, emissiveIntensity: 0.45 }));
-    tftScreen.position.set(ebW * 0.22, ebH * 0.08, ebD / 2 + 0.03); extBoxGroup.add(tftScreen);
-    crateGroup.add(extBoxGroup);
-    tag(extBoxGroup, { title: 'External ESP32 Control Box & 2.4" TFT (AutoCAD Layout)', desc: 'Front-right weatherproof blue enclosure housing ESP32 Edge-AI node and 7-parameter color TFT outside the insulated 480 L chamber.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
+    const espGroup = new THREE.Group(); lidGroup.add(espGroup);
+    const elec = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.24, 0.15, BOX_W * 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
+    elec.position.set(BOX_L * 0.28, lidT / 2 + 0.08, BOX_W * 0.18);
+    const oled = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.11, 0.025, BOX_W * 0.11), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
+    oled.position.set(BOX_L * 0.26, lidT / 2 + 0.16, BOX_W * 0.19);
+    espGroup.add(elec, oled);
+    tag(espGroup, { title: 'External ESP32 + regulator & OLED (outside lid)', desc: 'Mounted outside on top of the insulated lid so electronics heat stays out of the produce chamber.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
 
-    // AutoCAD-style External Water Reservoir + Mini Pump + Tubing (front-right exterior)
-    extBottleGroup = new THREE.Group();
-    const botR = 0.56, botH = BOX_H * 0.48;
-    const botX = BOX_L * 0.06, botY = FOOT_H + botH / 2 + 0.04, botZ = BOX_W / 2 + botR + 0.14;
-    extBottleGroup.position.set(botX, botY, botZ);
-    extBottleGroup.userData = { baseZ: botZ };
-    const bShell = new THREE.Mesh(new THREE.CylinderGeometry(botR, botR, botH, 24), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.40, roughness: 0.15 }));
-    const bWaterH = botH * Math.max(0.10, CFG.water_pct / 100.0);
-    const bWater = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.90, botR * 0.90, bWaterH, 22), new THREE.MeshStandardMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, roughness: 0.12 }));
-    bWater.position.y = -botH / 2 + bWaterH / 2 + 0.03;
-    const bCap = new THREE.Mesh(new THREE.CylinderGeometry(botR * 0.34, botR * 0.34, 0.22, 18), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35 }));
-    bCap.position.y = botH / 2 + 0.11;
-    const cPump = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.34, 0.34), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
-    cPump.position.set(botR + 0.36, -botH * 0.30, 0);
-    const tubeMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.30 });
-    const tCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, botH / 2 + 0.14, 0),
-      new THREE.Vector3(botR * 0.9, botH / 2 + 0.10, 0),
-      new THREE.Vector3(botR + 0.36, -botH * 0.15, 0),
-    ]);
-    extBottleGroup.add(bShell, bWater, bCap, cPump, new THREE.Mesh(new THREE.TubeGeometry(tCurve, 16, 0.045, 8, false), tubeMat));
-    crateGroup.add(extBottleGroup);
-    tag(extBottleGroup, { title: CFG.reservoir_l.toFixed(1) + ' L External Water Reservoir & Pump', desc: 'External gravity-fed reservoir and ON/OFF pump feeding the scaled M-Cycle core (AutoCAD prototype layout).', live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs' });
-
-    // Red & Black power/sensor cables from external blue box up to lid
-    extWireGroup = new THREE.Group();
-    const lidTopY = FOOT_H + BOX_H + 0.06;
-    const wRed = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(ebX - ebW * 0.22, ebY + ebH / 2, ebZ),
-      new THREE.Vector3(ebX - ebW * 0.22, lidTopY + 0.16, ebZ),
-      new THREE.Vector3(ebX - ebW * 0.22, lidTopY + 0.08, BOX_W * 0.36),
-    ]);
-    const wBlk = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(ebX + ebW * 0.22, ebY + ebH / 2, ebZ),
-      new THREE.Vector3(ebX + ebW * 0.22, lidTopY + 0.14, ebZ),
-      new THREE.Vector3(ebX + ebW * 0.22, lidTopY + 0.06, BOX_W * 0.36),
-    ]);
-    extWireGroup.add(
-      new THREE.Mesh(new THREE.TubeGeometry(wRed, 14, 0.04, 8, false), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })),
-      new THREE.Mesh(new THREE.TubeGeometry(wBlk, 14, 0.04, 8, false), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }))
-    );
-    crateGroup.add(extWireGroup);
+    const ledGroup = new THREE.Group(); lidGroup.add(ledGroup);
+    [{ dz: -0.14, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.14, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x8b8577, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.22 }));
+      m.position.set(BOX_L * 0.36, lidT / 2 + 0.17, BOX_W * 0.19 + s.dz); ledGroup.add(m);
+    });
+    tag(ledGroup, { title: 'Status LEDs (GPIO 25 / 26 / 27)', desc: 'Green = Grade A, yellow = B/C, red = C/D.', live: 'Showing Grade ' + CFG.grade });
   }
 
   // ---------------- 4. M-CYCLE CORE + PARTITION + WATER RESERVOIR + TOP FAN ----------------
@@ -1266,7 +1210,21 @@ function buildCrate() {
     upperHood.position.set(CORE_CENTER_X, upPlenY, -BOX_W / 2 + (STACK_D + WALL_TOT) / 2); mcycleGroup.add(upperHood);
     tag(upperHood, { title: 'Upper intake plenum (20 mm)', desc: 'Channels outside air horizontally from the top back-wall cut-out straight down into the top axial fan(s).', live: 'Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
 
-    // Water reservoir moved to external front-right bottle + pump (extBottleGroup) to match AutoCAD prototype layout
+    const bottleX = Math.min(IN_L / 2 - 0.34, CORE_CENTER_X + CORE_W / 2 + 0.34);
+    const bottleH = Math.min(CORE_H * 0.85, IN_H * 0.58);
+    const bottleR = Math.min(0.24, STACK_D * 0.55);
+    const bottleGroup = new THREE.Group();
+    bottleGroup.position.set(bottleX, coreYBot + bottleH / 2, CORE_Z_BACK + STACK_D / 2);
+    bottleGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(bottleR, bottleR, bottleH, 18), new THREE.MeshStandardMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.42, roughness: 0.16 })));
+    const waterFillH = bottleH * Math.max(0.08, CFG.water_pct / 100.0);
+    const bottleWater = new THREE.Mesh(new THREE.CylinderGeometry(bottleR * 0.88, bottleR * 0.88, waterFillH, 16), new THREE.MeshStandardMaterial({ color: 0x0284c7, transparent: true, opacity: 0.78, roughness: 0.12 }));
+    bottleWater.position.y = -bottleH / 2 + waterFillH / 2 + 0.02; bottleGroup.add(bottleWater);
+    mcycleGroup.add(bottleGroup);
+    tag(bottleGroup, {
+      title: CFG.reservoir_l.toFixed(1) + ' L water reservoir',
+      desc: 'Feeds the hydrophilic cellulose wicking pads across the M-Cycle stack.',
+      live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/hr · Est. runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+    });
   }
 
   // ---------------- 5. POROUS UNDER-PLATE (ALWAYS VISIBLE) + SENSORS + PRODUCE (BANANAS ONLY) ----------------
@@ -1281,9 +1239,7 @@ function buildCrate() {
   const prodXMid = (prodXMin + prodXMax) / 2;
   const prodZMid = (prodZBack + prodZFront) / 2;
 
-  const porousMat = CFG.box_mode === 'commercial'
-    ? new THREE.MeshStandardMaterial({ map: makePorousFloorTexture(), color: 0x60a5fa, roughness: 0.38, metalness: 0.08 })
-    : new THREE.MeshStandardMaterial({ map: makePorousFloorTexture(), roughness: 0.55 });
+  const porousMat = new THREE.MeshStandardMaterial({ map: makePorousFloorTexture(), roughness: 0.55 });
   const porousPlate = new THREE.Mesh(new THREE.BoxGeometry(prodLenX, 0.045, prodDepth), porousMat);
   porousPlate.position.set(prodXMid, UNDERPLATE_Y, prodZMid);
   porousPlate.receiveShadow = true;
@@ -1564,14 +1520,6 @@ document.querySelectorAll('.cam-btn').forEach(btn => btn.addEventListener('click
 const btnExplode = document.getElementById('btnExplode');
 if (exploded) btnExplode.classList.add('explode-on');
 btnExplode.addEventListener('click', () => { exploded = !exploded; targetExplode = exploded ? 1.0 : 0.0; btnExplode.classList.toggle('explode-on', exploded); });
-const btnLid = document.getElementById('btnLid');
-if (btnLid) {
-  btnLid.addEventListener('click', () => {
-    showLid = !showLid;
-    btnLid.classList.toggle('on', showLid);
-    btnLid.textContent = showLid ? 'Lid' : 'No Lid';
-  });
-}
 document.getElementById('btnShell').addEventListener('click', e => { showShell = !showShell; e.target.classList.toggle('on', showShell); });
 document.getElementById('btnInsulation').addEventListener('click', e => { showInsulation = !showInsulation; e.target.classList.toggle('insul-on', showInsulation); });
 document.getElementById('btnProduce').addEventListener('click', e => { showProduce = !showProduce; e.target.classList.toggle('on', showProduce); });
@@ -1624,26 +1572,9 @@ function animate(ts) {
   if (extWireGroup) {
     extWireGroup.visible = currentExplode < 0.12 && showShell;
   }
-  if (cadDualMode) {
-    const lidVisible = showLid && !exploded;
-    if (cadBoxWithLidGroup) cadBoxWithLidGroup.visible = lidVisible;
-    if (cadBoxNoLidGroup) cadBoxNoLidGroup.visible = !lidVisible;
-    if (shellGroup) shellGroup.visible = true;
-    if (cadDualMat) {
-      const wantXray = !showShell;
-      if (cadDualMat.transparent !== wantXray) {
-        cadDualMat.transparent = wantXray;
-        cadDualMat.opacity = wantXray ? 0.24 : 1.0;
-        cadDualMat.depthWrite = !wantXray;
-        cadDualMat.needsUpdate = true;
-      }
-    }
-  } else {
-    if (shellGroup) shellGroup.visible = showShell;
-    if (lidGroup) lidGroup.visible = showLid;
-  }
+  if (shellGroup) shellGroup.visible = showShell;
   if (insulationGroup) insulationGroup.visible = showInsulation;
-  if (lidInsulMesh) lidInsulMesh.visible = !cadDualMode && showInsulation && showShell && showLid;
+  if (lidInsulMesh) lidInsulMesh.visible = showInsulation && showShell;
   if (produceGroup) produceGroup.visible = showProduce;
   if (camAnim) {
     camAnim.p = Math.min(1, camAnim.p + dt * 2.5);
@@ -1691,92 +1622,6 @@ async function decodeCadGeo(part) {
 async function replaceWithExactCadMeshes(cadData) {
   try {
     const p = cadData.parts;
-
-    // v2 Dual-STL Integration: exact box_with_lid.stl & box_no_lid.stl
-    if (p.box_with_lid && p.box_no_lid) {
-      const [gWithLid, gNoLid, gFloor] = await Promise.all([
-        decodeCadGeo(p.box_with_lid),
-        decodeCadGeo(p.box_no_lid),
-        p.porous_floor ? decodeCadGeo(p.porous_floor) : Promise.resolve(null),
-      ]);
-
-      while (shellGroup.children.length) shellGroup.remove(shellGroup.children[0]);
-      while (floorGroup.children.length) floorGroup.remove(floorGroup.children[0]);
-      while (mcycleGroup.children.length) mcycleGroup.remove(mcycleGroup.children[0]);
-      platesArray = [];
-      if (extBoxGroup) extBoxGroup.visible = false;
-      if (extBottleGroup) extBottleGroup.visible = false;
-      if (extWireGroup) extWireGroup.visible = false;
-
-      // Default insulation overlay OFF so the exact AutoCAD STL reads cleanly (still toggleable in Layers)
-      showInsulation = false;
-      const btnIns = document.getElementById('btnInsulation');
-      if (btnIns) btnIns.classList.remove('insul-on');
-
-      cadDualMat = new THREE.MeshStandardMaterial({
-        color: 0xeff4f8,
-        roughness: 0.44,
-        metalness: 0.08,
-        side: THREE.DoubleSide,
-      });
-      const edgeMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.36 });
-
-      // 1. box_with_lid.stl
-      cadBoxWithLidGroup = new THREE.Group();
-      const meshWithLid = new THREE.Mesh(gWithLid, cadDualMat);
-      meshWithLid.castShadow = true;
-      meshWithLid.receiveShadow = true;
-      cadBoxWithLidGroup.add(meshWithLid);
-      cadBoxWithLidGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(gWithLid, 24), edgeMat));
-      tag(meshWithLid, {
-        title: 'AgroCool Prototype Assembly — With Lid (570 × 458 × 338 mm)',
-        desc: 'Exact AutoCAD STL (box_with_lid.stl) with insulated cooler body, split lid, side handles, external cylinder + piping, external heatsink/canister, and internal M-Cycle bay. Toggle "Lid" to open.',
-        live: 'Box ' + CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
-      });
-      shellGroup.add(cadBoxWithLidGroup);
-
-      // 2. box_no_lid.stl
-      cadBoxNoLidGroup = new THREE.Group();
-      const meshNoLid = new THREE.Mesh(gNoLid, cadDualMat);
-      meshNoLid.castShadow = true;
-      meshNoLid.receiveShadow = true;
-      cadBoxNoLidGroup.add(meshNoLid);
-      cadBoxNoLidGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(gNoLid, 24), edgeMat));
-      tag(meshNoLid, {
-        title: 'AgroCool Prototype Assembly — Open Interior (570 × 456 × 338 mm)',
-        desc: 'Exact AutoCAD STL (box_no_lid.stl) exposing the internal M-Cycle heat exchanger, divider wall, produce cooling bay, and external fluid/cooling hardware.',
-        live: 'Flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C · Grade ' + CFG.grade
-      });
-      shellGroup.add(cadBoxNoLidGroup);
-
-      // 3. Perforated blue ventilation floor grid inside the produce chamber
-      if (gFloor) {
-        const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.36, metalness: 0.10 });
-        const cadFloorMesh = new THREE.Mesh(gFloor, cadFloorMat);
-        cadFloorMesh.receiveShadow = true;
-        floorGroup.add(cadFloorMesh);
-        floorGroup.add(new THREE.LineSegments(
-          new THREE.EdgesGeometry(gFloor, 35),
-          new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.45 })
-        ));
-        tag(cadFloorMesh, {
-          title: 'Blue Perforated Ventilation Floor Grid',
-          desc: 'Raised perforated ventilation grid elevating bananas off the base while channeling chilled air evenly upward from the M-Cycle plenum.',
-          live: 'Product flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
-        });
-      }
-
-      if (produceGroup) {
-        produceGroup.position.y = 0.08;
-      }
-      if (insulationGroup) {
-        insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);
-      }
-
-      cadDualMode = true;
-      return;
-    }
-
     const [gShell, gFloor, gCore, gFan, gPorts, gPipe] = await Promise.all([
       decodeCadGeo(p.shell),
       decodeCadGeo(p.porous_floor),
