@@ -16,18 +16,20 @@
 #ifndef ILI9341_VSCRSADD
 #define ILI9341_VSCRSADD 0x37
 #endif
+#ifndef ILI9341_MADCTL
+#define ILI9341_MADCTL   0x36
+#endif
 
-// Portrait 240x320 UI palette (RGB565)
-static constexpr uint16_t COLOR_CARD_BG     = 0x1106; // Dark navy hero card background
-static constexpr uint16_t COLOR_CARD_BORDER = 0x3A6B; // Subtle slate card border
-static constexpr uint16_t COLOR_DIVIDER     = 0x3186; // Subtle horizontal divider
-static constexpr uint16_t COLOR_SUBTEXT     = 0xCE79; // Soft light-gray for "hrs left"
+// Portrait 240x320 UI palette (RGB565, standard RGB order)
+static constexpr uint16_t COLOR_HEADER_BG   = 0x1B06; // Deep forest green (#1B6034)
+static constexpr uint16_t COLOR_CARD_BG     = 0x0907; // Deep dark navy (#0E2038)
+static constexpr uint16_t COLOR_CARD_BORDER = 0x3A8D; // Subtle slate border (#385068)
+static constexpr uint16_t COLOR_RING_TRACK  = 0x2A2B; // Muted slate gauge track (#2E4458)
+static constexpr uint16_t COLOR_DIVIDER     = 0x2965; // Subtle horizontal divider
 
 // Portrait layout geometry constants
 static constexpr int16_t SCREEN_W = 240;
 static constexpr int16_t SCREEN_H = 320;
-static constexpr int16_t VAL_X    = 64;
-static constexpr int16_t VAL_W    = SCREEN_W - VAL_X - 2; // 174 px (14 chars @ size 2)
 
 class AgroCoolILI9341 : public Adafruit_ILI9341 {
 public:
@@ -44,6 +46,28 @@ public:
         static_cast<uint16_t>(ay),
         w,
         h);
+  }
+
+  // Configures portrait 240x320 mode, flips 180 deg so the 4-pin header is at
+  // the top (14-pin at bottom), fixes RGB vs BGR channel order, and forces
+  // logical dimensions to 240x320 so y = 240..319 is never clipped.
+  void configurePortraitRGB(uint8_t baseRotation) {
+    const uint8_t flippedRot = static_cast<uint8_t>((baseRotation + 2U) & 3U);
+    setRotation(flippedRot);
+
+    // Force portrait logical dimensions (prevents bottom 80px clipping/static)
+    _width  = SCREEN_W;
+    _height = SCREEN_H;
+
+    // Issue MADCTL with BGR bit cleared (bit 3 = 0 -> RGB order)
+    uint8_t madctl = 0x00;
+    switch (flippedRot) {
+      case 0: madctl = 0x40; break;               // MX
+      case 1: madctl = 0x20; break;               // MV
+      case 2: madctl = 0x80; break;               // MY
+      case 3: madctl = 0x40 | 0x80 | 0x20; break; // MX | MY | MV
+    }
+    sendCommand(ILI9341_MADCTL, &madctl, 1);
   }
 };
 
@@ -66,20 +90,42 @@ static uint16_t gradeToColor(char grade) {
   }
 }
 
-// Prints a value at size 2 when it fits within maxWidth px, falling back to size 1 otherwise.
-static void printFitValue(int16_t x, int16_t y, int16_t maxWidth,
-                          uint16_t color, const char* text) {
-  const size_t len = std::strlen(text);
-  const int16_t wSize2 = static_cast<int16_t>(len) * 12;
-  tft.setTextColor(color);
-  if (wSize2 <= maxWidth) {
-    tft.setTextSize(2);
-    tft.setCursor(x, y);
-  } else {
-    tft.setTextSize(1);
-    tft.setCursor(x, y + 4);
+static int gradeToSweepDeg(char grade) {
+  switch (grade) {
+    case 'A': return 285;
+    case 'B': return 215;
+    case 'C': return 145;
+    case 'D':
+    default:  return 75;
   }
-  tft.print(text);
+}
+
+// Draws the circular Grade gauge ring (dark track + colored arc + centered letter).
+// Called only when mlOut.grade changes so there is zero SPI flicker.
+static void drawGradeBadge(int16_t cx, int16_t cy, char grade) {
+  const uint16_t gradeColor = gradeToColor(grade);
+  const int sweepDeg = gradeToSweepDeg(grade);
+
+  // Full dark track ring
+  tft.fillCircle(cx, cy, 30, COLOR_RING_TRACK);
+
+  // Colored gauge arc starting at 12 o'clock (-90 deg) clockwise
+  constexpr float kDegToRad = 0.0174532925f;
+  for (int deg = 0; deg <= sweepDeg; deg += 2) {
+    const float rad = static_cast<float>(deg - 90) * kDegToRad;
+    const int16_t px = cx + static_cast<int16_t>(std::lround(27.5f * std::cos(rad)));
+    const int16_t py = cy + static_cast<int16_t>(std::lround(27.5f * std::sin(rad)));
+    tft.fillCircle(px, py, 2, gradeColor);
+  }
+
+  // Hollow inner circle
+  tft.fillCircle(cx, cy, 24, COLOR_CARD_BG);
+
+  // Single bold Grade letter centered inside ring (size 4: 20x28 px)
+  tft.setTextSize(4);
+  tft.setTextColor(gradeColor);
+  tft.setCursor(cx - 10, cy - 14);
+  tft.print(grade);
 }
 
 void initDisplay() {
@@ -97,7 +143,7 @@ void initDisplay() {
 
   SPI.begin(TFT_SCK, -1, TFT_MOSI, TFT_CS);
   tft.begin(TFT_SPI_HZ);
-  tft.setRotation(TFT_ROTATION);
+  tft.configurePortraitRGB(TFT_ROTATION);
 
   const uint8_t vscrdef[6] = { 0x00, 0x00, 0x01, 0x40, 0x00, 0x00 };
   tft.sendCommand(ILI9341_VSCRDEF, vscrdef, sizeof(vscrdef));
@@ -126,8 +172,8 @@ void initDisplay() {
   tft.setTextWrap(false);
   tft.fillScreen(ILI9341_BLACK);
 
-  // 1. Top Header Bar (y = 0..27)
-  tft.fillRect(0, 0, SCREEN_W, 28, ILI9341_DARKGREEN);
+  // 1. Top Header Bar (y = 0..27) — original size 2
+  tft.fillRect(0, 0, SCREEN_W, 28, COLOR_HEADER_BG);
   tft.setTextColor(ILI9341_WHITE);
   tft.setTextSize(2);
   tft.setCursor(4, 6);
@@ -137,24 +183,24 @@ void initDisplay() {
   tft.fillRoundRect(8, 36, 224, 84, 8, COLOR_CARD_BG);
   tft.drawRoundRect(8, 36, 224, 84, 8, COLOR_CARD_BORDER);
 
-  // 3. Static Telemetry Labels (size 1, vertically centered against size 2 values)
-  tft.setTextSize(1);
+  // 3. Static Telemetry Labels — original default font, size 2
+  tft.setTextSize(2);
 
   tft.setTextColor(ILI9341_CYAN);
-  tft.setCursor(8, 136); tft.print("T/RH:");
-  tft.setCursor(8, 160); tft.print("MQ-135:");
-  tft.setCursor(8, 184); tft.print("Thermal:");
+  tft.setCursor(4, 132); tft.print("T/RH:");
+  tft.setCursor(4, 156); tft.print("MQ-135:");
+  tft.setCursor(4, 180); tft.print("Thermal:");
 
   // Subtle divider between environment and power sections
   tft.drawFastHLine(10, 206, 220, COLOR_DIVIDER);
 
   tft.setTextColor(ILI9341_ORANGE);
-  tft.setCursor(8, 219); tft.print("1S/4S:");
-  tft.setCursor(8, 243); tft.print("Solar:");
+  tft.setCursor(4, 215); tft.print("1S/4S:");
+  tft.setCursor(4, 239); tft.print("Solar:");
 
   tft.setTextColor(ILI9341_YELLOW);
-  tft.setCursor(8,   270); tft.print("Fan:");
-  tft.setCursor(132, 270); tft.print("Pump:");
+  tft.setCursor(4,   266); tft.print("Fan:");
+  tft.setCursor(116, 266); tft.print("Pump:");
 
   Serial.println("[Display] Init complete.");
 }
@@ -166,17 +212,17 @@ void updateDisplay(const SensorData& data,
   char buf[48];
   tft.setTextWrap(false);
 
-  // 1. Header Uptime (x = 138..237, y = 4..23)
+  // 1. Header Uptime (size 2, x = 140..237, y = 4..23)
   if (uptimeSec != s_lastUptimeSec) {
     s_lastUptimeSec = uptimeSec;
     const uint32_t hrs  = (uptimeSec / 3600UL) % 100UL;
     const uint32_t mins = (uptimeSec % 3600UL) / 60UL;
     const uint32_t secs = uptimeSec % 60UL;
 
-    tft.fillRect(138, 4, 100, 20, ILI9341_DARKGREEN);
+    tft.fillRect(140, 4, 98, 20, COLOR_HEADER_BG);
     tft.setTextSize(2);
     tft.setTextColor(ILI9341_WHITE);
-    tft.setCursor(140, 6);
+    tft.setCursor(142, 6);
     std::snprintf(buf, sizeof(buf), "%02lu:%02lu:%02lu",
                   static_cast<unsigned long>(hrs),
                   static_cast<unsigned long>(mins),
@@ -198,9 +244,9 @@ void updateDisplay(const SensorData& data,
     tft.setCursor(16, 67);
     tft.print(buf);
 
-    const int16_t suffixX = tft.getCursorX() + 2;
+    const int16_t suffixX = tft.getCursorX();
     tft.setTextSize(1);
-    tft.setTextColor(COLOR_SUBTEXT);
+    tft.setTextColor(ILI9341_WHITE);
     tft.setCursor(suffixX, 81); // Baseline-aligned with size 3 digits
     tft.print("hrs left");
   }
@@ -213,65 +259,63 @@ void updateDisplay(const SensorData& data,
   }
   if (grade != s_lastGrade) {
     s_lastGrade = grade;
-    const uint16_t gradeColor = gradeToColor(grade);
-    constexpr int16_t cx = 186;
-    constexpr int16_t cy = 78;
-
-    tft.fillCircle(cx, cy, 30, gradeColor);
-    tft.fillCircle(cx, cy, 25, COLOR_CARD_BG);
-
-    // Single large Grade letter centered inside ring (size 4: 20x28 px)
-    tft.setTextSize(4);
-    tft.setTextColor(gradeColor);
-    tft.setCursor(cx - 10, cy - 14);
-    tft.print(grade);
+    drawGradeBadge(186, 78, grade);
   }
 
+  // All telemetry values use original default font, size 2
+  tft.setTextSize(2);
+
   // 3. T / RH (y = 130..149)
-  tft.fillRect(VAL_X, 130, VAL_W, 20, ILI9341_BLACK);
+  tft.fillRect(68, 130, 170, 20, ILI9341_BLACK);
+  tft.setCursor(68, 132);
   if (data.ahtOk) {
-    std::snprintf(buf, sizeof(buf), "%.1fC  %.1f%%", data.temperature, data.humidity);
-    printFitValue(VAL_X, 132, VAL_W, ILI9341_WHITE, buf);
+    tft.setTextColor(ILI9341_WHITE);
+    tft.printf("%.1fC %.1f%%", data.temperature, data.humidity);
   } else {
-    printFitValue(VAL_X, 132, VAL_W, ILI9341_RED, "AHT ERR");
+    tft.setTextColor(ILI9341_RED);
+    tft.print("AHT ERR");
   }
 
   // 4. MQ-135 (y = 154..173)
-  tft.fillRect(VAL_X, 154, VAL_W, 20, ILI9341_BLACK);
-  std::snprintf(buf, sizeof(buf), "%.0fppm (%d)", data.gasPpm, data.gasRaw);
-  printFitValue(VAL_X, 156, VAL_W, ILI9341_WHITE, buf);
+  tft.fillRect(92, 154, 146, 20, ILI9341_BLACK);
+  tft.setCursor(92, 156);
+  tft.setTextColor(ILI9341_WHITE);
+  tft.printf("%.0fppm(%d)", data.gasPpm, data.gasRaw);
 
   // 5. Thermal Hours (y = 178..197)
-  tft.fillRect(VAL_X, 178, VAL_W, 20, ILI9341_BLACK);
-  std::snprintf(buf, sizeof(buf), "%.2f C*h", thermalHours);
-  printFitValue(VAL_X, 180, VAL_W, ILI9341_WHITE, buf);
+  tft.fillRect(104, 178, 134, 20, ILI9341_BLACK);
+  tft.setCursor(104, 180);
+  tft.setTextColor(ILI9341_WHITE);
+  tft.printf("%.2f C*h", thermalHours);
 
   // 6. 1S / 4S Voltages (y = 213..232)
-  tft.fillRect(VAL_X, 213, VAL_W, 20, ILI9341_BLACK);
-  std::snprintf(buf, sizeof(buf), "%.2fV/%.1fV", data.v1s, data.v4s);
-  printFitValue(VAL_X, 215, VAL_W, ILI9341_WHITE, buf);
+  tft.fillRect(80, 213, 158, 20, ILI9341_BLACK);
+  tft.setCursor(80, 215);
+  tft.setTextColor(ILI9341_WHITE);
+  tft.printf("%.2fV/%.1fV", data.v1s, data.v4s);
 
-  // 7. Solar Voltage + Charging (y = 237..256)
-  tft.fillRect(VAL_X, 237, VAL_W, 20, ILI9341_BLACK);
-  std::snprintf(buf, sizeof(buf), "%.2fV %s",
-                data.vSolar, data.solarCharging ? "CHG" : "OFF");
-  printFitValue(VAL_X, 239, VAL_W,
-                data.solarCharging ? ILI9341_GREEN : ILI9341_RED, buf);
+  // 7. Solar Voltage (white) + Charging State (green CHG / red OFF) (y = 237..256)
+  tft.fillRect(80, 237, 158, 20, ILI9341_BLACK);
+  tft.setCursor(80, 239);
+  tft.setTextColor(ILI9341_WHITE);
+  tft.printf("%.2fV ", data.vSolar);
+  tft.setTextColor(data.solarCharging ? ILI9341_GREEN : ILI9341_RED);
+  tft.print(data.solarCharging ? "CHG" : "OFF");
 
   // 8. Fan & Pump (y = 264..283)
-  tft.fillRect(VAL_X, 264, 62, 20, ILI9341_BLACK);
-  std::snprintf(buf, sizeof(buf), "%d%%", mlOut.fan_duty_pct);
-  printFitValue(VAL_X, 266, 62,
-                mlOut.gas_purge_active ? ILI9341_ORANGE : ILI9341_WHITE, buf);
+  tft.fillRect(54, 264, 56, 20, ILI9341_BLACK);
+  tft.setCursor(54, 266);
+  tft.setTextColor(mlOut.gas_purge_active ? ILI9341_ORANGE : ILI9341_WHITE);
+  tft.printf("%d%%", mlOut.fan_duty_pct);
 
-  tft.fillRect(172, 264, 66, 20, ILI9341_BLACK);
-  printFitValue(172, 266, 66,
-                mlOut.pump_on ? ILI9341_GREEN : ILI9341_ORANGE,
-                mlOut.pump_on ? "ON" : "OFF");
+  tft.fillRect(178, 264, 60, 20, ILI9341_BLACK);
+  tft.setCursor(178, 266);
+  tft.setTextColor(mlOut.pump_on ? ILI9341_GREEN : ILI9341_ORANGE);
+  tft.print(mlOut.pump_on ? "ON" : "OFF");
 
-  // 9. Bottom Footer Status Bar (y = 294..319) — only redrawn on state/text change
+  // 9. Bottom Footer Status Bar (y = 294..319) — size 1 centered so full model_version fits
   const uint16_t barColor =
-      (data.ahtOk && mlOut.valid) ? ILI9341_DARKGREEN : ILI9341_RED;
+      (data.ahtOk && mlOut.valid) ? COLOR_HEADER_BG : ILI9341_RED;
   const char* footerText = nullptr;
   if (!data.ahtOk) {
     footerText = "STATUS: AHT20 ERROR";
