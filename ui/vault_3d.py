@@ -710,8 +710,13 @@ function buildCrate() {
     live: 'Lid U = ' + CFG.u_lid.toFixed(2) + ' W/m²K'
   });
 
-  if (CFG.box_mode === 'prototype') {
-    // --- 1. TWO SOLAR PANELS ON TOP OF LID (Prototype FKE layout) ---
+  // Unified mirrored layout for BOTH Prototype (470×330×300 mm) and Commercial 480L Bin (1,200×800×680 mm):
+  // Dual lid solar panels, under-lid AHT20 & MQ-135 sensors, external blue electronics bay with 2.4" SPI TFT, external water tank & pump
+  {
+    const isComm = CFG.box_mode === 'commercial';
+    const extRibPad = isComm ? 0.065 : 0.02;
+
+    // --- 1. TWO SOLAR PANELS ON TOP OF LID ---
     const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
     const panelW = BOX_L * 0.40;
     const panelD = BOX_W * 0.62;
@@ -726,8 +731,8 @@ function buildCrate() {
       solarGroup.add(pFrame, pCells);
     });
     tag(solarGroup, {
-      title: 'Solar Panels (×2)',
-      desc: 'Mounted on exterior top lid to harvest ambient sunlight and avoid shading issues.',
+      title: isComm ? 'Commercial Dual Solar Panels (×2)' : 'Solar Panels (×2)',
+      desc: 'Mounted on exterior top lid to harvest ambient sunlight and power the M-Cycle intake fans, pump, and ESP32.',
       live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')'
     });
 
@@ -741,7 +746,7 @@ function buildCrate() {
     thSensor.add(thPcb, thDie);
     lidGroup.add(thSensor);
     tag(thSensor, {
-      title: 'Temperature & Humidity Sensor',
+      title: 'AHT20 Temperature & Humidity Sensor',
       desc: 'Mounted underneath the lid in the produce headspace, clearly away from the wet cellulose cooling pad.',
       live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH'
     });
@@ -756,19 +761,19 @@ function buildCrate() {
     gasSensor.add(gasPcb, gasCap, gasMeshBand);
     lidGroup.add(gasSensor);
     tag(gasSensor, {
-      title: 'Gas Sensor',
-      desc: 'Mounted underneath the lid in the produce headspace to monitor volatile ripening gas without water exposure.',
+      title: 'MQ-135 Ethylene / VOC Gas Sensor',
+      desc: 'Mounted underneath the lid in the produce headspace to monitor unmasked ripening gas and trigger active fan purging (≥250 ppm → ≥85% PWM).',
       live: CFG.gas_now.toFixed(0) + ' ppm'
     });
 
-    // --- 3. EXTERNAL BLUE SEMI-TRANSPARENT ELECTRONICS ENCLOSURE (MOUNTED ON +Z SIDE WALL) ---
+    // --- 3. EXTERNAL BLUE SEMI-TRANSPARENT ELECTRONICS ENCLOSURE + 2.4" SPI TFT DISPLAY (+Z SIDE WALL) ---
     extBoxGroup = new THREE.Group();
     const ebDepth = 0.40;
-    const ebHeight = 1.02;
-    const ebWidth = 1.24;
-    const ebBaseX = 1.56;
+    const ebHeight = isComm ? 1.12 : 1.02;
+    const ebWidth = isComm ? 1.36 : 1.24;
+    const ebBaseX = BOX_L * 0.29;
     const ebBaseY = FOOT_H + BOX_H * 0.52;
-    const ebBaseZ = BOX_W / 2 + ebDepth / 2 + 0.02;
+    const ebBaseZ = BOX_W / 2 + ebDepth / 2 + extRibPad;
     extBoxGroup.position.set(ebBaseX, ebBaseY, ebBaseZ);
     extBoxGroup.rotation.y = Math.PI / 2;
     extBoxGroup.userData = { baseX: ebBaseX, baseZ: ebBaseZ };
@@ -777,7 +782,6 @@ function buildCrate() {
     const encBodyMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.36, metalness: 0.10, transparent: true, opacity: 0.82 });
     const encTrimMat = new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.30, metalness: 0.35 });
     const encCoverMat = new THREE.MeshStandardMaterial({ color: 0x60a5fa, transparent: true, opacity: 0.34, roughness: 0.16, depthWrite: false });
-    // Backplate + 4 side walls of sealed enclosure
     const ebBack = new THREE.Mesh(new THREE.BoxGeometry(0.05, ebHeight, ebWidth), encBodyMat);
     ebBack.position.set(ebDepth / 2 - 0.025, 0, 0);
     const ebTop = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, 0.05, ebWidth), encBodyMat);
@@ -788,11 +792,9 @@ function buildCrate() {
     ebSideF.position.set(0, 0, ebWidth / 2 - 0.025);
     const ebSideB = new THREE.Mesh(new THREE.BoxGeometry(ebDepth, ebHeight, 0.05), encBodyMat);
     ebSideB.position.set(0, 0, -ebWidth / 2 + 0.025);
-    // Translucent inspection front cover (facing -X exterior)
     const ebCover = new THREE.Mesh(new THREE.BoxGeometry(0.03, ebHeight - 0.06, ebWidth - 0.06), encCoverMat);
     ebCover.position.set(-ebDepth / 2 + 0.015, 0, 0);
     extBoxGroup.add(ebBack, ebTop, ebBot, ebSideF, ebSideB, ebCover);
-    // 4 corner bevel screws on exterior cover
     [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(([sy, sz]) => {
       const scr = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.04, 10), encTrimMat);
       scr.rotation.z = Math.PI / 2;
@@ -807,17 +809,18 @@ function buildCrate() {
     mbHeader.position.set(0.02, 0.18, -ebWidth * 0.21);
     extBoxGroup.add(mainboard, mbHeader);
 
-    // Internal Board 2: Compact black ESP32 module with metallic RF shield cap + status LEDs
+    // Internal Board 2: ESP32 module + 2.4-inch SPI TFT Color Display (7 live params, Grade A-D color-coded)
     const espPcb = new THREE.Mesh(new THREE.BoxGeometry(0.045, ebHeight * 0.58, ebWidth * 0.30), new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.38 }));
-    espPcb.position.set(0.04, 0.0, ebWidth * 0.22);
-    const espRfCap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.24, 0.22), new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.20 }));
-    espRfCap.position.set(-0.002, 0.09, ebWidth * 0.22);
+    espPcb.position.set(0.06, 0.0, ebWidth * 0.22);
+    const espRfCap = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.20), new THREE.MeshStandardMaterial({ color: 0xd1d5db, metalness: 0.85, roughness: 0.20 }));
+    espRfCap.position.set(0.02, 0.12, ebWidth * 0.22);
     extBoxGroup.add(espPcb, espRfCap);
-    [{ dz: -0.08, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.08, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.026, 10, 8), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x64748b, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.25 }));
-      m.position.set(-0.005, -0.17, ebWidth * 0.22 + s.dz);
-      extBoxGroup.add(m);
-    });
+    const tftHex = CFG.grade === 'A' ? 0x10b981 : (CFG.grade === 'B' ? 0xf59e0b : (CFG.grade === 'C' ? 0xea580c : 0xef4444));
+    const tftBezel = new THREE.Mesh(new THREE.BoxGeometry(0.04, ebHeight * 0.48, ebWidth * 0.36), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.28 }));
+    tftBezel.position.set(-ebDepth / 2 - 0.015, 0.0, ebWidth * 0.18);
+    const tftScreen = new THREE.Mesh(new THREE.BoxGeometry(0.02, ebHeight * 0.40, ebWidth * 0.30), new THREE.MeshStandardMaterial({ color: tftHex, emissive: tftHex, emissiveIntensity: 0.65, roughness: 0.18 }));
+    tftScreen.position.set(-ebDepth / 2 - 0.032, 0.0, ebWidth * 0.18);
+    extBoxGroup.add(tftBezel, tftScreen);
 
     // Top grommet dots on electrical box
     const gromMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.6 });
@@ -828,23 +831,22 @@ function buildCrate() {
     extBoxGroup.add(gSolar, gSens);
 
     tag(extBoxGroup, {
-      title: 'External Electrical Box (Mainboard + ESP32)',
-      desc: 'Mounted outside the insulated crate to keep electronics heat and moisture separated from the produce chamber.',
+      title: 'External Electrical Box (ESP32 + 2.4" SPI TFT Display)',
+      desc: 'Mounted outside the insulated crate to keep electronics heat and moisture separated from the produce chamber. Displays 7 live parameters (Grade A–D, Remaining Hours, Temp, RH, Gas, Fan PWM, Pump ON/OFF).',
       live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left'
     });
 
-    // --- 3B. EXTERNAL CLEAR UPRIGHT WATER BOTTLE & TINY WHITE MICRO-PUMP (MOUNTED ON +Z SIDE WALL) ---
+    // --- 3B. EXTERNAL CLEAR UPRIGHT WATER RESERVOIR & PUMP (+Z SIDE WALL) ---
     extBottleGroup = new THREE.Group();
-    const botR = 0.34;
-    const botH = 1.52;
-    const botBaseX = 0.34;
+    const botR = isComm ? 0.42 : 0.34;
+    const botH = isComm ? 1.85 : 1.52;
+    const botBaseX = isComm ? 0.18 : 0.34;
     const botBaseY = FOOT_H + botH / 2 + 0.04;
-    const botBaseZ = BOX_W / 2 + botR + 0.08;
+    const botBaseZ = BOX_W / 2 + botR + (isComm ? 0.12 : 0.08);
     extBottleGroup.position.set(botBaseX, botBaseY, botBaseZ);
     extBottleGroup.userData = { baseX: botBaseX, baseZ: botBaseZ };
     crateGroup.add(extBottleGroup);
 
-    // Clear PET bottle body + tapered shoulder + blue cap + live water level
     const petMat = new THREE.MeshPhysicalMaterial({ color: 0xf0f9ff, roughness: 0.12, metalness: 0.02, transparent: true, opacity: 0.36, depthWrite: false });
     const botBody = new THREE.Mesh(new THREE.CylinderGeometry(botR, botR, botH * 0.78, 22), petMat);
     botBody.position.y = -botH * 0.10;
@@ -861,7 +863,7 @@ function buildCrate() {
     botWater.position.y = -botH * 0.47 + waterFillH / 2;
     extBottleGroup.add(botBody, botShoulder, botCap, botWater);
 
-    // Tiny white micro-pump mounted cleanly beside the bottle
+    // Compact external dosing pump mounted cleanly beside the water tank
     const miniPump = new THREE.Group();
     miniPump.position.set(botR + 0.22, -botH * 0.22, -0.02);
     const mpBody = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.34, 16), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.32, metalness: 0.08 }));
@@ -871,7 +873,7 @@ function buildCrate() {
     miniPump.add(mpBody, mpHead);
     extBottleGroup.add(miniPump);
 
-    // Clean transparent feed tube: bottle cap -> tiny white micro-pump -> into internal M-Cycle plenum
+    // Clean transparent feed tube: reservoir -> pump -> right short-wall M-Cycle manifold
     const tubeMat = new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, roughness: 0.15, transparent: true, opacity: 0.68 });
     const feedCurve1 = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, botH * 0.54, 0),
@@ -887,8 +889,8 @@ function buildCrate() {
     extBottleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(feedCurve2, 18, 0.022, 8, false), tubeMat));
 
     tag(extBottleGroup, {
-      title: 'External Water Bottle & Mini Pump',
-      desc: 'Clear upright external reservoir feeding a compact white micro-pump that supplies the internal M-Cycle evaporative core.',
+      title: 'External Water Reservoir (' + CFG.reservoir_l.toFixed(1) + ' L) & Pump',
+      desc: 'Clear upright external reservoir feeding a compact binary ON/OFF pump that supplies the right short-side M-Cycle evaporative core.',
       live: 'Water level est.: ' + CFG.water_pct.toFixed(0) + '% · Core evap ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h'
     });
 
@@ -899,47 +901,22 @@ function buildCrate() {
     const ebTopY = ebBaseY + ebHeight / 2 + 0.03;
     const wireSolarCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(ebBaseX - 0.22, lidTopY + 0.03, BOX_W * 0.35),
-      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.01, BOX_W / 2 + 0.09),
+      new THREE.Vector3(ebBaseX - 0.22, lidTopY - 0.01, BOX_W / 2 + 0.09 + extRibPad),
       new THREE.Vector3(ebBaseX - 0.22, ebTopY + 0.22, ebBaseZ - 0.02),
       new THREE.Vector3(ebBaseX - 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
     extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSolarCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 })));
     const wireSensCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01),
-      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.16, BOX_W / 2 + 0.10),
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01 + extRibPad),
+      new THREE.Vector3(ebBaseX + 0.22, FOOT_H + BOX_H - 0.16, BOX_W / 2 + 0.10 + extRibPad),
       new THREE.Vector3(ebBaseX + 0.22, ebTopY + 0.20, ebBaseZ - 0.02),
       new THREE.Vector3(ebBaseX + 0.22, ebTopY, ebBaseZ - 0.02)
     ]);
     extWireGroup.add(new THREE.Mesh(new THREE.TubeGeometry(wireSensCurve, 18, 0.018, 8, false), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42 })));
-    // Sealed side-wall grommet for under-lid sensor cable
     const wallGrom = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.06, 12), gromMat);
     wallGrom.rotation.x = Math.PI / 2;
-    wallGrom.position.set(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01);
+    wallGrom.position.set(ebBaseX + 0.22, FOOT_H + BOX_H - 0.08, BOX_W / 2 + 0.01 + extRibPad);
     extWireGroup.add(wallGrom);
-  } else {
-    // Commercial Wholesale Bin lid solar + controller (unchanged)
-    const solarGroup = new THREE.Group(); lidGroup.add(solarGroup);
-    const sFrame = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.46, 0.05, BOX_W * 0.54), new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.72, roughness: 0.25 }));
-    sFrame.position.set(-BOX_L * 0.18, lidT / 2 + 0.03, 0.05);
-    const sCells = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.43, 0.02, BOX_W * 0.50), new THREE.MeshStandardMaterial({ map: makeSolarTexture(), metalness: 0.45, roughness: 0.18 }));
-    sCells.position.set(-BOX_L * 0.18, lidT / 2 + 0.06, 0.05);
-    solarGroup.add(sFrame, sCells);
-    tag(solarGroup, { title: 'Solar + battery array', desc: 'Powers top axial intake fan(s) and external ESP32 edge node.', live: 'Fan draw: ' + CFG.fan_watts.toFixed(1) + ' W (' + CFG.n_fans + ' fan' + (CFG.n_fans > 1 ? 's' : '') + ')' });
-
-    const espGroup = new THREE.Group(); lidGroup.add(espGroup);
-    const elec = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.24, 0.15, BOX_W * 0.28), new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.35 }));
-    elec.position.set(BOX_L * 0.28, lidT / 2 + 0.08, BOX_W * 0.18);
-    const oled = new THREE.Mesh(new THREE.BoxGeometry(BOX_L * 0.11, 0.025, BOX_W * 0.11), new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.7 }));
-    oled.position.set(BOX_L * 0.26, lidT / 2 + 0.16, BOX_W * 0.19);
-    espGroup.add(elec, oled);
-    tag(espGroup, { title: 'External ESP32 + regulator & OLED (outside lid)', desc: 'Mounted outside on top of the insulated lid so electronics heat stays out of the produce chamber.', live: 'Grade ' + CFG.grade + ' · ' + CFG.pred_rem.toFixed(1) + ' h left' });
-
-    const ledGroup = new THREE.Group(); lidGroup.add(ledGroup);
-    [{ dz: -0.14, on: CFG.grade === 'A', col: 0x10b981 }, { dz: 0.0, on: (CFG.grade === 'B' || CFG.grade === 'C'), col: 0xf59e0b }, { dz: 0.14, on: (CFG.grade === 'C' || CFG.grade === 'D'), col: 0xef4444 }].forEach(s => {
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), new THREE.MeshStandardMaterial({ color: s.on ? s.col : 0x8b8577, emissive: s.on ? s.col : 0x000000, emissiveIntensity: s.on ? 1.2 : 0.0, roughness: 0.22 }));
-      m.position.set(BOX_L * 0.36, lidT / 2 + 0.17, BOX_W * 0.19 + s.dz); ledGroup.add(m);
-    });
-    tag(ledGroup, { title: 'Status LEDs (GPIO 25 / 26 / 27)', desc: 'Green = Grade A, yellow = B/C, red = C/D.', live: 'Showing Grade ' + CFG.grade });
   }
 
   // ---------------- 4. M-CYCLE CORE + PARTITION + WATER RESERVOIR + TOP FAN ----------------
@@ -963,195 +940,292 @@ function buildCrate() {
   platesArray = [];
 
   if (IS_SHORT) {
-    // ===== FKT SKETCH LAYOUT: Cooling core on RIGHT short wall (+X), Partition, Water reservoir along top of partition =====
-    const partition = new THREE.Mesh(new THREE.BoxGeometry(0.05, bafH, IN_W - 0.04), baffleMat);
-    partition.position.set(PART_X, UNDERPLATE_Y + bafH / 2, 0);
-    mcycleGroup.add(partition);
-    tag(partition, {
-      title: 'Vertical partition wall (FKT sketch layout)',
-      desc: 'Separates the right short-side M-Cycle cooling core from the left produce cooling space; stops above the bottom plenum so cooled air flows leftward underneath the porous floor.',
-      live: 'Bottom plenum opening: ' + CFG.underplate_height_mm.toFixed(0) + ' mm'
-    });
-
-    // Plates stacked along X from right wall inward toward partition, spanning Z (short wall width 250 mm)
-    for (let i = 0; i < N_PLATES; i++) {
-      const pg = new THREE.Group();
-      const px = CORE_X_RIGHT - i * stepS;
-      pg.position.set(px, coreYMid, CORE_CENTER_Z);
-      pg.userData = { baseX: px, baseZ: CORE_CENTER_Z, index: i };
-      pg.add(new THREE.Mesh(new THREE.BoxGeometry(PLATE_T, CORE_H, CORE_W), alMat));
-      if (i < N_PLATES - 1 && i % 2 === 0) {
-        const padNeg = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), padMat);
-        padNeg.position.set(-(PLATE_T / 2 + padT / 2), 0, 0); pg.add(padNeg);
-      }
-      if (i > 0 && i % 2 === 1) {
-        const padPos = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), padMat);
-        padPos.position.set(PLATE_T / 2 + padT / 2, 0, 0); pg.add(padPos);
-      }
-      // Upper side exhaust vent markers on front & back ends (±Z) of wet channels
-      if (i < N_PLATES - 1 && i % 2 === 0) {
-        const slotMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
-        const slotF = new THREE.Mesh(new THREE.BoxGeometry(stepS * 0.6, CORE_H * 0.22, 0.03), slotMat);
-        slotF.position.set(-stepS / 2, CORE_H * 0.34, CORE_W / 2 + 0.01); pg.add(slotF);
-        const slotB = slotF.clone(); slotB.position.z = -(CORE_W / 2 + 0.01); pg.add(slotB);
-      }
-      mcycleGroup.add(pg); platesArray.push(pg); tag(pg, coreInfo);
-    }
-
-    // 20 mm sealing manifold + plastic support board on top of right-side core
+    // ===== PROTOTYPE-STYLE SHORT-WALL M-CYCLE CORE, BLUNT-END NEEDLES, CURVED FAN HOOD & L-PIPE MANIFOLD =====
+    const isCommShort = CFG.box_mode === 'commercial';
     const coreMidX = CORE_X_RIGHT - STACK_D / 2;
-    const manY = coreYTop + MANIFOLD_H / 2;
-    const manifold = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, MANIFOLD_H, CORE_W + 0.06), hoodMat);
-    manifold.position.set(coreMidX, manY, CORE_CENTER_Z); mcycleGroup.add(manifold);
-    const supportBoard = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.10, 0.04, CORE_W + 0.10), new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5 }));
-    supportBoard.position.set(coreMidX, coreYTop + MANIFOLD_H, CORE_CENTER_Z); mcycleGroup.add(supportBoard);
-    tag(manifold, { title: 'Top manifold & support board (20 mm)', desc: 'Plastic support board with fan cut-out forces 100% of fan discharge down into the short-side M-Cycle dry channels.', live: 'System ΔP: ' + CFG.dp_pa.toFixed(1) + ' Pa' });
 
-    // Horizontal top axial fan(s) on right short-side cooling core
-    const fanSize = Math.min(CORE_W * 0.72 / Math.max(1, CFG.n_fans), Math.max(0.42, CFG.fan_width_mm * MM));
-    const fanY = coreYTop + MANIFOLD_H + FAN_H / 2 + 0.02;
-    for (let f = 0; f < CFG.n_fans; f++) {
-      const frac = CFG.n_fans === 1 ? 0.5 : (f + 0.5) / CFG.n_fans;
-      const fz = (CORE_CENTER_Z - CORE_W / 2) + frac * CORE_W;
-      const fg = new THREE.Group();
-      fg.position.set(coreMidX, fanY, fz);
-      fg.add(new THREE.Mesh(new THREE.BoxGeometry(Math.min(fanSize, STACK_D + 0.12), FAN_H, fanSize), fanMat));
-      const hub = new THREE.Mesh(
-        new THREE.CylinderGeometry(fanSize * 0.34, fanSize * 0.34, FAN_H + 0.02, 18),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.25 })
-      );
-      fg.add(hub);
-      mcycleGroup.add(fg); tag(fg, fanInfo);
-    }
+    if (isCommShort) {
+      // 1. Metallic silver-slate M-Cycle Core with teal AutoCAD edge outlines (mirrors Prototype cadCoreMesh)
+      cadCoreGroup = new THREE.Group();
+      const cadSilverMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.24, metalness: 0.72 });
+      const tealEdgeMat = new THREE.LineBasicMaterial({ color: 0x0f766e, transparent: true, opacity: 0.48 });
+      const wetPadMat = new THREE.MeshStandardMaterial({ color: 0x0d9488, roughness: 0.82, transparent: true, opacity: 0.78 });
 
-    // 20 mm upper plenum hood pulling outside air from upper RIGHT short-wall cut-out into top of fan
-    const upPlenY = fanY + FAN_H / 2 + UPPER_PLENUM_H / 2;
-    const upperHood = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + WALL_TOT + 0.08, UPPER_PLENUM_H, CORE_W + 0.06), hoodMat);
-    upperHood.position.set(BOX_L / 2 - (STACK_D + WALL_TOT) / 2, upPlenY, CORE_CENTER_Z);
-    mcycleGroup.add(upperHood);
-    tag(upperHood, { title: 'Upper intake plenum (20 mm · right short wall)', desc: 'Draws ambient air from the top right short-wall cut-out straight down into the top axial fan.', live: CFG.show_ambient === false ? 'Internal sensor mode (no external probe)' : ('Intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH') });
+      // All 33 (16W/16D) alternating Al plates + cellulose wicking pads visible inside the core housing
+      for (let i = 0; i < N_PLATES; i++) {
+        const px = CORE_X_RIGHT - i * stepS;
+        const plateMesh = new THREE.Mesh(new THREE.BoxGeometry(PLATE_T, CORE_H, CORE_W), cadSilverMat);
+        plateMesh.position.set(px, coreYMid, CORE_CENTER_Z);
+        plateMesh.castShadow = true;
+        cadCoreGroup.add(plateMesh);
+        if (i < N_PLATES - 1 && i % 2 === 0) {
+          const padNeg = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), wetPadMat);
+          padNeg.position.set(px - (PLATE_T / 2 + padT / 2), coreYMid, CORE_CENTER_Z);
+          cadCoreGroup.add(padNeg);
+        }
+        if (i > 0 && i % 2 === 1) {
+          const padPos = new THREE.Mesh(new THREE.BoxGeometry(padT, CORE_H - 0.04, CORE_W - 0.04), wetPadMat);
+          padPos.position.set(px + (PLATE_T / 2 + padT / 2), coreYMid, CORE_CENTER_Z);
+          cadCoreGroup.add(padPos);
+        }
+      }
 
-    // Water tank trough removed (replaced by external L-shaped pipe manifold feed)
-    const resThickX = 0.36;
-    const resH = 0.44;
-    const resSpanZ = CORE_W * 0.84;
-    const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
-    const resX = PART_X - 0.04 - resThickX / 2;
-    const resZCenter = CORE_CENTER_Z + CORE_W * 0.07;
+      // Outer metallic casing walls on left (-X partition face) and front/back (±Z wet sealing faces) + teal CAD wireframe
+      const casingThick = 0.028;
+      const casingLeft = new THREE.Mesh(new THREE.BoxGeometry(casingThick, CORE_H + 0.02, CORE_W + 0.04), cadSilverMat);
+      casingLeft.position.set(CORE_X_LEFT - casingThick / 2, coreYMid, CORE_CENTER_Z);
+      casingLeft.add(new THREE.LineSegments(new THREE.EdgesGeometry(casingLeft.geometry, 25), tealEdgeMat));
+      const casingFront = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.04, CORE_H * 0.78, casingThick), cadSilverMat);
+      casingFront.position.set(coreMidX, coreYMid - CORE_H * 0.11, CORE_CENTER_Z + CORE_W / 2 + casingThick / 2);
+      casingFront.add(new THREE.LineSegments(new THREE.EdgesGeometry(casingFront.geometry, 25), tealEdgeMat));
+      const casingBack = casingFront.clone();
+      casingBack.position.z = CORE_CENTER_Z - CORE_W / 2 - casingThick / 2;
+      cadCoreGroup.add(casingLeft, casingFront, casingBack);
 
-    // 5V Mini Peristaltic Dosing Pump mounted neatly beside rear end of top trough (isolated from fan blast!)
-    const pumpGroup = new THREE.Group();
-    const pumpX = resX;
-    const pumpY = resY + 0.04;
-    const pumpZ = resZCenter - resSpanZ / 2 - 0.22;
-    pumpGroup.position.set(pumpX, pumpY, pumpZ);
-    const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.35, metalness: 0.22 });
-    const pumpMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.22, 18), pumpBodyMat);
-    pumpMotor.rotation.x = Math.PI / 2;
-    pumpMotor.position.z = -0.05;
-    pumpGroup.add(pumpMotor);
-    const pumpHeadShell = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.145, 0.145, 0.10, 20),
-      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55, roughness: 0.15 })
-    );
-    pumpHeadShell.rotation.x = Math.PI / 2;
-    pumpHeadShell.position.z = 0.09;
-    pumpGroup.add(pumpHeadShell);
-    // Internal 3-roller peristaltic rotor (pinches silicone tube shut when OFF -> 0 mL/h night siphon!)
-    pumpRotorGroup = new THREE.Group();
-    pumpRotorGroup.position.z = 0.09;
-    const rotorHub = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 })
-    );
-    rotorHub.rotation.x = Math.PI / 2;
-    pumpRotorGroup.add(rotorHub);
-    for (let r = 0; r < 3; r++) {
-      const ang = (r / 3) * Math.PI * 2;
-      const roller = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.032, 0.032, 0.075, 10),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 })
-      );
-      roller.rotation.x = Math.PI / 2;
-      roller.position.set(Math.cos(ang) * 0.085, Math.sin(ang) * 0.085, 0);
-      pumpRotorGroup.add(roller);
-    }
-    pumpGroup.add(pumpRotorGroup);
-    // Pump status LED (emerald green = ML Auto-Drip active, amber = manual)
-    pumpLedMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(0.032, 10, 8),
-      new THREE.MeshStandardMaterial({
-        color: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b,
-        emissive: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b,
-        emissiveIntensity: 0.9,
-        roughness: 0.2
-      })
-    );
-    pumpLedMesh.position.set(0, 0.155, -0.02);
-    pumpGroup.add(pumpLedMesh);
-    pumpGroup.userData.keepWithCad = true;
-    mcycleGroup.add(pumpGroup);
+      // Crisp teal outer bounding wireframe around full core block
+      const coreFrameGeo = new THREE.BoxGeometry(STACK_D + 0.04, CORE_H + 0.02, CORE_W + 0.05);
+      const coreEdges = new THREE.LineSegments(new THREE.EdgesGeometry(coreFrameGeo, 25), tealEdgeMat);
+      coreEdges.position.set(coreMidX, coreYMid, CORE_CENTER_Z);
+      cadCoreGroup.add(coreEdges);
 
-    // Translucent silicone intake & discharge tubing (trough -> peristaltic pump -> covered top distributor strips)
-    const tubeMat = new THREE.MeshStandardMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.72, roughness: 0.2 });
-    const intakeCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(resX, resY - resH * 0.34, resZCenter - resSpanZ * 0.35),
-      new THREE.Vector3(resX, resY + resH * 0.38, resZCenter - resSpanZ * 0.46),
-      new THREE.Vector3(pumpX, pumpY + 0.02, pumpZ + 0.10),
-    ]);
-    mcycleGroup.add(new THREE.Mesh(new THREE.TubeGeometry(intakeCurve, 16, 0.022, 8, false), tubeMat));
+      // Wet-air exhaust slots (upper front & rear) + rear cylindrical Exhaust Air Plenum Box & Pipe
+      const slotMat = new THREE.MeshBasicMaterial({ color: 0xe11d48 });
+      for (let w = 0; w < N_WET; w++) {
+        const wetX = CORE_X_RIGHT - (w * 2 + 0.5) * stepS;
+        const slotF = new THREE.Mesh(new THREE.BoxGeometry(stepS * 0.55, CORE_H * 0.18, 0.028), slotMat);
+        slotF.position.set(wetX, coreYTop - CORE_H * 0.11, CORE_CENTER_Z + CORE_W / 2 + 0.022);
+        const slotB = slotF.clone();
+        slotB.position.z = CORE_CENTER_Z - CORE_W / 2 - 0.022;
+        cadCoreGroup.add(slotF, slotB);
+      }
+      const exPlenumMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, roughness: 0.36, metalness: 0.30 });
+      const exBox = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.04, CORE_H * 0.24, 0.22), exPlenumMat);
+      exBox.position.set(coreMidX, coreYTop - CORE_H * 0.12, CORE_CENTER_Z - CORE_W / 2 - 0.13);
+      exBox.add(new THREE.LineSegments(new THREE.EdgesGeometry(exBox.geometry, 25), new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.45 })));
+      const exPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.20, 18), cadSilverMat);
+      exPipe.rotation.x = Math.PI / 2;
+      exPipe.position.set(coreMidX, coreYTop - CORE_H * 0.12, CORE_CENTER_Z - CORE_W / 2 - 0.28);
+      cadCoreGroup.add(exBox, exPipe);
 
-    const headerY = coreYTop + 0.045;
-    const zRowA = CORE_CENTER_Z - CORE_W * 0.25; // 60 mm from back edge of 240 mm plate
-    const zRowB = CORE_CENTER_Z + CORE_W * 0.25; // 180 mm from back edge of 240 mm plate
-    const dischargeCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(pumpX + 0.08, pumpY + 0.04, pumpZ + 0.09),
-      new THREE.Vector3(PART_X + 0.02, headerY + 0.08, zRowA - 0.14),
-      new THREE.Vector3(coreMidX, headerY + 0.03, zRowA),
-      new THREE.Vector3(coreMidX, headerY + 0.03, zRowB),
-    ]);
-    const dischargeMesh = new THREE.Mesh(new THREE.TubeGeometry(dischargeCurve, 22, 0.022, 8, false), tubeMat);
-    mcycleGroup.add(dischargeMesh);
-    tag(pumpGroup, {
-      title: '5V Mini Peristaltic Dosing Pump (' + (CFG.ml_auto_drip ? 'ML Auto-Drip ON' : 'Manual Mode') + ')',
-      desc: 'ESP32-pulsed 5V peristaltic pump (~0.80 mL/s). Internal rollers pinch the silicone tube shut when OFF so night-time gravity siphon = 0 mL/h.',
-      live: 'Dosing: ' + CFG.drip_rate_ml_hr.toFixed(1) + ' mL/h (' + CFG.drops_per_min.toFixed(1) + ' drops/min) · Pulse: ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s ON / 5 min'
-    });
-    tag(dischargeMesh, {
-      title: 'Silicone drip feed line (pump → top header)',
-      desc: 'Routes metered water pulses from the 5V peristaltic pump over the partition to the covered distributor headers at 60 mm & 180 mm.',
-      live: 'Pulse: ' + CFG.pump_pulse_sec_5min.toFixed(1) + ' s / 5 min · <0.03 W avg'
-    });
+      // Bottom Product Air Outlet Plenum Frame (routes cold dry-channel air leftward under porous floor)
+      const botPlenFrame = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, 0.06, CORE_W + 0.06), exPlenumMat);
+      botPlenFrame.position.set(coreMidX, coreYBot - 0.03, CORE_CENTER_Z);
+      cadCoreGroup.add(botPlenFrame);
 
-    // Two slim covered distributor header bars (at 60 mm & 180 mm across 240 mm width) + 20 Boiled Cotton Threads (2 per wet channel!)
-    const threadsGroup = new THREE.Group();
-    const headerBarMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, transparent: true, opacity: 0.62, roughness: 0.35 });
-    [zRowA, zRowB].forEach(zPos => {
-      const hBar = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.04, 0.045, 0.055), headerBarMat);
-      hBar.position.set(coreMidX, headerY, zPos);
-      threadsGroup.add(hBar);
-    });
-    const threadMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.92 });
-    const nWetVis = Math.max(1, N_WET);
-    const totalThreadsVis = nWetVis * 2;
-    for (let w = 0; w < nWetVis; w++) {
-      const wetX = CORE_X_RIGHT - (w * 2 + 0.5) * stepS;
-      [zRowA, zRowB].forEach(zPos => {
-        const curve = new THREE.QuadraticBezierCurve3(
-          new THREE.Vector3(wetX - 0.02, headerY + 0.01, zPos),
-          new THREE.Vector3(wetX, headerY - 0.03, zPos),
-          new THREE.Vector3(wetX, coreYTop - 0.24, zPos)
+      mcycleGroup.add(cadCoreGroup);
+      tag(cadCoreGroup, coreInfo);
+
+      // 2. Curved Dark-Slate Transition Manifold Hood + N Detailed Bladed Axial Fans (mirrors Prototype cadFanMesh)
+      cadFanGroup = new THREE.Group();
+      const darkHoodMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.28 });
+      const skyEdgeMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.55 });
+      const hoodH = MANIFOLD_H + FAN_H * 0.72;
+      const hoodBaseY = coreYTop + hoodH / 2 + 0.01;
+
+      // Sculpted diffuser plenum spanning full core width with curved front/back shoulders
+      const fanZoneW = Math.min(CORE_W * 0.76, Math.max(0.65, CFG.n_fans * (Math.min((CORE_W * 0.74) / Math.max(1, CFG.n_fans), CFG.fan_width_mm * MM) + 0.04)));
+      const mainHood = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, hoodH, fanZoneW + 0.14), darkHoodMat);
+      mainHood.position.set(coreMidX, hoodBaseY, CORE_CENTER_Z);
+      mainHood.castShadow = true;
+      mainHood.add(new THREE.LineSegments(new THREE.EdgesGeometry(mainHood.geometry, 24), skyEdgeMat));
+      cadFanGroup.add(mainHood);
+
+      // Sleek lower sealing skirt extending across full CORE_W underneath the twin needle rows
+      const skirtH = MANIFOLD_H * 0.55;
+      const skirtMesh = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, skirtH, CORE_W + 0.05), darkHoodMat);
+      skirtMesh.position.set(coreMidX, coreYTop + skirtH / 2 + 0.005, CORE_CENTER_Z);
+      skirtMesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(skirtMesh.geometry, 24), skyEdgeMat));
+      cadFanGroup.add(skirtMesh);
+
+      // Curved shoulder fillets at front & rear edges of the diffuser hood
+      [-1, 1].forEach(sz => {
+        const curveShoulder = new THREE.Mesh(
+          new THREE.CylinderGeometry(hoodH * 0.48, hoodH * 0.48, STACK_D + 0.05, 16, 1, false, 0, Math.PI),
+          darkHoodMat
         );
-        threadsGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.013, 6, false), threadMat));
+        curveShoulder.rotation.z = Math.PI / 2;
+        curveShoulder.rotation.x = sz > 0 ? 0 : Math.PI;
+        curveShoulder.position.set(coreMidX, coreYTop + hoodH * 0.52, sz * (fanZoneW / 2 + 0.07));
+        cadFanGroup.add(curveShoulder);
+      });
+
+      // N (4 × 12025) Recessed Detailed Bladed Axial Fans mounted flush along top of curved hood
+      const fanSize = Math.min((fanZoneW * 0.94) / Math.max(1, CFG.n_fans), Math.max(0.40, CFG.fan_width_mm * MM));
+      const fanBoxX = Math.min(fanSize, STACK_D + 0.08);
+      const fanTopY = coreYTop + hoodH + 0.03;
+      const bladeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.30, metalness: 0.55 });
+      const hubMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, emissive: 0x0284c7, emissiveIntensity: 0.30, roughness: 0.25 });
+      for (let f = 0; f < CFG.n_fans; f++) {
+        const frac = CFG.n_fans === 1 ? 0.5 : (f + 0.5) / CFG.n_fans;
+        const fz = (CORE_CENTER_Z - fanZoneW / 2) + frac * fanZoneW;
+        const fg = new THREE.Group();
+        fg.position.set(coreMidX, fanTopY, fz);
+        const fFrame = new THREE.Mesh(new THREE.BoxGeometry(fanBoxX, FAN_H * 0.75, fanSize), darkHoodMat);
+        fFrame.add(new THREE.LineSegments(new THREE.EdgesGeometry(fFrame.geometry, 24), skyEdgeMat));
+        fg.add(fFrame);
+        // Circular shroud ring + central motor hub + 7 angled rotor blades
+        const rFan = Math.min(fanBoxX, fanSize) * 0.43;
+        const shroudRing = new THREE.Mesh(new THREE.TorusGeometry(rFan, 0.018, 8, 22), new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.35, metalness: 0.4 }));
+        shroudRing.rotation.x = Math.PI / 2;
+        shroudRing.position.y = FAN_H * 0.38;
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(rFan * 0.34, rFan * 0.34, FAN_H * 0.80, 16), hubMat);
+        fg.add(shroudRing, hub);
+        for (let b = 0; b < 7; b++) {
+          const ang = (b / 7) * Math.PI * 2;
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(rFan * 0.72, 0.014, rFan * 0.28), bladeMat);
+          blade.position.set(Math.cos(ang) * rFan * 0.48, FAN_H * 0.14, Math.sin(ang) * rFan * 0.48);
+          blade.rotation.y = -ang;
+          blade.rotation.x = 0.42;
+          fg.add(blade);
+        }
+        cadFanGroup.add(fg);
+      }
+      mcycleGroup.add(cadFanGroup);
+      tag(cadFanGroup, fanInfo);
+
+      // 3. Twin-Row Upright Blunt-End Water Delivery Needles (2 × N_WET = 32 needles flanking the fan hood, mirrors Prototype cadPortsMesh)
+      cadPortsGroup = new THREE.Group();
+      const needleHubMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.38, metalness: 0.18 });
+      const needleCollarMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.40, metalness: 0.15 });
+      const needleSteelMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 });
+      const threadMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.92 });
+      const zRowA = CORE_CENTER_Z - (fanZoneW / 2 + (CORE_W / 2 - fanZoneW / 2) * 0.56);
+      const zRowB = CORE_CENTER_Z + (fanZoneW / 2 + (CORE_W / 2 - fanZoneW / 2) * 0.56);
+      const needleBaseY = coreYTop + skirtH + 0.01;
+      const needleHubH = 0.24;
+      const totalNeedles = N_WET * 2;
+
+      for (let w = 0; w < N_WET; w++) {
+        const wetX = CORE_X_RIGHT - (w * 2 + 0.5) * stepS;
+        [zRowA, zRowB].forEach(zPos => {
+          // Red base collar + upright amber Luer-lock dosing hub + stainless blunt shaft + cotton thread into wet gap
+          const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.026, 0.055, 10), needleCollarMat);
+          collar.position.set(wetX, needleBaseY + 0.028, zPos);
+          const hubBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.021, needleHubH, 10), needleHubMat);
+          hubBarrel.position.set(wetX, needleBaseY + 0.055 + needleHubH / 2, zPos);
+          const steelShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, skirtH + 0.18, 8), needleSteelMat);
+          steelShaft.position.set(wetX, coreYTop - 0.04, zPos);
+          const threadMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.28, 6), threadMat);
+          threadMesh.position.set(wetX, coreYTop - 0.22, zPos);
+          cadPortsGroup.add(collar, hubBarrel, steelShaft, threadMesh);
+        });
+      }
+      mcycleGroup.add(cadPortsGroup);
+      tag(cadPortsGroup, {
+        title: totalNeedles + ' Blunt-End Water Delivery Needles & Cotton Wicks (2 per wet channel)',
+        desc: 'Twin-row upright blunt-end dosing needles flanking the curved fan hood directly above all ' + N_WET + ' wet channels, feeding boiled cotton capillary threads.',
+        live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h · ' + totalNeedles + ' drip points (binary pump ON/OFF)'
+      });
+
+      // 4. External L-Shaped Ocean-Blue Multi-Tube Water Distribution Pipe Manifold (mirrors Prototype cadPipeMesh)
+      cadPipeGroup = new THREE.Group();
+      const bluePipeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.30, metalness: 0.25, side: THREE.DoubleSide });
+      const pipeTopY = needleBaseY + 0.055 + needleHubH + 0.035;
+
+      // Two ocean-blue header bars capping the front & rear blunt-end needle rows
+      [zRowA, zRowB].forEach(zPos => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(STACK_D + 0.06, 0.055, 0.065), bluePipeMat);
+        rail.position.set(coreMidX, pipeTopY, zPos);
+        rail.add(new THREE.LineSegments(new THREE.EdgesGeometry(rail.geometry, 26), skyEdgeMat));
+        cadPipeGroup.add(rail);
+      });
+      // Connecting cross-header along partition side (-X) joining rear row -> front row -> curving over +Z wall down to external tank
+      const crossPipe = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.055, (zRowB - zRowA) + 0.08), bluePipeMat);
+      crossPipe.position.set(CORE_X_LEFT - 0.03, pipeTopY, CORE_CENTER_Z);
+      crossPipe.add(new THREE.LineSegments(new THREE.EdgesGeometry(crossPipe.geometry, 26), skyEdgeMat));
+      cadPipeGroup.add(crossPipe);
+
+      // Multi-tube L-shaped exterior drop bundle (6 parallel LDPE microtubes curving cleanly over +Z edge down to external plenum/reservoir)
+      const dropZ = BOX_W / 2 + 0.14;
+      const dropYBot = FOOT_H + BOX_H * 0.36;
+      for (let t = 0; t < 6; t++) {
+        const tx = CORE_X_LEFT + 0.04 + (t / 5) * (STACK_D - 0.08);
+        const lCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(tx, pipeTopY, zRowB),
+          new THREE.Vector3(tx, pipeTopY + 0.03, BOX_W / 2 - 0.02),
+          new THREE.Vector3(tx, pipeTopY - 0.04, dropZ),
+          new THREE.Vector3(tx, dropYBot, dropZ),
+        ]);
+        cadPipeGroup.add(new THREE.Mesh(new THREE.TubeGeometry(lCurve, 18, 0.018, 8, false), bluePipeMat));
+      }
+      // Compact cylindrical external distribution plenum bottle mounted beneath the vertical L-drop ribbon
+      const extPlenMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.14, 0.14, 0.42, 16),
+        new THREE.MeshPhysicalMaterial({ color: 0xe0f2fe, roughness: 0.14, transparent: true, opacity: 0.55 })
+      );
+      extPlenMesh.position.set(coreMidX, dropYBot - 0.22, dropZ);
+      cadPipeGroup.add(extPlenMesh);
+
+      mcycleGroup.add(cadPipeGroup);
+      tag(cadPipeGroup, {
+        title: 'L-Shaped Multi-Tube Distribution Manifold & Pressurized Plenum',
+        desc: 'Ocean-blue overhead manifold linking the external ' + CFG.reservoir_l.toFixed(1) + ' L reservoir & pressurized plenum directly to all ' + totalNeedles + ' blunt-end needles.',
+        live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h · Est. tank runtime: ' + (CFG.tank_runtime_hr > 500 ? '>500' : CFG.tank_runtime_hr.toFixed(1)) + ' hrs'
+      });
+    } else {
+      // Prototype procedural fallback (replaced immediately by exact AutoCAD STL meshes in replaceWithExactCadMeshes)
+      const partition = new THREE.Mesh(new THREE.BoxGeometry(0.05, bafH, IN_W - 0.04), baffleMat);
+      partition.position.set(PART_X, UNDERPLATE_Y + bafH / 2, 0);
+      mcycleGroup.add(partition);
+      for (let i = 0; i < N_PLATES; i++) {
+        const pg = new THREE.Group();
+        const px = CORE_X_RIGHT - i * stepS;
+        pg.position.set(px, coreYMid, CORE_CENTER_Z);
+        pg.userData = { baseX: px, baseZ: CORE_CENTER_Z, index: i };
+        pg.add(new THREE.Mesh(new THREE.BoxGeometry(PLATE_T, CORE_H, CORE_W), alMat));
+        mcycleGroup.add(pg); platesArray.push(pg); tag(pg, coreInfo);
+      }
+      const resThickX = 0.36;
+      const resH = 0.44;
+      const resSpanZ = CORE_W * 0.84;
+      const resY = FOOT_H + BOX_H - 0.14 - resH / 2;
+      const resX = PART_X - 0.04 - resThickX / 2;
+      const resZCenter = CORE_CENTER_Z + CORE_W * 0.07;
+
+      const pumpGroup = new THREE.Group();
+      const pumpX = resX;
+      const pumpY = resY + 0.04;
+      const pumpZ = resZCenter - resSpanZ / 2 - 0.22;
+      pumpGroup.position.set(pumpX, pumpY, pumpZ);
+      const pumpBodyMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.35, metalness: 0.22 });
+      const pumpMotor = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.22, 18), pumpBodyMat);
+      pumpMotor.rotation.x = Math.PI / 2;
+      pumpMotor.position.z = -0.05;
+      pumpGroup.add(pumpMotor);
+      const pumpHeadShell = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.145, 0.145, 0.10, 20),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, transparent: true, opacity: 0.55, roughness: 0.15 })
+      );
+      pumpHeadShell.rotation.x = Math.PI / 2;
+      pumpHeadShell.position.z = 0.09;
+      pumpGroup.add(pumpHeadShell);
+      pumpRotorGroup = new THREE.Group();
+      pumpRotorGroup.position.z = 0.09;
+      const rotorHub = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.4 }));
+      rotorHub.rotation.x = Math.PI / 2;
+      pumpRotorGroup.add(rotorHub);
+      for (let r = 0; r < 3; r++) {
+        const ang = (r / 3) * Math.PI * 2;
+        const roller = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.075, 10), new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3 }));
+        roller.rotation.x = Math.PI / 2;
+        roller.position.set(Math.cos(ang) * 0.085, Math.sin(ang) * 0.085, 0);
+        pumpRotorGroup.add(roller);
+      }
+      pumpGroup.add(pumpRotorGroup);
+      pumpLedMesh = new THREE.Mesh(
+        new THREE.SphereGeometry(0.032, 10, 8),
+        new THREE.MeshStandardMaterial({ color: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b, emissive: CFG.ml_auto_drip ? 0x10b981 : 0xf59e0b, emissiveIntensity: 0.9, roughness: 0.2 })
+      );
+      pumpLedMesh.position.set(0, 0.155, -0.02);
+      pumpGroup.add(pumpLedMesh);
+      pumpGroup.userData.keepWithCad = true;
+      mcycleGroup.add(pumpGroup);
+      tag(pumpGroup, {
+        title: '5V/6V Water Pump (Binary ON/OFF Switching)',
+        desc: 'ESP32 humidity-triggered binary ON/OFF water pump feeding the sealed bottle plenum & 20 blunt-end needles.',
+        live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h · Hysteresis: ON ≤78% RH / OFF ≥92% RH'
       });
     }
-    mcycleGroup.add(threadsGroup);
-    const perThreadDpm = CFG.drops_per_min / Math.max(1, totalThreadsVis);
-    tag(threadsGroup, {
-      title: totalThreadsVis + ' Boiled Cotton Wicking Threads (2 per wet channel)',
-      desc: '2–3 mm 100% unbleached cotton cords spaced at 60 mm & 180 mm along the 240 mm plate width (≤60 mm lateral spread) and tucked 30 mm between both 0.4 mm wet cellulose sheets beneath a shielded header.',
-      live: perThreadDpm.toFixed(2) + ' drops/min per thread (1 drop / ' + Math.round(60 / Math.max(0.05, perThreadDpm)) + ' s) · 1.20× evap'
-    });
   } else {
     // ===== COMMERCIAL LONG-WALL LAYOUT: Cooling core along back long wall (-Z) =====
     const baffle = new THREE.Mesh(new THREE.BoxGeometry(IN_L - 0.04, bafH, 0.05), baffleMat);
@@ -1259,18 +1333,7 @@ function buildCrate() {
     floorGroup.add(rail);
   });
 
-  // Wall-mounted sensors for Commercial bin only (Prototype sensors are mounted underneath the lid)
-  if (CFG.box_mode !== 'prototype') {
-    const aht = new THREE.Group(); aht.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.48, prodZMid - prodDepth * 0.14);
-    aht.add(new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.22, 0.18), new THREE.MeshStandardMaterial({ color: 0x0f766e })));
-    floorGroup.add(aht);
-    tag(aht, { title: 'Temperature & Humidity Sensor', desc: 'Inside produce cooling space.', live: CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH' });
-
-    const mq = new THREE.Group(); mq.position.set(prodXMin + 0.04, UNDERPLATE_Y + IN_H * 0.62, prodZMid + prodDepth * 0.14);
-    mq.add(new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.24, 0.20), new THREE.MeshStandardMaterial({ color: 0x1d4ed8 })));
-    floorGroup.add(mq);
-    tag(mq, { title: 'Gas Sensor', desc: 'Headspace volatile spoilage monitor.', live: CFG.gas_now.toFixed(0) + ' ppm' });
-  }
+  // Under-lid AHT20 & MQ-135 sensors are mounted for both Prototype and Commercial layouts above.
 
   // Produce payload visual inside the cooling space (whole banana hands)
   const loadMode = CFG.produce_load_mode || 'full';

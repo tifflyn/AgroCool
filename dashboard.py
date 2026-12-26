@@ -191,18 +191,18 @@ DEFAULT_STATE = {
     "proto_ml_eco_fan": True,
     "proto_pump_on_min": 2,
     "proto_manual_drip_ml_hr": 44.0,
-    # Commercial 480 L bin simulation defaults (1,200x800x680 mm)
-    "comm_n_fans": 3,
+    # Commercial 480 L bin simulation defaults (1,200x800x680 mm, short-wall scaled M-core)
+    "comm_n_fans": 4,
     "comm_fan_model": "12025 12V Axial (120×120×25 mm)",
     "comm_fan_speed": 100,
     "comm_insul_type": "Polyurethane (PU) Foam",
     "comm_wall_insul_mm": 35,
     "comm_lid_insul_mm": 35,
-    "comm_work_split": 40,
-    "comm_n_wet": 10,
-    "comm_pad_w": 520,
-    "comm_pad_l": 460,
-    "comm_gap_mm": 3.5,
+    "comm_work_split": 30,
+    "comm_n_wet": 16,
+    "comm_pad_w": 660,
+    "comm_pad_l": 480,
+    "comm_gap_mm": 3.0,
     "comm_underplate_h": 45,
     "comm_scrubber": True,
     # Shared ROI & OPEX defaults (Net BOM CAPEX excl. tools + 3-item consumables OPEX)
@@ -3685,17 +3685,17 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
     prod_kg, load_mode, load_badge = 140.0, "full", "480 L Bin (140 kg)"
 
     n_fans = int(st.session_state.get("comm_n_fans", 4))
-    fan_model = str(st.session_state.get("comm_fan_model", list(FAN_PRESETS.keys())[0]))
+    fan_model = str(st.session_state.get("comm_fan_model", "12025 12V Axial (120×120×25 mm)"))
     r_pct = int(st.session_state.get("comm_work_split", 30))
-    insul_type = str(st.session_state.get("comm_insul_type", list(INSULATION_PRESETS.keys())[0]))
-    wall_mm = int(st.session_state.get("comm_wall_insul_mm", 40))
-    lid_mm = int(st.session_state.get("comm_lid_insul_mm", 30))
-    fan_spd = int(st.session_state.get("comm_fan_speed", 75))
-    n_wet = int(st.session_state.get("comm_n_wet", 10))
-    pad_w = int(st.session_state.get("comm_pad_w", 600))
-    pad_l = int(st.session_state.get("comm_pad_l", 360))
-    gap_mm = float(st.session_state.get("comm_gap_mm", 4.5))
-    under_h = int(st.session_state.get("comm_underplate_h", 40))
+    insul_type = str(st.session_state.get("comm_insul_type", "Polyurethane (PU) Foam"))
+    wall_mm = int(st.session_state.get("comm_wall_insul_mm", 35))
+    lid_mm = int(st.session_state.get("comm_lid_insul_mm", 35))
+    fan_spd = int(st.session_state.get("comm_fan_speed", 100))
+    n_wet = int(st.session_state.get("comm_n_wet", 16))
+    pad_w = int(st.session_state.get("comm_pad_w", 660))
+    pad_l = int(st.session_state.get("comm_pad_l", 480))
+    gap_mm = float(st.session_state.get("comm_gap_mm", 3.0))
+    under_h = int(st.session_state.get("comm_underplate_h", 45))
     scrub_on = bool(st.session_state.get("comm_scrubber", True))
 
     insul_k = float(INSULATION_PRESETS[insul_type]["k_eff"])
@@ -3704,6 +3704,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         ambient_rh_pct=amb_rh,
         produce_kg=prod_kg,
         produce_load_mode=load_mode,
+        core_orientation="short_wall",
         n_fans=int(n_fans),
         fan_model=fan_model,
         fan_speed_pct=float(fan_spd),
@@ -3713,7 +3714,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         lid_insul_k=insul_k,
         work_split_pct=float(r_pct),
         n_wet_channels=int(n_wet),
-        n_dry_channels=max(3, int(n_wet) - 1),
+        n_dry_channels=int(n_wet),
         pad_width_mm=float(pad_w),
         pad_length_mm=float(pad_l),
         channel_gap_mm=float(gap_mm),
@@ -3770,7 +3771,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
             shell_hdpe_mm=cfg.shell_hdpe_mm,
             insul_title=f"{cfg.wall_insul_mm:.0f} mm {insul_type}",
             insul_desc=f"{INSULATION_PRESETS[insul_type]['label']} on walls/floor ({cfg.wall_insul_mm:.0f} mm) and lid ({cfg.lid_insul_mm:.0f} mm).",
-            core_orientation="long_wall",
+            core_orientation=cfg.core_orientation,
             n_wet_channels=cfg.n_wet_channels,
             n_dry_channels=cfg.n_dry_channels,
             pad_width_mm=cfg.pad_width_mm,
@@ -3813,10 +3814,10 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         r2c3.slider("Lid insulation (mm)", 5, 60, step=5, key="comm_lid_insul_mm")
         r2c4.slider("Fan speed (%)", 20, 100, step=5, key="comm_fan_speed")
 
-        st.markdown('<div style="border-top:1px solid var(--line); margin:10px 0 8px; padding-top:8px; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);">Commercial M-Cycle core sizing (480 L bin · 1,200×800×680 mm Euro-pallet)</div>', unsafe_allow_html=True)
+        st.markdown('<div style="border-top:1px solid var(--line); margin:10px 0 8px; padding-top:8px; font-size:0.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:var(--muted);">Commercial M-Cycle core sizing (480 L bin · 1,200×800×680 mm Euro-pallet · Right Short Wall)</div>', unsafe_allow_html=True)
         m1, m2, m3, m4, m5 = st.columns(5, vertical_alignment="bottom")
-        m1.slider("Wet channels (W)", 4, 18, step=1, key="comm_n_wet")
-        m2.number_input("Core width (mm)", 250, 950, step=20, key="comm_pad_w")
+        m1.slider("Wet channels (W)", 4, 26, step=1, key="comm_n_wet")
+        m2.number_input("Core width (mm)", 250, 720, step=20, key="comm_pad_w")
         m3.number_input("Plate length (mm)", 220, 520, step=20, key="comm_pad_l")
         m4.slider("Plate gap (mm)", 3.0, 8.0, step=0.5, key="comm_gap_mm")
         m5.number_input("Porous floor height (mm)", 25, 80, step=5, key="comm_underplate_h")

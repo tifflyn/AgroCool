@@ -125,18 +125,18 @@
     protoFanSpeed: 65,
     protoPumpOnMin: 2,
 
-    // Commercial 480L Controls
-    commNFans: 3,
+    // Commercial 480L Controls (Scaled Short-Wall M-Core: 16W/16D, 4× 12025 12V fans)
+    commNFans: 4,
     commFanModel: '12025 12V Axial (120×120×25 mm)',
     commFanSpeed: 100,
     commInsulType: 'Polyurethane (PU) Foam',
     commWallInsulMm: 35,
     commLidInsulMm: 35,
-    commWorkSplit: 40,
-    commNWet: 10,
-    commPadW: 520,
-    commPadL: 460,
-    commGapMm: 3.5,
+    commWorkSplit: 30,
+    commNWet: 16,
+    commPadW: 660,
+    commPadL: 480,
+    commGapMm: 3.0,
     commUnderplateH: 45,
     commScrubber: true,
 
@@ -1486,13 +1486,14 @@
       const insK = (P.INSULATION_PRESETS[appState.commInsulType] || P.INSULATION_PRESETS['Polyurethane (PU) Foam']).k_eff;
       cfg = P.makeCommercialConfig({
         ambient_temp_c: appState.ambientRef, ambient_rh_pct: appState.ambientRh,
+        core_orientation: 'short_wall',
         n_fans: appState.commNFans, fan_model: appState.commFanModel, fan_speed_pct: appState.commFanSpeed,
         wall_insul_mm: appState.commWallInsulMm, wall_insul_k: insK,
         lid_insul_mm: appState.commLidInsulMm, lid_insul_k: insK,
-        work_split_pct: appState.commWorkSplit, n_wet_channels: appState.commNWet, n_dry_channels: Math.max(3, appState.commNWet - 1),
+        work_split_pct: appState.commWorkSplit, n_wet_channels: appState.commNWet, n_dry_channels: appState.commNWet,
         pad_width_mm: appState.commPadW, pad_length_mm: appState.commPadL, channel_gap_mm: appState.commGapMm,
-        underplate_height_mm: appState.commUnderplateH, scrubber_mode: appState.commScrubber ? 'passive' : 'off',
-        scrubber_on: appState.commScrubber, baseline_gas_ppm: ctx.gas,
+        underplate_height_mm: appState.commUnderplateH, scrubber_mode: appState.commScrubber ? 'fan_purge' : 'off',
+        scrubber_on: false, baseline_gas_ppm: ctx.gas,
       });
       sim = P.solveMCycleSimulation(cfg);
       sweepRows = P.sweepAirSplit(cfg);
@@ -1563,7 +1564,7 @@
       </details>
     ` : `
       <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
-        <summary>M-Cycle Engineering Controls (Commercial 480L Bin)</summary>
+        <summary>M-Cycle Engineering Controls (Commercial 480L Bin · Short-Wall 16W/16D)</summary>
         <div class="exp-body">
           <div class="grid-3" style="margin-top:8px;">
             <div><label class="field-label">Number of top fans: <strong class="mono">${appState.commNFans}</strong></label><input type="range" class="range-slider" id="cNFans" min="1" max="8" step="1" value="${appState.commNFans}" /></div>
