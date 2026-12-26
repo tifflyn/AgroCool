@@ -225,6 +225,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       <button class="cam-btn" data-cam="top" title="Top airflow"><span class="tx">Top</span></button>
     </div>
     <div class="layer-group">
+      <button id="btnLid" class="tog-btn on" type="button" title="Toggle cooler box lid (box_with_lid.stl / box_no_lid.stl)">Lid</button>
       <div class="layers-wrap">
         <button id="btnLayersMenu" class="tog-btn" type="button" aria-expanded="false">Layers ▾</button>
         <div class="layers-menu" id="layersMenu">
@@ -475,11 +476,12 @@ const CORE_CENTER_Z = 0.0;
 let scene, camera, renderer, controls;
 let crateGroup, shellGroup, insulationGroup, lidGroup, lidInsulMesh, mcycleGroup, floorGroup, produceGroup, scrubberGroup, extBoxGroup, extBottleGroup, extWireGroup;
 let cadCoreGroup = null, cadFanGroup = null, cadPortsGroup = null, cadPipeGroup = null;
+let cadBoxWithLidGroup = null, cadBoxNoLidGroup = null, cadDualMat = null, cadDualMode = false;
 let pumpRotorGroup = null, pumpLedMesh = null;
 let platesArray = [], particleSystem, particleData = [];
 const PARTICLE_COUNT = 460;
 const pickables = [];
-let showShell = true, showInsulation = true, showProduce = true, showAirflow = !isFarmerCompact;
+let showLid = true, showShell = true, showInsulation = true, showProduce = true, showAirflow = !isFarmerCompact;
 let exploded = CFG.exploded_default;
 let targetExplode = exploded ? 1.0 : 0.0;
 let currentExplode = targetExplode;
@@ -1520,6 +1522,14 @@ document.querySelectorAll('.cam-btn').forEach(btn => btn.addEventListener('click
 const btnExplode = document.getElementById('btnExplode');
 if (exploded) btnExplode.classList.add('explode-on');
 btnExplode.addEventListener('click', () => { exploded = !exploded; targetExplode = exploded ? 1.0 : 0.0; btnExplode.classList.toggle('explode-on', exploded); });
+const btnLid = document.getElementById('btnLid');
+if (btnLid) {
+  btnLid.addEventListener('click', () => {
+    showLid = !showLid;
+    btnLid.classList.toggle('on', showLid);
+    btnLid.textContent = showLid ? 'Lid' : 'No Lid';
+  });
+}
 document.getElementById('btnShell').addEventListener('click', e => { showShell = !showShell; e.target.classList.toggle('on', showShell); });
 document.getElementById('btnInsulation').addEventListener('click', e => { showInsulation = !showInsulation; e.target.classList.toggle('insul-on', showInsulation); });
 document.getElementById('btnProduce').addEventListener('click', e => { showProduce = !showProduce; e.target.classList.toggle('on', showProduce); });
@@ -1572,9 +1582,26 @@ function animate(ts) {
   if (extWireGroup) {
     extWireGroup.visible = currentExplode < 0.12 && showShell;
   }
-  if (shellGroup) shellGroup.visible = showShell;
+  if (cadDualMode) {
+    const lidVisible = showLid && !exploded;
+    if (cadBoxWithLidGroup) cadBoxWithLidGroup.visible = lidVisible;
+    if (cadBoxNoLidGroup) cadBoxNoLidGroup.visible = !lidVisible;
+    if (shellGroup) shellGroup.visible = true;
+    if (cadDualMat) {
+      const wantXray = !showShell;
+      if (cadDualMat.transparent !== wantXray) {
+        cadDualMat.transparent = wantXray;
+        cadDualMat.opacity = wantXray ? 0.24 : 1.0;
+        cadDualMat.depthWrite = !wantXray;
+        cadDualMat.needsUpdate = true;
+      }
+    }
+  } else {
+    if (shellGroup) shellGroup.visible = showShell;
+    if (lidGroup) lidGroup.visible = showLid;
+  }
   if (insulationGroup) insulationGroup.visible = showInsulation;
-  if (lidInsulMesh) lidInsulMesh.visible = showInsulation && showShell;
+  if (lidInsulMesh) lidInsulMesh.visible = !cadDualMode && showInsulation && showShell && showLid;
   if (produceGroup) produceGroup.visible = showProduce;
   if (camAnim) {
     camAnim.p = Math.min(1, camAnim.p + dt * 2.5);
@@ -1622,6 +1649,92 @@ async function decodeCadGeo(part) {
 async function replaceWithExactCadMeshes(cadData) {
   try {
     const p = cadData.parts;
+
+    // v2 Dual-STL Integration: exact box_with_lid.stl & box_no_lid.stl
+    if (p.box_with_lid && p.box_no_lid) {
+      const [gWithLid, gNoLid, gFloor] = await Promise.all([
+        decodeCadGeo(p.box_with_lid),
+        decodeCadGeo(p.box_no_lid),
+        p.porous_floor ? decodeCadGeo(p.porous_floor) : Promise.resolve(null),
+      ]);
+
+      while (shellGroup.children.length) shellGroup.remove(shellGroup.children[0]);
+      while (floorGroup.children.length) floorGroup.remove(floorGroup.children[0]);
+      while (mcycleGroup.children.length) mcycleGroup.remove(mcycleGroup.children[0]);
+      platesArray = [];
+      if (extBoxGroup) extBoxGroup.visible = false;
+      if (extBottleGroup) extBottleGroup.visible = false;
+      if (extWireGroup) extWireGroup.visible = false;
+
+      // Default insulation overlay OFF so the exact AutoCAD STL reads cleanly (still toggleable in Layers)
+      showInsulation = false;
+      const btnIns = document.getElementById('btnInsulation');
+      if (btnIns) btnIns.classList.remove('insul-on');
+
+      cadDualMat = new THREE.MeshStandardMaterial({
+        color: 0xeff4f8,
+        roughness: 0.44,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+      });
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.36 });
+
+      // 1. box_with_lid.stl
+      cadBoxWithLidGroup = new THREE.Group();
+      const meshWithLid = new THREE.Mesh(gWithLid, cadDualMat);
+      meshWithLid.castShadow = true;
+      meshWithLid.receiveShadow = true;
+      cadBoxWithLidGroup.add(meshWithLid);
+      cadBoxWithLidGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(gWithLid, 24), edgeMat));
+      tag(meshWithLid, {
+        title: 'AgroCool Prototype Assembly — With Lid (570 × 458 × 338 mm)',
+        desc: 'Exact AutoCAD STL (box_with_lid.stl) with insulated cooler body, split lid, side handles, external cylinder + piping, external heatsink/canister, and internal M-Cycle bay. Toggle "Lid" to open.',
+        live: 'Box ' + CFG.temp_now.toFixed(1) + ' °C · ' + CFG.rh_now.toFixed(0) + '% RH · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
+      });
+      shellGroup.add(cadBoxWithLidGroup);
+
+      // 2. box_no_lid.stl
+      cadBoxNoLidGroup = new THREE.Group();
+      const meshNoLid = new THREE.Mesh(gNoLid, cadDualMat);
+      meshNoLid.castShadow = true;
+      meshNoLid.receiveShadow = true;
+      cadBoxNoLidGroup.add(meshNoLid);
+      cadBoxNoLidGroup.add(new THREE.LineSegments(new THREE.EdgesGeometry(gNoLid, 24), edgeMat));
+      tag(meshNoLid, {
+        title: 'AgroCool Prototype Assembly — Open Interior (570 × 456 × 338 mm)',
+        desc: 'Exact AutoCAD STL (box_no_lid.stl) exposing the internal M-Cycle heat exchanger, divider wall, produce cooling bay, and external fluid/cooling hardware.',
+        live: 'Flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C · Grade ' + CFG.grade
+      });
+      shellGroup.add(cadBoxNoLidGroup);
+
+      // 3. Perforated blue ventilation floor grid inside the produce chamber
+      if (gFloor) {
+        const cadFloorMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.36, metalness: 0.10 });
+        const cadFloorMesh = new THREE.Mesh(gFloor, cadFloorMat);
+        cadFloorMesh.receiveShadow = true;
+        floorGroup.add(cadFloorMesh);
+        floorGroup.add(new THREE.LineSegments(
+          new THREE.EdgesGeometry(gFloor, 35),
+          new THREE.LineBasicMaterial({ color: 0x93c5fd, transparent: true, opacity: 0.45 })
+        ));
+        tag(cadFloorMesh, {
+          title: 'Blue Perforated Ventilation Floor Grid',
+          desc: 'Raised perforated ventilation grid elevating bananas off the base while channeling chilled air evenly upward from the M-Cycle plenum.',
+          live: 'Product flow: ' + CFG.v_prod_ls.toFixed(2) + ' L/s · Supply ' + CFG.supply_temp.toFixed(1) + ' °C'
+        });
+      }
+
+      if (produceGroup) {
+        produceGroup.position.y = 0.08;
+      }
+      if (insulationGroup) {
+        insulationGroup.scale.set(4.95 / BOX_L, 2.95 / BOX_H, 3.35 / BOX_W);
+      }
+
+      cadDualMode = true;
+      return;
+    }
+
     const [gShell, gFloor, gCore, gFan, gPorts, gPipe] = await Promise.all([
       decodeCadGeo(p.shell),
       decodeCadGeo(p.porous_floor),
