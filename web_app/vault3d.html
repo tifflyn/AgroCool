@@ -956,8 +956,6 @@
     }
 
     // ---------------- Parametric Scene Scale ----------------
-    // Normalize longest box dimension to 5.4 Three.js units so both 470 mm and 1,200 mm boxes frame cleanly
-    const MM = 5.4 / CFG.outer_l_mm;
     // Scale Commercial 480 L bin larger in viewport (7.2 units) than Prototype (5.4 / 470 mm -> 6.55 CAD units) while preserving exact 1200:800:680 ratio
     const MM = (CFG.box_mode === 'commercial' ? 7.2 : 5.4) / CFG.outer_l_mm;
     const BOX_L = CFG.outer_l_mm * MM;
@@ -1042,17 +1040,13 @@
 
     function init3D() {
       const container = document.getElementById('canvasContainer');
-      const w = container.clientWidth || 720, h = container.clientHeight || 445;
       const w = container.clientWidth || window.innerWidth || 400, h = container.clientHeight || window.innerHeight || 280;
       const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.innerWidth <= 768);
       scene = new THREE.Scene();
-      camera = new THREE.PerspectiveCamera(38, w / h, 0.1, 100);
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
       camera = new THREE.PerspectiveCamera(38, w / Math.max(1, h), 0.1, 100);
       renderer = new THREE.WebGLRenderer({ antialias: !isMobile, alpha: true, powerPreference: isMobile ? 'default' : 'high-performance' });
       renderer.setSize(w, h);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-      renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
       renderer.shadowMap.enabled = !isMobile; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
@@ -1077,18 +1071,12 @@
       });
       controls.target.set(0, FOOT_H + BOX_H * 0.48 + (isFarmerCompact ? 0 : 0.62), 0);
 
-      const envTex = buildStudioEnvMap(renderer);
-      if (envTex) scene.environment = envTex;
       // Skip PMREMGenerator on mobile GPUs (prevents iOS/Android WebGL shader/float-texture blank canvas)
       if (!isMobile && renderer.capabilities && renderer.capabilities.isWebGL2) {
         const envTex = buildStudioEnvMap(renderer);
         if (envTex) scene.environment = envTex;
       }
 
-      scene.add(new THREE.HemisphereLight(0xffffff, 0xe2e8f0, 0.85));
-      const key = new THREE.DirectionalLight(0xfffdf8, 1.05);
-      key.position.set(8, 14, 9); key.castShadow = true; key.shadow.mapSize.set(512, 512);
-      Object.assign(key.shadow.camera, { near: 2, far: 30, left: -7, right: 7, top: 7, bottom: -7 }); key.shadow.bias = -0.001;
       scene.add(new THREE.HemisphereLight(0xffffff, 0xe2e8f0, isMobile ? 1.08 : 0.85));
       const key = new THREE.DirectionalLight(0xfffdf8, isMobile ? 1.15 : 1.05);
       key.position.set(8, 14, 9);
@@ -1097,8 +1085,6 @@
         Object.assign(key.shadow.camera, { near: 2, far: 30, left: -7, right: 7, top: 7, bottom: -7 }); key.shadow.bias = -0.001;
       }
       scene.add(key);
-      const rim = new THREE.DirectionalLight(0xdbeafe, 0.50); rim.position.set(-8, 6, -6); scene.add(rim);
-      const fill = new THREE.DirectionalLight(0xfef3c7, 0.30); fill.position.set(-5, 4, 8); scene.add(fill);
       const rim = new THREE.DirectionalLight(0xdbeafe, 0.55); rim.position.set(-8, 6, -6); scene.add(rim);
       const fill = new THREE.DirectionalLight(0xfef3c7, 0.36); fill.position.set(-5, 4, 8); scene.add(fill);
 
@@ -1190,18 +1176,16 @@
       });
       document.getElementById('calloutX').addEventListener('click', hideCallout);
 
-      window.addEventListener('resize', () => {
-        const syncContainerSize = () => {
-          const cw = container.clientWidth, ch = container.clientHeight;
-          if (!cw || !ch) return;
-          camera.aspect = cw / ch; camera.updateProjectionMatrix(); renderer.setSize(cw, ch);
-          const ab = document.querySelector('.cam-btn.active'); if (ab) moveCamPill(ab);
-        });
-    };
-    window.addEventListener('resize', syncContainerSize);
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(syncContainerSize).observe(container);
-    }
+      const syncContainerSize = () => {
+        const cw = container.clientWidth, ch = container.clientHeight;
+        if (!cw || !ch) return;
+        camera.aspect = cw / ch; camera.updateProjectionMatrix(); renderer.setSize(cw, ch);
+        const ab = document.querySelector('.cam-btn.active'); if (ab) moveCamPill(ab);
+      };
+      window.addEventListener('resize', syncContainerSize);
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(syncContainerSize).observe(container);
+      }
     }
     function showCallout(info) {
       document.getElementById('coTitle').textContent = info.title;
