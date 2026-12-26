@@ -43,7 +43,7 @@
     CHARACTERISTIC_UUID: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', // NUS TX Notify characteristic
     RX_CHARACTERISTIC_UUID: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', // NUS RX Write characteristic (Web -> ESP32 commands)
     DEFAULT_CRATE_ID: 'crate-01',
-    DEFAULT_BATCH_ID: 'B01_AgroCool',
+    DEFAULT_BATCH_ID: 'B01_Cooled',
   };
 
   const BLE_FILTER_CONFIG = {
@@ -764,7 +764,7 @@
 
     // Primary Decision Hero
     const cd = P.gradeCountdown(dispRem, grade);
-    const shortAction = { A: 'Hold for better price', B: 'Plan sale soon', C: 'Sell today', D: 'Inspect & clear' }[grade] || 'Hold for better price';
+    const shortAction = { A: 'Sell at Grade A · Safe to hold', B: 'Dispatch soon · Local market', C: 'Sell today · Urgent', D: 'Sort out & clear' }[grade] || 'Sell at Grade A · Safe to hold';
     const ledPulse = { A: 'crate-led-green', B: 'crate-led-amber', C: 'crate-led-amber', D: 'crate-led-red' }[grade] || 'crate-led-green';
     const ctrlBadge = isManual
       ? `<span class="intake-badge" style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A;">Fan: ${esc(fanOv)} · Pump: ${esc(pumpOv)}</span>`
@@ -2963,7 +2963,14 @@
       appState.supabaseError = '';
       appState.lastCheckedAt = new Date();
 
-      const filtered = (data || []).filter((r) => !P.LEGACY_SEEDED_BATCH_IDS.has(String(r[CONFIG.COLUMN_MAP.batch_id])));
+      const REAL_TRIAL_START_ISO = '2026-12-25T00:00:00Z';
+      const filtered = (data || []).filter((r) => {
+        const bid = String(r[CONFIG.COLUMN_MAP.batch_id]);
+        if (P.LEGACY_SEEDED_BATCH_IDS.has(bid)) return false;
+        // Skip older pre-trial 2026-12-20 seeded rows for B01_Cooled so only live trial data shows
+        if (bid === 'B01_Cooled' && r.created_at && String(r.created_at) < REAL_TRIAL_START_ISO) return false;
+        return true;
+      });
       if (filtered.length > 0) {
         const latest = filtered[filtered.length - 1];
         const fp = `live:${filtered.length}:${latest.id ?? ''}:${latest.created_at ?? ''}`;

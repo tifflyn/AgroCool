@@ -74,7 +74,7 @@
   };
 
   const LEGACY_SEEDED_BATCH_IDS = new Set([
-    'B01_Cooled', 'B02_Cooled', 'B03_Cooled', 'B04_Ambient', 'B05_Ambient', 'LIVE_Crate01',
+    'B02_Cooled', 'B03_Cooled', 'B04_Ambient', 'B05_Ambient', 'LIVE_Crate01',
   ]);
 
   const OPEN_CRATE_RH = 62.0;

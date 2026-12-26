@@ -128,7 +128,6 @@ DATA_SOURCES = [SRC_LIVE, SRC_UPLOAD]
 
 # Way 2 filter: legacy seeded demo batches hidden by default (kept intact in Supabase)
 LEGACY_SEEDED_BATCH_IDS = {
-    "B01_Cooled",
     "B02_Cooled",
     "B03_Cooled",
     "B04_Ambient",
@@ -2327,11 +2326,11 @@ def render_farmer_overview(df: pd.DataFrame, weights: dict) -> None:
         with hero_r:
             nxt, hrs_to_next = grade_countdown(disp_rem, grade)
             short_action = {
-                "A": "Hold for better price",
-                "B": "Plan sale soon",
-                "C": "Sell today",
-                "D": "Inspect & clear",
-            }.get(grade, "Hold for better price")
+                "A": "Sell at Grade A · Safe to hold",
+                "B": "Dispatch soon · Local market",
+                "C": "Sell today · Urgent",
+                "D": "Sort out & clear",
+            }.get(grade, "Sell at Grade A · Safe to hold")
 
             gt_act = FARMER_GRADE_THEMES.get(grade, FARMER_GRADE_THEMES["A"])
             accent_col = gt_act["primary"]
