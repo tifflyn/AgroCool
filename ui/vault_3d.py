@@ -1768,15 +1768,15 @@ _TEMPLATE = r"""<!DOCTYPE html>
           mcycleGroup.add(cProdPlen);
 
           // Rear Exhaust Air Plenum (hollow rectangular louver frame with 4 slanted plates) & Hollow Exhaust Pipe
-          // Aligned 1:1 to the scaled Prototype CAD shell's built-in back-wall louver & exhaust pipe proportions
+          // Prototype proportions, aligned along X & Y directly to the M-Core's rear (-Z) exhaust air slots
           cadExhaustGroup = new THREE.Group();
           const exhFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.54, metalness: 0.15 });
           const exhPipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.44, metalness: 0.22, side: THREE.DoubleSide });
           const sxC = BOX_L / 570.0;
           const syC = BOX_H / 305.71;
           const szC = BOX_W / 371.91;
-          const exhX = 157.0 * sxC;
-          const exhY = 267.8 * syC;
+          const exhX = coreMidX;
+          const exhY = coreYMid + CORE_H * 0.34;
           const exhZ = -179.7 * szC;
           const exhW = 85.0 * sxC;
           const exhH = 36.6 * syC;
@@ -1800,9 +1800,9 @@ _TEMPLATE = r"""<!DOCTYPE html>
           // 4 slanted horizontal louver plates inside the hollow rectangular opening (45 deg, matching Prototype CAD)
           const slatD = exhD * 0.88;
           const slatT = Math.max(0.012, 1.5 * syC);
-          [257.1, 263.1, 269.1, 275.1].forEach(slatYmm => {
+          [-9.0, -3.0, 3.0, 9.0].forEach(slatOffMm => {
             const slat = new THREE.Mesh(new THREE.BoxGeometry(innerW, slatT, slatD), exhFrameMat);
-            slat.position.set(exhX, slatYmm * syC, exhZ);
+            slat.position.set(exhX, exhY + slatOffMm * syC, exhZ);
             slat.rotation.x = Math.PI / 4;
             cadExhaustGroup.add(slat);
           });
@@ -1822,10 +1822,10 @@ _TEMPLATE = r"""<!DOCTYPE html>
             new THREE.ExtrudeGeometry(pipeShape, { depth: pipeLen, bevelEnabled: false, curveSegments: 32 }),
             exhPipeMat
           );
-          cExhPipe.position.set(155.8 * sxC, 267.7 * syC, pipeZBack);
+          cExhPipe.position.set(exhX, exhY, pipeZBack);
           cadExhaustGroup.add(cExhPipe);
           crateGroup.add(cadExhaustGroup);
-          tag(cadExhaustGroup, { title: 'Exhaust Air Plenum & Hollow Rear Exhaust Pipe', desc: 'Hollow louvered rectangular plenum (4 slanted slats) aligned 1:1 with the hollow rear exhaust cylinder discharging warm saturated working air out the back wall.', live: 'Working split: ' + CFG.work_split_pct + '%' });
+          tag(cadExhaustGroup, { title: 'Exhaust Air Plenum & Hollow Rear Exhaust Pipe', desc: 'Hollow louvered rectangular plenum (4 slanted slats) aligned directly with the M-Core rear exhaust slots and hollow exhaust cylinder discharging warm saturated working air out the back wall.', live: 'Working split: ' + CFG.work_split_pct + '%' });
 
           // Right-wall Supply Air Inlet Louvers (×2) on +X wall
           cadVentsGroup = new THREE.Group();
@@ -2573,6 +2573,24 @@ _TEMPLATE = r"""<!DOCTYPE html>
         // while keeping Commercial's own scaled M-Cycle core (right short wall), N fans, blue perforated floor, produce, & external modules!
         if (CFG.box_mode === 'commercial') {
           const gShellComm = await decodeCadGeo(p.shell);
+          // Remove the old Prototype back-wall louver cutout triangles from the scaled Commercial shell
+          // so only the newly aligned M-Core hollow exhaust plenum & pipe appear on the back wall
+          const sPos = gShellComm.attributes.position;
+          const sIdx = gShellComm.index;
+          if (sPos && sIdx) {
+            const keepIdx = [];
+            const xLo = 113.0 * MM, xHi = 201.0 * MM, yLo = 248.0 * MM, yHi = 288.0 * MM, zLo = -186.5 * MM, zHi = -172.0 * MM;
+            for (let i = 0; i < sIdx.count; i += 3) {
+              const i0 = sIdx.getX(i), i1 = sIdx.getX(i + 1), i2 = sIdx.getX(i + 2);
+              const cx = (sPos.getX(i0) + sPos.getX(i1) + sPos.getX(i2)) / 3;
+              const cy = (sPos.getY(i0) + sPos.getY(i1) + sPos.getY(i2)) / 3;
+              const cz = (sPos.getZ(i0) + sPos.getZ(i1) + sPos.getZ(i2)) / 3;
+              if (cx > xLo && cx < xHi && cy > yLo && cy < yHi && cz > zLo && cz < zHi) continue;
+              keepIdx.push(i0, i1, i2);
+            }
+            gShellComm.setIndex(keepIdx);
+            gShellComm.computeVertexNormals();
+          }
           const sx = BOX_L / (570.0 * MM);
           const sy = BOX_H / (305.71 * MM);
           const sz = BOX_W / (371.91 * MM);
