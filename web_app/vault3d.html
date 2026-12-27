@@ -2448,7 +2448,7 @@
       const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
       currentExplode += (targetExplode - currentExplode) * 0.09;
       if (lidGroup) {
-        const baseLidY = (CFG.cad_meshes && CFG.box_mode === 'prototype') ? (3.06 + 0.04) : (FOOT_H + BOX_H + 0.06);
+        const baseLidY = (CFG.cad_meshes && CFG.box_mode === 'prototype') ? (305.71 * MM + 0.09) : (FOOT_H + BOX_H + 0.06);
         lidGroup.position.y = baseLidY + currentExplode * 1.45;
       }
       if (scrubberGroup) {
@@ -2895,7 +2895,8 @@
           sensorGroup.position.set(-0.22, 0.06, 0.0);
         }
         if (lidGroup) {
-          lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
+          lidGroup.scale.set((570.0 * MM) / BOX_L, 1.0, (371.91 * MM) / BOX_W);
+          lidGroup.position.y = 305.71 * MM + 0.09;
           if (lidGroup.parent !== shellGroup) shellGroup.add(lidGroup);
         }
         const cadShiftZ = (3.72 - BOX_W) / 2;
