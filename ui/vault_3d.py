@@ -1052,12 +1052,12 @@ _TEMPLATE = r"""<!DOCTYPE html>
     function init3D() {
       const container = document.getElementById('canvasContainer');
       const w = container.clientWidth || window.innerWidth || 400, h = container.clientHeight || window.innerHeight || 280;
-      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.innerWidth <= 768);
+      const isMobile = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches && Math.min(window.screen.width || 9999, window.screen.height || 9999) <= 768);
       scene = new THREE.Scene();
       camera = new THREE.PerspectiveCamera(38, w / Math.max(1, h), 0.1, 100);
       renderer = new THREE.WebGLRenderer({ antialias: !isMobile, alpha: true, powerPreference: isMobile ? 'default' : 'high-performance' });
-      renderer.setSize(w, h);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+      renderer.setSize(w, h);
       renderer.shadowMap.enabled = !isMobile; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
       renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); }, false);
@@ -1189,7 +1189,9 @@ _TEMPLATE = r"""<!DOCTYPE html>
       const syncContainerSize = () => {
         const cw = container.clientWidth, ch = container.clientHeight;
         if (!cw || !ch) return;
-        camera.aspect = cw / ch; camera.updateProjectionMatrix(); renderer.setSize(cw, ch);
+        camera.aspect = cw / ch; camera.updateProjectionMatrix();
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
+        renderer.setSize(cw, ch);
         const ab = document.querySelector('.cam-btn.active'); if (ab) moveCamPill(ab);
       };
       window.addEventListener('resize', syncContainerSize);
@@ -1765,16 +1767,65 @@ _TEMPLATE = r"""<!DOCTYPE html>
           cProdPlen.position.set(coreMidX, FLOOR_BASE_Y + PLENUM_BOT * 0.36, CORE_CENTER_Z);
           mcycleGroup.add(cProdPlen);
 
-          // Rear Exhaust Air Plenum & PVC Exhaust Pipe on back-right (-Z) wall
+          // Rear Exhaust Air Plenum (hollow rectangular louver frame with 4 slanted plates) & Hollow Exhaust Pipe
+          // Prototype proportions, aligned along X & Y directly to the M-Core's rear (-Z) exhaust air slots
           cadExhaustGroup = new THREE.Group();
-          const cExhBox = new THREE.Mesh(new THREE.BoxGeometry(STACK_D * 0.65, 0.42, 0.22), new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.54, metalness: 0.15 }));
-          cExhBox.position.set(coreMidX, coreYTop - 0.18, -BOX_W / 2 + WALL_TOT + 0.04);
-          const cExhPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.32, 18), new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.44, metalness: 0.22 }));
-          cExhPipe.rotation.x = Math.PI / 2;
-          cExhPipe.position.set(coreMidX, coreYTop - 0.18, -BOX_W / 2 - 0.10);
-          cadExhaustGroup.add(cExhBox, cExhPipe);
+          const exhFrameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.54, metalness: 0.15 });
+          const exhPipeMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.44, metalness: 0.22, side: THREE.DoubleSide });
+          const sxC = BOX_L / 570.0;
+          const syC = BOX_H / 305.71;
+          const szC = BOX_W / 371.91;
+          const exhX = coreMidX;
+          const exhY = coreYMid + CORE_H * 0.34;
+          const exhZ = -179.7 * szC;
+          const exhW = 85.0 * sxC;
+          const exhH = 36.6 * syC;
+          const exhD = 12.6 * szC;
+          const sideT = 6.0 * sxC;
+          const tbT = 3.5 * syC;
+          const innerW = Math.max(0.05, exhW - 2 * sideT);
+          const innerH = Math.max(0.05, exhH - 2 * tbT);
+
+          // Hollow rectangular frame (4 perimeter bars — open interior matching Prototype louver ratio)
+          const barTop = new THREE.Mesh(new THREE.BoxGeometry(exhW, tbT, exhD), exhFrameMat);
+          barTop.position.set(exhX, exhY + (exhH - tbT) / 2, exhZ);
+          const barBot = new THREE.Mesh(new THREE.BoxGeometry(exhW, tbT, exhD), exhFrameMat);
+          barBot.position.set(exhX, exhY - (exhH - tbT) / 2, exhZ);
+          const barL = new THREE.Mesh(new THREE.BoxGeometry(sideT, innerH, exhD), exhFrameMat);
+          barL.position.set(exhX - (exhW - sideT) / 2, exhY, exhZ);
+          const barR = new THREE.Mesh(new THREE.BoxGeometry(sideT, innerH, exhD), exhFrameMat);
+          barR.position.set(exhX + (exhW - sideT) / 2, exhY, exhZ);
+          cadExhaustGroup.add(barTop, barBot, barL, barR);
+
+          // 4 slanted horizontal louver plates inside the hollow rectangular opening (45 deg, matching Prototype CAD)
+          const slatD = exhD * 0.88;
+          const slatT = Math.max(0.012, 1.5 * syC);
+          [-9.0, -3.0, 3.0, 9.0].forEach(slatOffMm => {
+            const slat = new THREE.Mesh(new THREE.BoxGeometry(innerW, slatT, slatD), exhFrameMat);
+            slat.position.set(exhX, exhY + slatOffMm * syC, exhZ);
+            slat.rotation.x = Math.PI / 4;
+            cadExhaustGroup.add(slat);
+          });
+
+          // Hollow cylindrical exhaust pipe (exact Prototype 14:15 inner/outer radius wall-thickness ratio, open bore)
+          const pipeROut = 15.0 * ((sxC + syC) / 2);
+          const pipeRIn = pipeROut * (14.0 / 15.0);
+          const pipeZBack = -192.0 * szC;
+          const pipeZFront = -148.0 * szC;
+          const pipeLen = pipeZFront - pipeZBack;
+          const pipeShape = new THREE.Shape();
+          pipeShape.absarc(0, 0, pipeROut, 0, Math.PI * 2, false);
+          const pipeHole = new THREE.Path();
+          pipeHole.absarc(0, 0, pipeRIn, 0, Math.PI * 2, true);
+          pipeShape.holes.push(pipeHole);
+          const cExhPipe = new THREE.Mesh(
+            new THREE.ExtrudeGeometry(pipeShape, { depth: pipeLen, bevelEnabled: false, curveSegments: 32 }),
+            exhPipeMat
+          );
+          cExhPipe.position.set(exhX, exhY, pipeZBack);
+          cadExhaustGroup.add(cExhPipe);
           crateGroup.add(cadExhaustGroup);
-          tag(cadExhaustGroup, { title: 'Exhaust Air Plenum & Rear Exhaust Pipe', desc: 'Collects warm saturated working air from the right-side M-Cycle wet channels and discharges it out the back wall.', live: 'Working split: ' + CFG.work_split_pct + '%' });
+          tag(cadExhaustGroup, { title: 'Exhaust Air Plenum & Hollow Rear Exhaust Pipe', desc: 'Hollow louvered rectangular plenum (4 slanted slats) aligned directly with the M-Core rear exhaust slots and hollow exhaust cylinder discharging warm saturated working air out the back wall.', live: 'Working split: ' + CFG.work_split_pct + '%' });
 
           // Right-wall Supply Air Inlet Louvers (×2) on +X wall
           cadVentsGroup = new THREE.Group();
@@ -1787,20 +1838,33 @@ _TEMPLATE = r"""<!DOCTYPE html>
           crateGroup.add(cadVentsGroup);
           tag(cadVentsGroup, { title: 'Supply Air Inlet Louvers (×2)', desc: 'Right-wall louvered ambient air intakes feeding the commercial top axial fan array.', live: 'Ambient intake: ' + CFG.ambient_temp.toFixed(1) + ' °C · ' + CFG.ambient_rh.toFixed(0) + '% RH' });
 
-          // 20 Stainless Steel Blunt-End Needles flanking the fans
+          // 2 × N_WET Stainless Steel Blunt-End Needles placed vertically between left pair (Fans 1–2) & right pair (Fans 3–4)
           const needleMatC = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.92, roughness: 0.18 });
           const collarMatC = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42 });
-          const nNeedles = Math.min(10, Math.max(6, N_WET));
+          const nNeedles = Math.max(1, N_WET);
+          const needleRowsZ = CFG.n_fans >= 4
+            ? [
+                (CORE_CENTER_Z - CORE_W / 2) + (1.0 / CFG.n_fans) * CORE_W,
+                (CORE_CENTER_Z - CORE_W / 2) + ((CFG.n_fans - 1.0) / CFG.n_fans) * CORE_W,
+              ]
+            : [-CORE_W * 0.28, CORE_W * 0.28];
+          const needlesGroupC = new THREE.Group();
           for (let nd = 0; nd < nNeedles; nd++) {
-            const nx = CORE_X_RIGHT - (nd + 0.5) * (STACK_D / nNeedles);
-            [-CORE_W * 0.28, CORE_W * 0.28].forEach(nz => {
-              const col = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.07, 10), collarMatC);
+            const nx = CORE_X_RIGHT - (nd * 2 + 0.5) * stepS;
+            needleRowsZ.forEach(nz => {
+              const col = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.07, 10), collarMatC);
               col.position.set(nx, coreYTop + MANIFOLD_H + 0.08, nz);
-              const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.16, 8), needleMatC);
+              const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.009, 0.18, 8), needleMatC);
               pin.position.set(nx, coreYTop + MANIFOLD_H - 0.02, nz);
-              mcycleGroup.add(col, pin);
+              needlesGroupC.add(col, pin);
             });
           }
+          mcycleGroup.add(needlesGroupC);
+          tag(needlesGroupC, {
+            title: 'Water Delivery Blunt-End Needles (×' + (nNeedles * 2) + ' Stainless Steel)',
+            desc: 'Two vertical rows of blunt-end needles positioned directly between Fan 1–2 (left pair) and Fan 3–4 (right pair) over all ' + nNeedles + ' wet channels.',
+            live: 'Evap: ' + CFG.evap_ml_hr.toFixed(1) + ' mL/h · ' + (nNeedles * 2) + ' drip ports (2 per wet channel)'
+          });
         }
 
         // Procedural fallback trough/pump/threads (only for Prototype fallback if CAD JSON fails)
@@ -2395,7 +2459,7 @@ _TEMPLATE = r"""<!DOCTYPE html>
       const dt = lastTs ? Math.min(0.05, (ts - lastTs) / 1000) : 0.016; lastTs = ts;
       currentExplode += (targetExplode - currentExplode) * 0.09;
       if (lidGroup) {
-        const baseLidY = (CFG.cad_meshes && CFG.box_mode === 'prototype') ? (3.06 + 0.04) : (FOOT_H + BOX_H + 0.06);
+        const baseLidY = (CFG.cad_meshes && CFG.box_mode === 'prototype') ? (305.71 * MM + 0.09) : (FOOT_H + BOX_H + 0.06);
         lidGroup.position.y = baseLidY + currentExplode * 1.45;
       }
       if (scrubberGroup) {
@@ -2509,6 +2573,24 @@ _TEMPLATE = r"""<!DOCTYPE html>
         // while keeping Commercial's own scaled M-Cycle core (right short wall), N fans, blue perforated floor, produce, & external modules!
         if (CFG.box_mode === 'commercial') {
           const gShellComm = await decodeCadGeo(p.shell);
+          // Remove the old Prototype back-wall louver cutout triangles from the scaled Commercial shell
+          // so only the newly aligned M-Core hollow exhaust plenum & pipe appear on the back wall
+          const sPos = gShellComm.attributes.position;
+          const sIdx = gShellComm.index;
+          if (sPos && sIdx) {
+            const keepIdx = [];
+            const xLo = 113.0 * MM, xHi = 201.0 * MM, yLo = 248.0 * MM, yHi = 288.0 * MM, zLo = -186.5 * MM, zHi = -172.0 * MM;
+            for (let i = 0; i < sIdx.count; i += 3) {
+              const i0 = sIdx.getX(i), i1 = sIdx.getX(i + 1), i2 = sIdx.getX(i + 2);
+              const cx = (sPos.getX(i0) + sPos.getX(i1) + sPos.getX(i2)) / 3;
+              const cy = (sPos.getY(i0) + sPos.getY(i1) + sPos.getY(i2)) / 3;
+              const cz = (sPos.getZ(i0) + sPos.getZ(i1) + sPos.getZ(i2)) / 3;
+              if (cx > xLo && cx < xHi && cy > yLo && cy < yHi && cz > zLo && cz < zHi) continue;
+              keepIdx.push(i0, i1, i2);
+            }
+            gShellComm.setIndex(keepIdx);
+            gShellComm.computeVertexNormals();
+          }
           const sx = BOX_L / (570.0 * MM);
           const sy = BOX_H / (305.71 * MM);
           const sz = BOX_W / (371.91 * MM);
@@ -2824,7 +2906,8 @@ _TEMPLATE = r"""<!DOCTYPE html>
           sensorGroup.position.set(-0.22, 0.06, 0.0);
         }
         if (lidGroup) {
-          lidGroup.scale.set(5.70 / BOX_L, 1.0, 3.72 / BOX_W);
+          lidGroup.scale.set((570.0 * MM) / BOX_L, 1.0, (371.91 * MM) / BOX_W);
+          lidGroup.position.y = 305.71 * MM + 0.09;
           if (lidGroup.parent !== shellGroup) shellGroup.add(lidGroup);
         }
         const cadShiftZ = (3.72 - BOX_W) / 2;
