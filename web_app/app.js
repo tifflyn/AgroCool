@@ -72,6 +72,11 @@
     bleStatus: 'disconnected', // 'disconnected' | 'connecting' | 'connected'
     bleDeviceName: '',
     rawBleReading: null,
+    esp32Ack: null,
+    esp32AckAtMs: 0,
+    esp32FanMode: 'auto',      // 'auto' | 'manual'
+    esp32PumpMode: 'auto',     // 'auto' | 'manual'
+    _isDraggingSlider: false,
     lastSent: null,
     lastSentAtMs: 0,
     bleSyncStatus: 'holding',  // 'synced' | 'holding' | 'uploading' | 'error'
@@ -899,19 +904,27 @@
           <div id="farmer3dSlot" style="width:100%; min-height:246px;"></div>
           <div class="micro-tiles">
             <div class="micro-tile">
-              <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Chamber Temp</div>
+              <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Inner Temp</div>
               <div class="micro-tile-val">${t.toFixed(1)}°C</div>
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                 <span class="kpi-badge ${tCls}">${tWord}</span>${tempSpark}
               </div>
+              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${(appState.rawBleReading?.temp_out != null ? appState.rawBleReading.temp_out : appState.ambientRef).toFixed(1)}°C</div>
             </div>
             <div class="micro-tile">
-              <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Humidity</div>
+              <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Inner Humidity</div>
               <div class="micro-tile-val">${rh.toFixed(0)}% <span style="font-family:'Plus Jakarta Sans',sans-serif; font-size:0.95rem; font-weight:700; color:#475569;">RH</span></div>
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                 <span class="kpi-badge ${rhCls}">${rhWord}</span>${rhSpark}
               </div>
+              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${(appState.rawBleReading?.rh_out != null ? appState.rawBleReading.rh_out : appState.ambientRh).toFixed(0)}% RH</div>
             </div>
+          </div>
+          <div class="mono" style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-top:8px; padding:7px 10px; border-radius:10px; background:#F8FAF9; border:1px solid #E2E8E4; font-size:11.5px; color:#334155;">
+            <span>Gas: <strong>${Math.round(ctx.gas)} ppm</strong></span>
+            <span>Thermal: <strong>${ctx.thermal.toFixed(1)} °C·h</strong></span>
+            <span>Battery: <strong>${(appState.rawBleReading?.battery_pct != null ? appState.rawBleReading.battery_pct.toFixed(0) : battPct)}%${appState.rawBleReading?.battery_v != null ? ` (${appState.rawBleReading.battery_v.toFixed(2)}V)` : ''}</strong></span>
+            <span>Solar: <strong style="color:${appState.rawBleReading?.solar_charging ? '#15803D' : '#64748B'};">${appState.rawBleReading?.solar_charging ? 'Charging' : 'Standby'}</strong></span>
           </div>
         </div>
 
@@ -966,20 +979,20 @@
                   <div class="bento-row-ico ${fanOv !== 'Auto' || P.computeGasPurgeActive(ctx.gas) ? 'active-amber' : 'active-green'}">${SVG.fan}</div>
                   <div>
                     <div class="bento-row-title">Fan</div>
-                    <div class="bento-row-sub">${fanOv === 'Auto' ? (P.computeGasPurgeActive(ctx.gas) ? `Gas purge · ${P.computeFanDutyPct(t, rh, ctx.gas)}%` : `Auto · ${P.computeFanDutyPct(t, rh, ctx.gas)}%`) : `${esc(fanOv)} · Manual`}</div>
+                    <div class="bento-row-sub" id="farmerFanRowSub">${fanOv === 'Auto' ? (P.computeGasPurgeActive(ctx.gas) ? `Gas purge · ${appState.rawBleReading?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%` : `Auto · ${appState.rawBleReading?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%`) : `${esc(fanOv)} · Manual`}</div>
                   </div>
                 </div>
                 <div class="popover-wrap auto-w">
                   <button type="button" class="btn btn-tonal" style="min-height:34px; padding:0 12px;" data-pop="popFanCtrl">Fan Control ▾</button>
                   <div class="popover-body drop-up" id="popFanCtrl">
-                    <div style="font-weight:800; font-size:0.86rem; margin-bottom:8px;">Fan Backup: <span class="mono">${fanOv === 'Auto' ? 'Auto' : `Manual (${esc(fanOv)})`}</span></div>
-                    <div style="display:flex; gap:12px; margin-bottom:10px; font-size:13px; font-weight:600;">
-                      <label style="cursor:pointer;"><input type="radio" name="fanMode" value="Auto" ${fanOv === 'Auto' ? 'checked' : ''} /> Auto</label>
-                      <label style="cursor:pointer;"><input type="radio" name="fanMode" value="Manual" ${fanOv !== 'Auto' ? 'checked' : ''} /> Manual</label>
+                    <div style="font-weight:800; font-size:0.86rem; margin-bottom:8px;">Fan Control: <span class="mono" id="fanBackupHdr">${fanOv === 'Auto' ? 'Auto' : `Manual (${esc(fanOv)})`}</span></div>
+                    <div style="display:flex; gap:14px; margin-bottom:10px; font-size:13px; font-weight:600;">
+                      <label style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;"><input type="radio" name="fanMode" value="Auto" ${fanOv === 'Auto' ? 'checked' : ''} /> Auto</label>
+                      <label style="cursor:pointer; display:inline-flex; align-items:center; gap:5px;"><input type="radio" name="fanMode" value="Manual" ${fanOv !== 'Auto' ? 'checked' : ''} /> Manual</label>
                     </div>
-                    <label class="field-label">Fan speed (%): <strong class="mono">${fanPctNum}%</strong></label>
-                    <input type="range" class="range-slider" id="fanManualSlider" min="0" max="100" step="5" value="${fanPctNum}" ${fanOv === 'Auto' ? 'disabled' : ''} />
-                    <div style="font-size:12px; color:#475569; margin-top:6px;">${fanOv === 'Auto' ? 'Managed automatically by the crate.' : `Fan locked to ${fanPctNum}%. Freshness monitoring continues.`}</div>
+                    <label class="field-label">Fan speed (%): <strong class="mono" id="fanManualSliderVal">${fanPctNum}%</strong></label>
+                    <input type="range" class="range-slider" id="fanManualSlider" min="0" max="100" step="1" value="${fanPctNum}" style="touch-action:pan-y; width:100%;" ${fanOv === 'Auto' ? 'disabled' : ''} />
+                    <div id="fanManualStatusTxt" style="font-size:12px; color:#475569; margin-top:6px;">${fanOv === 'Auto' ? 'Managed automatically by ESP32 ML.' : `Fan locked to ${fanPctNum}%. Freshness monitoring continues.`}</div>
                   </div>
                 </div>
               </div>
@@ -990,15 +1003,15 @@
                   <div class="bento-row-ico ${pumpOv === 'Auto' ? 'active-green' : 'active-amber'}">${SVG.droplet}</div>
                   <div>
                     <div class="bento-row-title">Water Pump</div>
-                    <div class="bento-row-sub">${pumpOv === 'Auto' ? `Auto · ${P.computePumpOn(t, rh, false) ? 'ON' : 'Standby'}` : (pumpOv === 'Pump ON' ? 'ON · Manual' : 'OFF · Manual')}</div>
+                    <div class="bento-row-sub" id="farmerPumpRowSub">${pumpOv === 'Auto' ? `Auto · ${(appState.rawBleReading?.pump_on ?? P.computePumpOn(t, rh, false)) ? 'ON' : 'Standby'}` : (pumpOv === 'Pump ON' ? 'ON · Manual' : 'OFF · Manual')}</div>
                   </div>
                 </div>
                 <div class="popover-wrap auto-w">
                   <button type="button" class="btn btn-tonal" style="min-height:34px; padding:0 12px;" data-pop="popPumpCtrl">${pumpOv === 'Pump ON' && rh > 92 ? 'Pump Control ! ▾' : 'Pump Control ▾'}</button>
                   <div class="popover-body drop-up" id="popPumpCtrl">
-                    <div style="font-weight:800; font-size:0.86rem; margin-bottom:8px;">Pump Backup: <span class="mono">${esc(pumpOv)}</span></div>
+                    <div style="font-weight:800; font-size:0.86rem; margin-bottom:8px;">Pump Control: <span class="mono" id="pumpBackupHdr">${esc(pumpOv)}</span></div>
                     <div style="display:flex; gap:10px; margin-bottom:10px; font-size:12.5px; font-weight:600; flex-wrap:wrap;">
-                      ${['Auto', 'Pump ON', 'Pump OFF'].map((opt) => `<label style="cursor:pointer;"><input type="radio" name="pumpMode" value="${opt}" ${pumpOv === opt ? 'checked' : ''} /> ${opt}</label>`).join('')}
+                      ${['Auto', 'Pump ON', 'Pump OFF'].map((opt) => `<label style="cursor:pointer; display:inline-flex; align-items:center; gap:4px;"><input type="radio" name="pumpMode" value="${opt}" ${pumpOv === opt ? 'checked' : ''} /> ${opt}</label>`).join('')}
                     </div>
                     <button type="button" class="btn" style="width:100%; margin-bottom:8px;" data-action="pump-30s">Pump 30s</button>
                     <div style="font-size:12px; color:#475569;">Pump guardrail triggers automatically above 92% RH.</div>
@@ -1007,15 +1020,20 @@
               </div>
 
               ${pumpOv === 'Pump ON' && rh > 92 ? `<div style="font-size:12px; font-weight:700; color:#92400E; background:#FEF3C7; border:1px solid #FDE68A; border-radius:8px; padding:6px 10px;">RH &gt;92% — prolonged pumping may cause condensation.</div>` : ''}
+              <div id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; align-items:center; gap:6px; font-size:11.5px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:8px; padding:5px 9px;">
+                ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
+              </div>
             </div>
           </div>
-          <div class="farmer-bento-foot">
-            ${isManual
-              ? `<button type="button" class="btn" style="width:100%; border-radius:999px; background:#FEF3C7; color:#92400E; border-color:#FCD34D;" data-action="reset-ml-auto">Reset both to Auto</button>`
-              : `<div class="bento-foot-status">
-                  <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:7px; height:7px; border-radius:50%; background:#15803D; display:inline-block;"></span>Auto guardrail active</span>
-                  <span class="mono" style="font-size:11.5px; color:#64748B;">RH ≤ 92%</span>
-                </div>`}
+          <div class="farmer-bento-foot" style="display:flex; flex-direction:column; gap:6px;">
+            <div style="display:flex; gap:6px; width:100%;">
+              <button type="button" class="btn" style="flex:1; border-radius:999px; font-size:12px; background:${isManual ? '#FEF3C7' : '#F0FDF4'}; color:${isManual ? '#92400E' : '#166534'}; border-color:${isManual ? '#FCD34D' : '#86EFAC'};" data-action="reset-ml-auto">Return to Auto ML</button>
+              <button type="button" class="btn" style="flex:1; border-radius:999px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
+            </div>
+            <div class="bento-foot-status">
+              <span style="display:inline-flex; align-items:center; gap:7px;"><span style="width:7px; height:7px; border-radius:50%; background:#15803D; display:inline-block;"></span>Auto guardrail active</span>
+              <span class="mono" style="font-size:11.5px; color:#64748B;">RH ≤ 92%</span>
+            </div>
           </div>
         </div>
 
@@ -1218,20 +1236,90 @@
       appState.farmerGradePreviewRemH = Number(e.target.value);
       renderAll();
     });
+    const fanSlider = document.getElementById('fanManualSlider');
+    const sendFanDebounced = (pct, immediate = false) => {
+      if (bleFanThrottleTimer) { clearTimeout(bleFanThrottleTimer); bleFanThrottleTimer = null; }
+      if (immediate) {
+        sendBleCommand({ fan_duty_pct: pct });
+      } else {
+        bleFanThrottleTimer = setTimeout(() => {
+          bleFanThrottleTimer = null;
+          sendBleCommand({ fan_duty_pct: pct });
+        }, 140);
+      }
+    };
+
     document.querySelectorAll('input[name="fanMode"]').forEach((r) => {
       r.addEventListener('change', () => {
-        appState.farmerFanOverride[activeIdx] = r.value === 'Auto' ? 'Auto' : '60%';
-        renderAll();
+        const isAuto = r.value === 'Auto';
+        const curPct = fanSlider ? Number(fanSlider.value) : 60;
+        appState.farmerFanOverride[activeIdx] = isAuto ? 'Auto' : `${curPct}%`;
+        appState.esp32FanMode = isAuto ? 'auto' : 'manual';
+        appState.protoMlEcoFan = isAuto;
+        if (!isAuto) appState.protoFanSpeed = curPct;
+
+        // Update popover controls IN PLACE (never close popover or destroy slider on phone!)
+        if (fanSlider) fanSlider.disabled = isAuto;
+        const hdr = document.getElementById('fanBackupHdr');
+        if (hdr) hdr.textContent = isAuto ? 'Auto' : `Manual (${curPct}%)`;
+        const st = document.getElementById('fanManualStatusTxt');
+        if (st) st.textContent = isAuto ? 'Managed automatically by ESP32 ML.' : `Fan locked to ${curPct}%. Freshness monitoring continues.`;
+        const sub = document.getElementById('farmerFanRowSub');
+        if (sub) sub.textContent = isAuto ? `Auto · ${appState.rawBleReading?.fan_duty_pct ?? curPct}%` : `${curPct}% · Manual`;
+
+        sendBleCommand(isAuto ? { fan_auto: true } : { fan_duty_pct: curPct });
       });
     });
-    document.getElementById('fanManualSlider')?.addEventListener('input', (e) => {
-      appState.farmerFanOverride[activeIdx] = `${e.target.value}%`;
-      renderAll();
-    });
+
+    if (fanSlider) {
+      const startDrag = () => { appState._isDraggingSlider = true; };
+      const endDrag = () => {
+        appState._isDraggingSlider = false;
+        const pct = Math.max(0, Math.min(100, Math.round(Number(fanSlider.value))));
+        appState.farmerFanOverride[activeIdx] = `${pct}%`;
+        appState.protoMlEcoFan = false;
+        appState.protoFanSpeed = pct;
+        sendFanDebounced(pct, true);
+      };
+      fanSlider.addEventListener('pointerdown', startDrag);
+      fanSlider.addEventListener('touchstart', startDrag, { passive: true });
+      fanSlider.addEventListener('pointerup', endDrag);
+      fanSlider.addEventListener('touchend', endDrag);
+      fanSlider.addEventListener('change', endDrag);
+      fanSlider.addEventListener('input', (e) => {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value))));
+        appState.farmerFanOverride[activeIdx] = `${pct}%`;
+        appState.protoMlEcoFan = false;
+        appState.protoFanSpeed = pct;
+        // Pure in-place DOM update -> 60 FPS smooth dragging on mobile!
+        const valEl = document.getElementById('fanManualSliderVal');
+        if (valEl) valEl.textContent = `${pct}%`;
+        const hdr = document.getElementById('fanBackupHdr');
+        if (hdr) hdr.textContent = `Manual (${pct}%)`;
+        const st = document.getElementById('fanManualStatusTxt');
+        if (st) st.textContent = `Fan locked to ${pct}%. Freshness monitoring continues.`;
+        const sub = document.getElementById('farmerFanRowSub');
+        if (sub) sub.textContent = `${pct}% · Manual`;
+        sendFanDebounced(pct, false);
+      });
+    }
+
     document.querySelectorAll('input[name="pumpMode"]').forEach((r) => {
       r.addEventListener('change', () => {
-        appState.farmerPumpOverride[activeIdx] = r.value;
-        renderAll();
+        const modeVal = r.value;
+        appState.farmerPumpOverride[activeIdx] = modeVal;
+        const isAuto = modeVal === 'Auto';
+        appState.esp32PumpMode = isAuto ? 'auto' : 'manual';
+        appState.protoMlAuto = isAuto;
+        if (!isAuto) appState.protoPumpOnMin = modeVal === 'Pump ON' ? 2 : 0;
+
+        // Update in place (keep popover open on mobile!)
+        const hdr = document.getElementById('pumpBackupHdr');
+        if (hdr) hdr.textContent = modeVal;
+        const sub = document.getElementById('farmerPumpRowSub');
+        if (sub) sub.textContent = isAuto ? `Auto · ${(appState.rawBleReading?.pump_on ? 'ON' : 'Standby')}` : (modeVal === 'Pump ON' ? 'ON · Manual' : 'OFF · Manual');
+
+        sendBleCommand(isAuto ? { pump_auto: true } : { pump_on: modeVal === 'Pump ON' });
       });
     });
 
@@ -1693,8 +1781,70 @@
       `;
     }
 
+    const liveBle = appState.rawBleReading;
+    const mgmtInnerT = Number(liveBle ? liveBle.temp : ctx.temp) || 0;
+    const mgmtInnerRh = Number(liveBle ? liveBle.rh : ctx.rh) || 0;
+    const mgmtOuterT = Number(liveBle?.temp_out != null ? liveBle.temp_out : appState.ambientRef) || 33;
+    const mgmtOuterRh = Number(liveBle?.rh_out != null ? liveBle.rh_out : appState.ambientRh) || 65;
+    const mgmtGas = Number(liveBle ? liveBle.gas : ctx.gas) || 0;
+    const mgmtThermal = Number(liveBle ? liveBle.thermal_hours : ctx.thermal) || 0;
+    const mgmtRem = Number(liveBle ? liveBle.remaining_hours : ctx.pred_rem) || 0;
+    const mgmtGrade = P.classifyGrade(mgmtRem);
+    const mgmtBatPct = Number(liveBle?.battery_pct != null ? liveBle.battery_pct : 75) || 0;
+    const mgmtBatV = liveBle?.battery_v != null && Number.isFinite(Number(liveBle.battery_v)) ? Number(liveBle.battery_v) : null;
+    const mgmtSolar = Boolean(liveBle?.solar_charging);
+    const mgmtFanDuty = appState.protoMlEcoFan ? (liveBle?.fan_duty_pct ?? Math.round(cfg.fan_speed_pct)) : appState.protoFanSpeed;
+    const mgmtPumpOn = appState.protoMlAuto ? (liveBle?.pump_on ?? pumpOnEff) : (appState.protoPumpOnMin > 0);
+
+    const mgmtLiveHwBarHtml = `
+      <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:12px 14px; margin-bottom:12px; box-shadow:0 2px 10px rgba(15,23,42,0.04);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#0F172A;">Live Crate Telemetry &amp; ESP32 Control</span>
+            <span class="kpi-badge ${appState.isBleActive ? 'badge-green' : 'badge-teal'}">${appState.isBleActive ? `BLE Live · ${esc(appState.bleDeviceName || 'AgroCool-Crate01')}` : 'Synced View'}</span>
+            <span id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; font-size:11px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:999px; padding:2px 9px;">
+              ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
+            </span>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="${appState.isBleActive ? 'ble-disconnect' : 'ble-connect'}">${appState.isBleActive ? 'Disconnect BLE' : 'Connect BLE'}</button>
+            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
+            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px; background:#F0FDF4; color:#166534; border-color:#86EFAC;" data-action="reset-ml-auto">Return to Auto ML</button>
+          </div>
+        </div>
+        <div class="mono" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 1fr)); gap:8px; margin-bottom:10px; font-size:12px;">
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">INNER CHAMBER</div><strong>${mgmtInnerT.toFixed(1)}°C · ${mgmtInnerRh.toFixed(0)}% RH</strong></div>
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">OUTER AMBIENT</div><strong>${mgmtOuterT.toFixed(1)}°C · ${mgmtOuterRh.toFixed(0)}% RH</strong></div>
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">GAS · THERMAL</div><strong>${Math.round(mgmtGas)} ppm · ${mgmtThermal.toFixed(1)} °C·h</strong></div>
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">SHELF LIFE</div><strong>Grade ${mgmtGrade} · ${mgmtRem.toFixed(1)} h</strong></div>
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">BATTERY · SOLAR</div><strong>${mgmtBatPct.toFixed(0)}%${mgmtBatV != null ? ` (${mgmtBatV.toFixed(2)}V)` : ''} · ${mgmtSolar ? 'Solar ON' : 'Standby'}</strong></div>
+        </div>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; align-items:center;">
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; margin-bottom:4px;">
+              <span>Fan Speed: <span class="mono" id="mgmtLiveFanVal">${mgmtFanDuty}%</span></span>
+              <span class="kpi-badge ${appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}" id="mgmtLiveFanMode">${appState.protoMlEcoFan ? 'Auto ML' : 'Manual'}</span>
+            </div>
+            <input type="range" class="range-slider" id="mgmtLiveFanSlider" min="0" max="100" step="1" value="${mgmtFanDuty}" style="touch-action:pan-y; width:100%;" />
+          </div>
+          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:12px; font-weight:700;">Water Pump: <span class="mono" id="mgmtLivePumpVal">${mgmtPumpOn ? 'ON' : 'OFF'}</span></div>
+              <div style="font-size:11px; color:#64748B;" id="mgmtLivePumpMode">${appState.protoMlAuto ? 'Auto ML' : 'Manual override'}</div>
+            </div>
+            <div style="display:flex; gap:5px;">
+              <button type="button" class="btn ${appState.protoMlAuto ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="auto">Auto</button>
+              <button type="button" class="btn ${!appState.protoMlAuto && mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="on">ON</button>
+              <button type="button" class="btn ${!appState.protoMlAuto && !mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="off">OFF</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
     root.innerHTML = `
       ${renderMgmtInputStrip(rows, batches, maxIdx)}
+      ${mgmtLiveHwBarHtml}
       ${renderMgmtHeadlineStrip(ctx)}
       ${P.isControlBatch(ctx.batch) ? `<div style="display:inline-flex; align-items:center; gap:8px; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; border-radius:999px; padding:4px 12px; font-size:0.76rem; font-weight:700; margin-bottom:10px;"><span>Viewing Control Batch</span><span>·</span><span>Showing Simulated AgroCool Comparison</span></div>` : ''}
       <div>
@@ -1725,13 +1875,17 @@
       ${subtabHtml}
     `;
 
-    // Mount persistent 3D viewer (zero-reset!)
+    // Mount persistent 3D viewer (zero-reset!) — tallied with live ESP32 readings when connected
     const h3d = window.innerWidth < 640 ? 360 : 625;
     mountVault3D('mgmt3dSlot', isProto ? 'prototype' : 'commercial', h3d, {
-      temp_now: sim.t_chamber_c, rh_now: sim.rh_chamber_pct, gas_now: sim.eff_gas_ppm,
-      pred_rem: kpis.simRem, grade: kpis.simGrade, water_pct: ctx.water_pct, scrubber_pct: ctx.scrubber_pct,
+      temp_now: isProto && liveBle ? mgmtInnerT : sim.t_chamber_c,
+      rh_now: isProto && liveBle ? mgmtInnerRh : sim.rh_chamber_pct,
+      gas_now: isProto && liveBle ? mgmtGas : sim.eff_gas_ppm,
+      pred_rem: isProto && liveBle ? mgmtRem : kpis.simRem,
+      grade: isProto && liveBle ? mgmtGrade : kpis.simGrade,
+      water_pct: ctx.water_pct, scrubber_pct: ctx.scrubber_pct,
       selected_batch: isProto ? `${ctx.batch} (7.5 kg)` : '480 L Bin (140 kg)',
-      ambient_temp: appState.ambientRef, ambient_rh: appState.ambientRh, supply_temp: sim.t_supply_c,
+      ambient_temp: mgmtOuterT, ambient_rh: mgmtOuterRh, supply_temp: sim.t_supply_c,
       vtot_ls: sim.v_total_ls, v_prod_ls: sim.v_product_ls, work_split_pct: Math.round(cfg.work_split_pct),
       scrubber_mode: sim.scrubber_mode, scrubber_gas_reduction_pct: sim.scrubber_gas_reduction_pct,
       viewer_mode: 'full', ui_mode: 'management', show_ambient: true,
@@ -2354,6 +2508,42 @@
     bindNum('cInsul', 'commInsulType');
     bindNum('cWallMm', 'commWallInsulMm');
     bindNum('cFanSpd', 'commFanSpeed');
+
+    // Smooth Management Live Fan Speed Slider (0-100%, zero DOM rebuild mid-drag -> smooth on mobile!)
+    const mSlider = document.getElementById('mgmtLiveFanSlider');
+    if (mSlider) {
+      const idx = appState.farmerCrateIdx || 0;
+      const sendMgmtFan = (pct, immediate = false) => {
+        if (bleFanThrottleTimer) { clearTimeout(bleFanThrottleTimer); bleFanThrottleTimer = null; }
+        if (immediate) sendBleCommand({ fan_duty_pct: pct });
+        else bleFanThrottleTimer = setTimeout(() => { bleFanThrottleTimer = null; sendBleCommand({ fan_duty_pct: pct }); }, 140);
+      };
+      const startD = () => { appState._isDraggingSlider = true; };
+      const endD = () => {
+        appState._isDraggingSlider = false;
+        const pct = Math.max(0, Math.min(100, Math.round(Number(mSlider.value))));
+        appState.protoMlEcoFan = false;
+        appState.protoFanSpeed = pct;
+        appState.farmerFanOverride[idx] = `${pct}%`;
+        sendMgmtFan(pct, true);
+      };
+      mSlider.addEventListener('pointerdown', startD);
+      mSlider.addEventListener('touchstart', startD, { passive: true });
+      mSlider.addEventListener('pointerup', endD);
+      mSlider.addEventListener('touchend', endD);
+      mSlider.addEventListener('change', endD);
+      mSlider.addEventListener('input', (e) => {
+        const pct = Math.max(0, Math.min(100, Math.round(Number(e.target.value))));
+        appState.protoMlEcoFan = false;
+        appState.protoFanSpeed = pct;
+        appState.farmerFanOverride[idx] = `${pct}%`;
+        const vEl = document.getElementById('mgmtLiveFanVal');
+        if (vEl) vEl.textContent = `${pct}%`;
+        const mEl = document.getElementById('mgmtLiveFanMode');
+        if (mEl) { mEl.textContent = 'Manual'; mEl.className = 'kpi-badge badge-amber'; }
+        sendMgmtFan(pct, false);
+      });
+    }
   }
 
   function bindRoiEvents() {
@@ -2519,23 +2709,120 @@
   let bleWakeLock = null;
   let bleRxBuffer = '';
   let bleUploadInFlight = false;
+  let bleWriteQueue = Promise.resolve();
+  let bleFanThrottleTimer = null;
+  let blePump30sTimer = null;
   const bleTextDecoder = new TextDecoder('utf-8');
   const bleTextEncoder = new TextEncoder();
 
-  async function sendBleCommand(payloadObj) {
-    if (!bleRxCharacteristic) return false;
-    try {
-      const encoded = bleTextEncoder.encode(JSON.stringify(payloadObj) + '\n');
-      if (typeof bleRxCharacteristic.writeValueWithoutResponse === 'function') {
-        await bleRxCharacteristic.writeValueWithoutResponse(encoded);
-      } else {
-        await bleRxCharacteristic.writeValue(encoded);
+  function isControlInteractionBusy() {
+    if (appState._isDraggingSlider) return true;
+    const openCtrl = document.querySelector('#popFanCtrl.open, #popPumpCtrl.open, #popNewBatch.open');
+    return Boolean(openCtrl);
+  }
+
+  function sendBleCommand(payloadObj, { notifyIfDisconnected = false } = {}) {
+    const ackEl = document.getElementById('bleAckLiveBadge');
+    if (!bleRxCharacteristic) {
+      if (ackEl) {
+        ackEl.textContent = 'Not connected to BLE — click Connect Bluetooth';
+        ackEl.style.display = 'inline-flex';
       }
-      return true;
-    } catch (err) {
-      console.warn('[BLE] Failed to send command to ESP32:', err);
-      return false;
+      if (notifyIfDisconnected) {
+        showToast('Updated locally — click "Connect Bluetooth" to send to ESP32.');
+      }
+      return Promise.resolve(false);
     }
+    const jsonStr = JSON.stringify(payloadObj) + '\n';
+    const encoded = bleTextEncoder.encode(jsonStr);
+    const CHUNK_SIZE = 20;
+    console.log('[BLE TX]', jsonStr.trim());
+    if (ackEl) {
+      ackEl.textContent = `Sending ${jsonStr.trim()} ...`;
+      ackEl.style.display = 'inline-flex';
+    }
+
+    // Serialize all GATT writes & chunk to <= 20 bytes for iOS Bluefy / Android / Desktop BLE MTU safety
+    const task = bleWriteQueue.then(async () => {
+      if (!bleRxCharacteristic) return false;
+      const props = bleRxCharacteristic.properties || {};
+      const canWriteNoResp = Boolean(props.writeWithoutResponse) && typeof bleRxCharacteristic.writeValueWithoutResponse === 'function';
+      const canWriteWithResp = Boolean(props.write) && typeof bleRxCharacteristic.writeValueWithResponse === 'function';
+      try {
+        for (let offset = 0; offset < encoded.length; offset += CHUNK_SIZE) {
+          const slice = encoded.slice(offset, offset + CHUNK_SIZE);
+          if (canWriteNoResp) {
+            try {
+              await bleRxCharacteristic.writeValueWithoutResponse(slice);
+            } catch (_) {
+              if (canWriteWithResp) await bleRxCharacteristic.writeValueWithResponse(slice);
+              else await bleRxCharacteristic.writeValue(slice);
+            }
+          } else if (canWriteWithResp) {
+            await bleRxCharacteristic.writeValueWithResponse(slice);
+          } else {
+            await bleRxCharacteristic.writeValue(slice);
+          }
+          if (offset + CHUNK_SIZE < encoded.length) {
+            await new Promise((res) => setTimeout(res, 15));
+          }
+        }
+        return true;
+      } catch (err) {
+        console.warn('[BLE] Failed to send command to ESP32:', err);
+        showToast(`BLE send failed: ${err?.message || 'disconnected'}`);
+        return false;
+      }
+    });
+    bleWriteQueue = task.catch(() => false);
+    return task;
+  }
+
+  function handleBleAckPacket(ackObj) {
+    console.log('[BLE RX ACK]', ackObj);
+    appState.esp32Ack = ackObj;
+    appState.esp32AckAtMs = Date.now();
+    const idx = appState.farmerCrateIdx || 0;
+
+    if (ackObj.fan_mode === 'manual' && ackObj.fan_duty_pct != null) {
+      const duty = Math.max(0, Math.min(100, Math.round(Number(ackObj.fan_duty_pct))));
+      appState.esp32FanMode = 'manual';
+      appState.farmerFanOverride[idx] = `${duty}%`;
+      appState.protoMlEcoFan = false;
+      appState.protoFanSpeed = duty;
+    } else if (ackObj.fan_mode === 'auto') {
+      appState.esp32FanMode = 'auto';
+      appState.farmerFanOverride[idx] = 'Auto';
+      appState.protoMlEcoFan = true;
+    }
+
+    if (ackObj.pump_mode === 'manual' && ackObj.pump_on != null) {
+      appState.esp32PumpMode = 'manual';
+      appState.farmerPumpOverride[idx] = ackObj.pump_on ? 'Pump ON' : 'Pump OFF';
+      appState.protoMlAuto = false;
+      appState.protoPumpOnMin = ackObj.pump_on ? 2 : 0;
+    } else if (ackObj.pump_mode === 'auto') {
+      appState.esp32PumpMode = 'auto';
+      appState.farmerPumpOverride[idx] = 'Auto';
+      appState.protoMlAuto = true;
+    }
+
+    if (ackObj.thermal_hours != null && Number.isFinite(Number(ackObj.thermal_hours)) && appState.rawBleReading) {
+      appState.rawBleReading.thermal_hours = +Number(ackObj.thermal_hours).toFixed(2);
+    }
+
+    const fanTxt = `${ackObj.fan_mode || 'auto'} (${ackObj.fan_duty_pct != null ? `${ackObj.fan_duty_pct}%` : '--'})`;
+    const pumpTxt = `${ackObj.pump_mode || 'auto'} (${ackObj.pump_on ? 'ON' : 'OFF'})`;
+    const thTxt = ackObj.thermal_hours != null ? ` · Thermal ${Number(ackObj.thermal_hours).toFixed(1)}°C·h` : '';
+    showToast(`ESP32 Confirmed ✓ Fan: ${fanTxt} · Pump: ${pumpTxt}${thTxt}`);
+
+    const ackEl = document.getElementById('bleAckLiveBadge');
+    if (ackEl) {
+      ackEl.textContent = `ACK ✓ Fan ${fanTxt} · Pump ${pumpTxt}`;
+      ackEl.style.display = 'inline-flex';
+    }
+    updateBleCornerHud();
+    if (!isControlInteractionBusy()) renderAll();
   }
 
   function updateBleCornerHud() {
@@ -2552,12 +2839,12 @@
     const raw = appState.rawBleReading;
     let rawText = 'BLE Raw: Waiting for packet...';
     if (raw) {
-      const tStr = Number.isFinite(raw.temp) ? `${raw.temp.toFixed(1)}°C` : '--°C';
-      const rhStr = Number.isFinite(raw.rh) ? `${raw.rh.toFixed(0)}% RH` : '--% RH';
+      const tStr = Number.isFinite(raw.temp) ? `In ${raw.temp.toFixed(1)}°C/${raw.rh.toFixed(0)}%` : '--';
+      const outStr = Number.isFinite(raw.temp_out) ? ` · Out ${raw.temp_out.toFixed(1)}°C/${Number.isFinite(raw.rh_out) ? raw.rh_out.toFixed(0) + '%' : '--'}` : '';
       const gStr = Number.isFinite(raw.gas) ? `${Math.round(raw.gas)} ppm` : '-- ppm';
       const fStr = raw.fan_duty_pct != null ? `Fan ${raw.fan_duty_pct}%` : (raw.fan_on != null ? `Fan ${raw.fan_on ? 'ON' : 'OFF'}` : 'Fan --');
       const pStr = raw.pump_on != null ? `Pump ${raw.pump_on ? 'ON' : 'OFF'}` : 'Pump --';
-      rawText = `BLE Raw: ${tStr} · ${rhStr} · ${gStr} · ${fStr} · ${pStr}`;
+      rawText = `BLE: ${tStr}${outStr} · ${gStr} · ${fStr} · ${pStr}`;
     }
 
     let pillCls = 'holding';
@@ -2620,12 +2907,16 @@
     const rh = Number(raw.rh ?? raw.RH ?? raw.rh_pct);
     const gas = Number(raw.gas ?? raw.Gas ?? raw.gas_ppm);
     if (!Number.isFinite(temp) || !Number.isFinite(rh) || !Number.isFinite(gas)) return null;
+    const tempOutRaw = raw.temp_out != null ? Number(raw.temp_out) : null;
+    const tempOut = tempOutRaw != null && Number.isFinite(tempOutRaw) ? +tempOutRaw.toFixed(2) : null;
+    const rhOutRaw = raw.rh_out != null ? Number(raw.rh_out) : null;
+    const rhOut = rhOutRaw != null && Number.isFinite(rhOutRaw) ? +Math.min(100, Math.max(0, rhOutRaw)).toFixed(2) : null;
     const thermalHours = Number(raw.thermal_hours ?? raw.Thermal_Hours ?? appState.lastSent?.thermal_hours ?? 0);
     const computedRem = P.predictHours(P.ESP32_WEIGHTS, temp, rh, gas, Number.isFinite(thermalHours) ? thermalHours : 0);
     const remHours = raw.remaining_hours != null && Number.isFinite(Number(raw.remaining_hours))
       ? Math.max(0, Number(raw.remaining_hours))
       : +computedRem.toFixed(2);
-    const grade = P.classifyGrade(computedRem);
+    const grade = P.classifyGrade(remHours);
     const fanDuty = raw.fan_duty_pct != null ? Number(raw.fan_duty_pct) : (raw.fan_on != null ? (raw.fan_on ? 100 : 0) : null);
     const fanOn = raw.fan_on != null ? Boolean(raw.fan_on) : (fanDuty != null ? fanDuty > 0 : null);
     const pumpOn = raw.pump_on != null ? Boolean(raw.pump_on) : null;
@@ -2639,6 +2930,8 @@
       batch_id: String(raw.batch_id || BLE_CONFIG.DEFAULT_BATCH_ID),
       temp: +temp.toFixed(2),
       rh: +Math.min(100, Math.max(0, rh)).toFixed(2),
+      temp_out: tempOut,
+      rh_out: rhOut,
       gas: +Math.max(0, gas).toFixed(1),
       thermal_hours: +(Number.isFinite(thermalHours) ? Math.max(0, thermalHours) : 0).toFixed(2),
       remaining_hours: +remHours.toFixed(2),
@@ -2748,17 +3041,39 @@
   }
 
   async function handleIncomingBlePacket(rawObj, opts = {}) {
+    if (rawObj && rawObj.ack === true) {
+      handleBleAckPacket(rawObj);
+      return { uploaded: false, reason: 'ack', ack: rawObj };
+    }
     const pkt = normalizeBlePacket(rawObj);
     if (!pkt) return { uploaded: false, reason: 'invalid_packet' };
 
-    // Always update raw BLE readout + corner HUD immediately (NEVER touches main dashboard!)
+    // Always update live BLE telemetry + outer ambient readings immediately so Farmer & Management tally!
     appState.rawBleReading = pkt;
+    if (pkt.temp_out != null) appState.ambientRef = pkt.temp_out;
+    if (pkt.rh_out != null) appState.ambientRh = pkt.rh_out;
+    appState.syncedReading = Object.assign({}, appState.syncedReading || {}, pkt);
+    if (appState.isPreviewData) {
+      appState.isPreviewData = false;
+      appState.history = [pkt];
+    } else if (appState.history.length > 0) {
+      const last = appState.history[appState.history.length - 1];
+      if (String(last.batch_id) === String(pkt.batch_id)) {
+        appState.history[appState.history.length - 1] = Object.assign({}, last, pkt);
+      } else {
+        appState.history.push(pkt);
+      }
+    } else {
+      appState.history = [pkt];
+    }
+
     const decision = evaluateBleTrigger(pkt);
 
     if (!decision.shouldUpload) {
       appState.bleSyncStatus = 'holding';
       appState.bleSyncMessage = '';
       updateBleCornerHud();
+      if (!isControlInteractionBusy()) renderAll();
       return { uploaded: false, reason: decision.reason, packet: pkt };
     }
 
@@ -2774,6 +3089,8 @@
     try {
       const inserted = await uploadReadingToSupabase(pkt, opts);
       const syncedRow = Object.assign({}, inserted, {
+        temp_out: pkt.temp_out,
+        rh_out: pkt.rh_out,
         fan_duty_pct: pkt.fan_duty_pct,
         fan_on: pkt.fan_on,
         pump_on: pkt.pump_on,
@@ -2790,8 +3107,11 @@
       appState.bleSyncMessage = '';
       updateBleCornerHud();
 
-      // Option B: update main dashboard ONLY after confirmed Supabase sync!
-      applySyncedReading(syncedRow, { appendHistory: true });
+      if (!isControlInteractionBusy()) {
+        applySyncedReading(syncedRow, { appendHistory: true });
+      } else {
+        appState.syncedReading = syncedRow;
+      }
       return { uploaded: true, reason: decision.reason, row: syncedRow };
     } catch (err) {
       appState.blePendingRetry = true;
@@ -3135,14 +3455,56 @@
       appState.farmerGradePreviewOn = false;
       renderAll();
     } else if (act === 'reset-ml-auto') {
-      const idx = appState.farmerCrateIdx;
+      const idx = appState.farmerCrateIdx || 0;
       appState.farmerFanOverride[idx] = 'Auto';
       appState.farmerPumpOverride[idx] = 'Auto';
+      appState.esp32FanMode = 'auto';
+      appState.esp32PumpMode = 'auto';
+      appState.protoMlEcoFan = true;
+      appState.protoMlAuto = true;
+      sendBleCommand({ mode: 'auto' }).then((sent) => {
+        showToast(sent ? 'Sent {"mode":"auto"} to ESP32 — waiting for ACK.' : 'Returned fan & pump to Auto ML.');
+      });
+      renderAll();
+    } else if (act === 'reset-thermal-hours') {
+      if (appState.rawBleReading) appState.rawBleReading.thermal_hours = 0;
+      sendBleCommand({ reset_thermal: true }).then((sent) => {
+        showToast(sent ? 'Sent {"reset_thermal":true} to ESP32 — waiting for ACK.' : 'Thermal hours reset locally (connect BLE to sync ESP32).');
+      });
+      renderAll();
+    } else if (act === 'mgmt-pump-cmd') {
+      const idx = appState.farmerCrateIdx || 0;
+      if (val === 'auto') {
+        appState.protoMlAuto = true;
+        appState.farmerPumpOverride[idx] = 'Auto';
+        appState.esp32PumpMode = 'auto';
+        sendBleCommand({ pump_auto: true });
+      } else {
+        const turnOn = val === 'on';
+        appState.protoMlAuto = false;
+        appState.protoPumpOnMin = turnOn ? 2 : 0;
+        appState.farmerPumpOverride[idx] = turnOn ? 'Pump ON' : 'Pump OFF';
+        appState.esp32PumpMode = 'manual';
+        sendBleCommand({ pump_on: turnOn });
+      }
       renderAll();
     } else if (act === 'pump-30s') {
+      const idx = appState.farmerCrateIdx || 0;
       const ts = new Date().toTimeString().slice(0, 8);
-      appState.farmerPumpLastPulseAt[appState.farmerCrateIdx] = ts;
-      showToast(`30 s pump pulse triggered at ${ts}`);
+      appState.farmerPumpLastPulseAt[idx] = ts;
+      appState.farmerPumpOverride[idx] = 'Pump ON';
+      appState.protoMlAuto = false;
+      appState.protoPumpOnMin = 2;
+      if (blePump30sTimer) clearTimeout(blePump30sTimer);
+      sendBleCommand({ pump_on: true });
+      blePump30sTimer = setTimeout(() => {
+        blePump30sTimer = null;
+        appState.farmerPumpOverride[idx] = 'Auto';
+        appState.protoMlAuto = true;
+        sendBleCommand({ pump_auto: true });
+        if (!isControlInteractionBusy()) renderAll();
+      }, 30000);
+      showToast(`30 s pump pulse triggered at ${ts} (returns to Auto in 30s)`);
       renderAll();
     } else if (act === 'maint-reset') {
       const idx = appState.farmerCrateIdx;
