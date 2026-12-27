@@ -24,6 +24,9 @@
       gas: 'gas',
       thermal_hours: 'thermal_hours',
       remaining_hours: 'remaining_hours',
+      solar_charging: 'solar_charging',
+      battery_pct: 'battery_pct',
+      battery_v: 'battery_v',
     },
     HISTORY_LIMIT: 2000,
     POLL_INTERVAL_MS: 3000, // 3-second ESP32 telemetry cadence
@@ -38,8 +41,9 @@
     DEVICE_NAME_PREFIX: 'AgroCool',
     SERVICE_UUID: '6e400001-b5a3-f393-e0a9-e50e24dcca9e',        // Nordic UART Service (NUS)
     CHARACTERISTIC_UUID: '6e400003-b5a3-f393-e0a9-e50e24dcca9e', // NUS TX Notify characteristic
+    RX_CHARACTERISTIC_UUID: '6e400002-b5a3-f393-e0a9-e50e24dcca9e', // NUS RX Write characteristic (Web -> ESP32 commands)
     DEFAULT_CRATE_ID: 'crate-01',
-    DEFAULT_BATCH_ID: 'B01_AgroCool',
+    DEFAULT_BATCH_ID: 'B01_Cooled',
   };
 
   const BLE_FILTER_CONFIG = {
@@ -512,6 +516,9 @@
   function mountVault3D(slotId, boxMode, heightPx, payload) {
     _active3dMount = { slotId, boxMode, heightPx, payload };
     const activeFrame = document.getElementById(boxMode === 'commercial' ? 'vault3dCommFrame' : 'vault3dProtoFrame');
+    if (activeFrame && !activeFrame.getAttribute('src') && activeFrame.dataset.src) {
+      activeFrame.setAttribute('src', activeFrame.dataset.src);
+    }
     syncVault3DPosition();
     requestAnimationFrame(syncVault3DPosition);
     setTimeout(syncVault3DPosition, 120);
@@ -757,7 +764,7 @@
 
     // Primary Decision Hero
     const cd = P.gradeCountdown(dispRem, grade);
-    const shortAction = { A: 'Hold for better price', B: 'Plan sale soon', C: 'Sell today', D: 'Inspect & clear' }[grade] || 'Hold for better price';
+    const shortAction = { A: 'Sell at Grade A · Safe to hold', B: 'Dispatch soon · Local market', C: 'Sell today · Urgent', D: 'Sort out & clear' }[grade] || 'Sell at Grade A · Safe to hold';
     const ledPulse = { A: 'crate-led-green', B: 'crate-led-amber', C: 'crate-led-amber', D: 'crate-led-red' }[grade] || 'crate-led-green';
     const ctrlBadge = isManual
       ? `<span class="intake-badge" style="background:#FEF3C7; color:#92400E; border:1px solid #FDE68A;">Fan: ${esc(fanOv)} · Pump: ${esc(pumpOv)}</span>`
@@ -2509,10 +2516,28 @@
   // =========================================================================
   let bleDevice = null;
   let bleCharacteristic = null;
+  let bleRxCharacteristic = null;
   let bleWakeLock = null;
   let bleRxBuffer = '';
   let bleUploadInFlight = false;
   const bleTextDecoder = new TextDecoder('utf-8');
+  const bleTextEncoder = new TextEncoder();
+
+  async function sendBleCommand(payloadObj) {
+    if (!bleRxCharacteristic) return false;
+    try {
+      const encoded = bleTextEncoder.encode(JSON.stringify(payloadObj) + '\n');
+      if (typeof bleRxCharacteristic.writeValueWithoutResponse === 'function') {
+        await bleRxCharacteristic.writeValueWithoutResponse(encoded);
+      } else {
+        await bleRxCharacteristic.writeValue(encoded);
+      }
+      return true;
+    } catch (err) {
+      console.warn('[BLE] Failed to send command to ESP32:', err);
+      return false;
+    }
+  }
 
   function updateBleCornerHud() {
     const corner = document.getElementById('ble-status-corner');
@@ -2605,6 +2630,11 @@
     const fanDuty = raw.fan_duty_pct != null ? Number(raw.fan_duty_pct) : (raw.fan_on != null ? (raw.fan_on ? 100 : 0) : null);
     const fanOn = raw.fan_on != null ? Boolean(raw.fan_on) : (fanDuty != null ? fanDuty > 0 : null);
     const pumpOn = raw.pump_on != null ? Boolean(raw.pump_on) : null;
+    const solarCharging = raw.solar_charging != null ? Boolean(raw.solar_charging) : null;
+    const batPctRaw = raw.battery_pct != null ? Number(raw.battery_pct) : null;
+    const batteryPct = batPctRaw != null && Number.isFinite(batPctRaw) ? +Math.min(100, Math.max(0, batPctRaw)).toFixed(1) : null;
+    const batVRaw = raw.battery_v != null ? Number(raw.battery_v) : null;
+    const batteryV = batVRaw != null && Number.isFinite(batVRaw) && batVRaw >= 0 ? +batVRaw.toFixed(2) : null;
     return {
       crate_id: String(raw.crate_id || BLE_CONFIG.DEFAULT_CRATE_ID),
       batch_id: String(raw.batch_id || BLE_CONFIG.DEFAULT_BATCH_ID),
@@ -2617,6 +2647,9 @@
       fan_duty_pct: fanDuty,
       fan_on: fanOn,
       pump_on: pumpOn,
+      solar_charging: solarCharging,
+      battery_pct: batteryPct,
+      battery_v: batteryV,
       created_at: raw.created_at || new Date().toISOString(),
     };
   }
@@ -2685,6 +2718,15 @@
       [CONFIG.COLUMN_MAP.thermal_hours]: pkt.thermal_hours,
       [CONFIG.COLUMN_MAP.remaining_hours]: pkt.remaining_hours,
     };
+    if (pkt.solar_charging !== null && pkt.solar_charging !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.solar_charging] = pkt.solar_charging;
+    }
+    if (pkt.battery_pct !== null && pkt.battery_pct !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.battery_pct] = pkt.battery_pct;
+    }
+    if (pkt.battery_v !== null && pkt.battery_v !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.battery_v] = pkt.battery_v;
+    }
 
     if (dryRunLocal) {
       return Object.assign({ id: `local-${Date.now()}`, created_at: pkt.created_at }, dbPayload);
@@ -2737,6 +2779,9 @@
         fan_on: pkt.fan_on,
         pump_on: pkt.pump_on,
         predicted_grade: pkt.predicted_grade,
+        solar_charging: inserted.solar_charging ?? pkt.solar_charging,
+        battery_pct: inserted.battery_pct ?? pkt.battery_pct,
+        battery_v: inserted.battery_v ?? pkt.battery_v,
       });
       recordUploadedEcho(syncedRow);
       appState.lastSent = syncedRow;
@@ -2802,6 +2847,7 @@
     appState.bleStatus = 'disconnected';
     appState.bleDeviceName = '';
     bleCharacteristic = null;
+    bleRxCharacteristic = null;
     bleRxBuffer = '';
     releaseBleWakeLock();
     updateBleCornerHud();
@@ -2827,6 +2873,11 @@
       const service = await server.getPrimaryService(BLE_CONFIG.SERVICE_UUID);
       const char = await service.getCharacteristic(BLE_CONFIG.CHARACTERISTIC_UUID);
       bleCharacteristic = char;
+      try {
+        bleRxCharacteristic = await service.getCharacteristic(BLE_CONFIG.RX_CHARACTERISTIC_UUID);
+      } catch (_) {
+        bleRxCharacteristic = null;
+      }
       await char.startNotifications();
       char.addEventListener('characteristicvaluechanged', onBleCharacteristicValueChanged);
 
@@ -2882,6 +2933,7 @@
     applySyncedReading,
     connectBluetooth,
     disconnectBluetooth,
+    sendBleCommand,
     simulateBlePacket: window.simulateBlePacket,
   };
 
@@ -2912,7 +2964,14 @@
       appState.supabaseError = '';
       appState.lastCheckedAt = new Date();
 
-      const filtered = (data || []).filter((r) => !P.LEGACY_SEEDED_BATCH_IDS.has(String(r[CONFIG.COLUMN_MAP.batch_id])));
+      const REAL_TRIAL_START_ISO = '2026-12-25T00:00:00Z';
+      const filtered = (data || []).filter((r) => {
+        const bid = String(r[CONFIG.COLUMN_MAP.batch_id]);
+        if (P.LEGACY_SEEDED_BATCH_IDS.has(bid)) return false;
+        // Skip older pre-trial 2026-12-20 seeded rows for B01_Cooled so only live trial data shows
+        if (bid === 'B01_Cooled' && r.created_at && String(r.created_at) < REAL_TRIAL_START_ISO) return false;
+        return true;
+      });
       if (filtered.length > 0) {
         const latest = filtered[filtered.length - 1];
         const fp = `live:${filtered.length}:${latest.id ?? ''}:${latest.created_at ?? ''}`;
@@ -3098,12 +3157,23 @@
       const fruit = (document.getElementById('nbFruit')?.value || 'Banana').trim() || 'Banana';
       const kg = Math.max(0.1, Number(document.getElementById('nbWeight')?.value || 7.5));
       const intake = document.querySelector('input[name="nbIntake"]:checked')?.value || 'fresh';
+      const initialThermalHours = intake === 'day_old' ? 740.0 : 0.0;
       const list = appState.farmerAddedCrates[appState.farmerPageMode];
       const nextN = buildFarmerCrates(getActiveRows()).crates.length + 1;
-      list.push({ batch_id: `B${String(nextN).padStart(2, '0')}_${fruit.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12) || 'Batch'}`, fruit, weight_kg: kg, intake_mode: intake, created_at: new Date().toISOString() });
+      const newBatchId = `B${String(nextN).padStart(2, '0')}_${fruit.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12) || 'Batch'}`;
+      list.push({ batch_id: newBatchId, fruit, weight_kg: kg, intake_mode: intake, initial_thermal_hours: initialThermalHours, created_at: new Date().toISOString() });
       appState.farmerCrateIdx = nextN - 1;
       appState.farmerGradeFilter = 'all';
-      showToast(`Added Crate ${String(nextN).padStart(2, '0')} · ${fruit} (${kg.toFixed(1)} kg)`);
+      sendBleCommand({
+        cmd: 'reset_batch',
+        batch_id: newBatchId,
+        initial_thermal_hours: initialThermalHours,
+      }).then((sent) => {
+        if (sent) {
+          showToast(`ESP32 ThermalTracker reset to ${initialThermalHours.toFixed(0)} °C·h for ${newBatchId}`);
+        }
+      });
+      showToast(`Added Crate ${String(nextN).padStart(2, '0')} · ${fruit} (${kg.toFixed(1)} kg, ${initialThermalHours.toFixed(0)} °C·h)`);
       renderAll();
     } else if (act === 'clear-added-crates') {
       appState.farmerAddedCrates[appState.farmerPageMode] = [];
@@ -3128,6 +3198,14 @@
         showToast(`Partial sale recorded: ${soldKg.toFixed(1)} kg for RM ${amt.toFixed(2)} (${remKg.toFixed(1)} kg remaining)`);
       } else {
         appState[appState._activeEmptyKey][sel.orig_idx] = true;
+        sendBleCommand({
+          cmd: 'mark_sold',
+          batch_id: sel.ctx.batch,
+        }).then((sent) => {
+          if (sent) {
+            showToast(`ESP32 batch ${sel.ctx.batch} marked sold (thermal tracking paused).`);
+          }
+        });
         showToast(`Sale recorded: ${soldKg.toFixed(1)} kg for RM ${amt.toFixed(2)}`);
       }
       closeModal();

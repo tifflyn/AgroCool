@@ -15,6 +15,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 
 #include "model_weights.h"
 
@@ -180,15 +182,18 @@ inline MlOutput runInference(const SensorInput& in, bool prev_pump_on, bool prev
 // Thermal Exposure Accumulator (Exact Python Parity + Optional ESP32 NVS Save)
 // ----------------------------------------------------------------------------
 // Formula: thermal_hours += temp_c * (dt_ms / 3600000.0f)
-// Throttles NVS writes (default every 15 minutes) to avoid ESP32 flash wear.
+// Saves to ESP32 NVS Flash every 3 seconds (3000 ms) by default.
+// Accumulates while batch_active_ is true, and pauses when markSold() is called
+// until resetBatch() starts the next batch.
 class ThermalTracker {
 public:
-    explicit ThermalTracker(uint32_t nvs_save_interval_ms = 900000UL)
+    explicit ThermalTracker(uint32_t nvs_save_interval_ms = 3000UL)
         : thermal_hours_(0.0f),
           last_update_ms_(0),
           last_save_ms_(0),
           save_interval_ms_(nvs_save_interval_ms),
           has_prev_time_(false),
+          batch_active_(true),
           nvs_enabled_(false) {}
 
     void begin(const char* nvs_namespace = "agrocool_ml") {
@@ -199,6 +204,7 @@ public:
             if (isFiniteFloat(saved) && saved >= 0.0f) {
                 thermal_hours_ = saved;
             }
+            batch_active_ = prefs_.getBool("batch_active", true);
         }
 #else
         (void)nvs_namespace;
@@ -208,7 +214,12 @@ public:
 
     // Call periodically with chamber temp (degC) and millis().
     // Automatically handles uint32_t millis() wraparound.
+    // Pauses accumulation if the batch has been marked as sold.
     float update(float temp_c, uint32_t now_ms) {
+        if (!batch_active_) {
+            last_update_ms_ = now_ms;
+            return thermal_hours_;
+        }
         if (!isFiniteFloat(temp_c) || temp_c < -10.0f || temp_c > 85.0f) {
             return thermal_hours_;
         }
@@ -241,18 +252,31 @@ public:
         return thermal_hours_;
     }
 
+    bool isBatchActive() const {
+        return batch_active_;
+    }
+
     void setThermalHours(float hours) {
         if (isFiniteFloat(hours) && hours >= 0.0f) {
             thermal_hours_ = hours;
         }
     }
 
-    // Call when starting a new produce batch (e.g., 0.0f for freshly picked,
+    // Call when farmer clicks "Start New Batch" (e.g., 0.0f for freshly picked,
     // or 740.0f for 1-day-old produce with prior ambient exposure).
     void resetBatch(float initial_thermal_hours = 0.0f) {
         thermal_hours_ = (isFiniteFloat(initial_thermal_hours) && initial_thermal_hours >= 0.0f)
                        ? initial_thermal_hours
                        : 0.0f;
+        batch_active_  = true;
+        has_prev_time_ = false;
+        saveNow();
+    }
+
+    // Call when farmer marks the batch as sold; freezes thermal_hours accumulation
+    // until resetBatch() is invoked for the next harvest.
+    void markSold() {
+        batch_active_  = false;
         has_prev_time_ = false;
         saveNow();
     }
@@ -261,6 +285,7 @@ public:
 #if defined(ESP32) && defined(ARDUINO)
         if (nvs_enabled_) {
             prefs_.putFloat("thermal_hrs", thermal_hours_);
+            prefs_.putBool("batch_active", batch_active_);
         }
 #endif
     }
@@ -271,11 +296,55 @@ private:
     uint32_t last_save_ms_;
     uint32_t save_interval_ms_;
     bool     has_prev_time_;
+    bool     batch_active_;
     bool     nvs_enabled_;
 #if defined(ESP32) && defined(ARDUINO)
     Preferences prefs_;
 #endif
 };
+
+// ----------------------------------------------------------------------------
+// Webpage -> ESP32 Batch Command Helper (BLE NUS RX / Serial / HTTP JSON)
+// ----------------------------------------------------------------------------
+// Supported JSON payloads sent by web_app/app.js:
+//   {"cmd":"reset_batch","batch_id":"B01_Banana","initial_thermal_hours":0}
+//   {"cmd":"reset_batch","batch_id":"B02_Banana","initial_thermal_hours":740}
+//   {"cmd":"mark_sold","batch_id":"B01_Banana"}
+enum class BatchCommandResult {
+    NONE = 0,
+    RESET_BATCH,
+    MARK_SOLD
+};
+
+inline BatchCommandResult handleBatchCommandJson(const char* json, ThermalTracker& tracker) {
+    if (json == nullptr || json[0] == '\0') {
+        return BatchCommandResult::NONE;
+    }
+
+    if (std::strstr(json, "\"reset_batch\"") != nullptr) {
+        float init_hrs = 0.0f;
+        const char* key = std::strstr(json, "\"initial_thermal_hours\"");
+        if (key != nullptr) {
+            const char* colon = std::strchr(key, ':');
+            if (colon != nullptr) {
+                char* endptr = nullptr;
+                const float parsed = std::strtof(colon + 1, &endptr);
+                if (endptr != (colon + 1) && isFiniteFloat(parsed) && parsed >= 0.0f) {
+                    init_hrs = parsed;
+                }
+            }
+        }
+        tracker.resetBatch(init_hrs);
+        return BatchCommandResult::RESET_BATCH;
+    }
+
+    if (std::strstr(json, "\"mark_sold\"") != nullptr) {
+        tracker.markSold();
+        return BatchCommandResult::MARK_SOLD;
+    }
+
+    return BatchCommandResult::NONE;
+}
 
 // ----------------------------------------------------------------------------
 // Built-In Python <-> C++ Parity Self-Test
