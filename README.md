@@ -16,8 +16,8 @@ Smallholder fruit and vegetable farmers in tropical Malaysia face **>32 °C** af
 **AgroCool Bio-vault** combines a solar-powered insulated evaporative cooling crate with an **offline ESP32 Edge-AI digital twin** that predicts remaining Grade-A shelf life (`Remaining_Hours`) locally without cloud dependency:
 
 1. **Mechanical & Thermal Cooling Core (40L Prototype):**
-   * **520 × 380 × 310 mm** insulated crate (**20 mm XPS** insulation) with a **12W solar panel** on the lid.
-   * **8-plate perforated M-Cycle sub-wet-bulb evaporative cooler** (3 dry channels, 4 wet channels, `54 × 6.0 mm` bottom split holes) designed for tropical baselines (Johor: `33.0 °C`, `75% RH`, `10 kg` banana/tomato payload).
+   * **470 × 330 × 300 mm** insulated crate (**33 mm composite walls & floor**: `5 mm` XPE Al-foil + `25 mm` coconut coir + `3 mm` coroplast; **`3 mm` PP lid + `5 mm` XPE Al-foil**) with dual **6V 5W solar panels** on the lid.
+   * **21-plate (`10W / 10D`) M-Cycle sub-wet-bulb evaporative cooler** (`240 × 200 mm`, `3.0 mm` gap, `81.0 mm` stack depth, `0.96 m²` wetted area) designed for tropical baselines (Johor: `33.0 °C`, `58–65% RH`, `7.5 kg` *Pisang Berangan* payload).
 2. **Active Fan Ethylene Gas-Purge Control:**
    * ML-driven active ventilation using the MQ-135 gas sensor: when headspace ethylene/VOC reaches **≥ 250 ppm**, the ESP32 boosts fan PWM to **≥ 85–100%** to purge accumulated gas, then smoothly returns to optimal cooling speed once gas drops to **≤ 180 ppm** (70 ppm hysteresis deadband).
 3. **Offline Edge-AI Freshness Loop (ESP32):**

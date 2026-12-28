@@ -1652,7 +1652,7 @@
           <div style="border-top:1px solid #E2E8E4; margin-top:12px; padding-top:10px;">
             <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:10px 14px; font-size:0.78rem; color:#475569;">
               <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
-              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
+              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
             </div>
           </div>
         </div>
@@ -1754,7 +1754,7 @@
       const hbRows = [
         ['4 Side walls (insulated)', isProto ? `${cfg.xpe_foil_mm} mm XPE + ${cfg.coir_mm} mm coir + ${cfg.coroplast_mm} mm coroplast = ${cfg.wall_insul_mm} mm` : `${cfg.wall_insul_mm} mm wall insulation (k=${cfg.wall_insul_k.toFixed(3)})`, sim.u_side_wm2k.toFixed(3), sim.ua_sides_wk.toFixed(3), sim.q_sides_w.toFixed(2), false],
         ['Bottom floor (insulated)', `${cfg.wall_insul_mm} mm composite — same stack as side walls`, sim.u_bottom_wm2k.toFixed(3), sim.ua_bottom_wk.toFixed(3), sim.q_bottom_w.toFixed(2), false],
-        ['Top lid', `${cfg.lid_hdpe_mm} mm HDPE + ${cfg.lid_insul_mm} mm ${isProto ? 'XPE foil' : 'lid insulation'}`, sim.u_lid_wm2k.toFixed(3), sim.ua_lid_wk.toFixed(3), sim.q_lid_w.toFixed(2), false],
+        ['Top lid', `${cfg.lid_hdpe_mm} mm PP lid + ${cfg.lid_insul_mm} mm ${isProto ? 'XPE foil' : 'lid insulation'}`, sim.u_lid_wm2k.toFixed(3), sim.ua_lid_wk.toFixed(3), sim.q_lid_w.toFixed(2), false],
         [`Produce respiration (${cfg.produce_kg.toFixed(1)} kg)`, `Q10 = ${cfg.q10_resp.toFixed(1)} Arrhenius scaling at ${sim.t_chamber_c.toFixed(1)} °C`, '—', '—', sim.q_resp_w.toFixed(2), false],
         ['Fans & external electronics', `${cfg.n_fans} × ${cfg.fan_model} (${sim.total_fan_watts.toFixed(1)} W) · ESP32/regulator outside lid (~${cfg.electronics_watts.toFixed(2)} W internal sensors)`, '—', '—', sim.q_elec_w.toFixed(2), false],
         ['Active fan ethylene gas-purge', `ML fan boost ≥85% PWM at ≥250 ppm gas; returns to optimal cooling ≤180 ppm (−${sim.scrubber_gas_reduction_pct.toFixed(0)}% ventilation dilution)`, '—', '—', '0.00', false],

@@ -478,7 +478,7 @@
       insulation_mode: 'prototype_composite',
       wall_insul_mm: 33.0, wall_insul_k: 0.0462,
       xpe_foil_mm: 5.0, coir_mm: 25.0, coroplast_mm: 3.0,
-      lid_hdpe_mm: 3.0, lid_insul_mm: 20.0, lid_insul_k: K_XPE_FOIL,
+      lid_hdpe_mm: 3.0, lid_insul_mm: 5.0, lid_insul_k: K_XPE_FOIL,
       shell_hdpe_mm: 2.5,
       core_orientation: 'short_wall',
       n_wet_channels: 10, n_dry_channels: 10,

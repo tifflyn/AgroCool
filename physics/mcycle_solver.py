@@ -12,7 +12,7 @@ Governing physics implemented:
    cellulose pad wall conduction resistance, iterative wet-surface energy balance).
 4. Face-by-face composite wall/bottom/lid UA thermal resistance network:
    - Prototype: 5 mm XPE foil + 25 mm coconut coir + 3 mm coroplast (33 mm) on
-     4 walls & bottom; 3 mm HDPE + 5 mm XPE foil on lid.
+     4 walls & bottom; 3 mm PP lid + 5 mm XPE foil.
    - Commercial 480 L bin: selectable PU foam / XPS / Composite insulation with
      adjustable wall & lid thickness.
 5. Coupled steady-state chamber energy & moisture balance including
@@ -331,7 +331,7 @@ def compute_insulation_ua(cfg: BoxSimulationConfig) -> tuple[float, float, float
         r_side = r_films + r_shell + r_insul_wall
         r_bottom = r_side
 
-    # Lid: 3 mm HDPE + lid insulation (5 mm XPE foil on prototype; adjustable on commercial)
+    # Lid: 3 mm PP lid + lid insulation (5 mm XPE foil on prototype; adjustable on commercial)
     r_lid = (
         r_films
         + (cfg.lid_hdpe_mm / 1000.0) / K_HDPE
@@ -755,7 +755,7 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
     - Vertical partition with slim water reservoir trough mounted along top of partition on cooling-space side
     - 10W / 10D (21 × 1.0 mm Al plates, 3.0 mm gap -> 81.0 mm stack depth, leaving ~315 mm cooling space)
     - 240 × 200 mm pads (0.96 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
-    - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 5 mm XPE foil lid
+    - 33 mm composite insulation on 4 walls + bottom; 3 mm PP lid + 5 mm XPE foil
     - External ESP32/regulator outside lid (~0.05 W internal sensors) + passive KMnO4 scrubber (0 W fan heat)
     """
     base = dict(

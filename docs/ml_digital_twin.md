@@ -65,7 +65,7 @@ flowchart LR
 
 ### Step 1 — Build the Virtual Physics Twin (`physics/mcycle_solver.py`)
 Before training ML models or tuning humidity switching thresholds, we built an accurate physics "teacher"—a real **1-D counterflow heat-and-mass-transfer solver** matching our finalized short-side AutoCAD prototype:
-- **Enclosure:** `470 × 330 × 300 mm` outer crate (`404 × 263 × 271 mm` interior) with `33 mm` composite insulation (`5 mm` XPE Al-foil + `25 mm` coconut coir + `3 mm` coroplast) on 4 walls + bottom, and `3 mm` HDPE + **`5 mm` XPE Al-foil** on the lid (`UA = 0.839 W/K`).
+- **Enclosure:** `470 × 330 × 300 mm` outer crate (`404 × 263 × 271 mm` interior) with `33 mm` composite insulation (`5 mm` XPE Al-foil + `25 mm` coconut coir + `3 mm` coroplast) on 4 walls + bottom, and `3 mm` PP lid + **`5 mm` XPE Al-foil** (`UA = 0.839 W/K`).
 - **M-Cycle Core:** **`10W / 10D`** (`21 × 1.0 mm` Al plates, `19` shared heat-exchange walls, `240 × 200 mm` pads, `3.0 mm` gap, `0.4 mm` wet `300 gsm` cellulose on both wet walls = `0.96 m²` wetted area, `r = 30%` working split).
 - **Outputs Solved Live:** Exact chamber temperature `T_chamber`, supply air `T_supply`, internal `RH`, evaporation water demand (`mL/h`), fan pressure drop `ΔP`, and electrical power `P_fan`.
 
