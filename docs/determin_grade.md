@@ -17,14 +17,14 @@ Inside a dark, tightly packed insulated crate, a camera can only see the top lay
 | **`Gas` (ppm)** | Headspace VOC / Ethylene sensor (e.g., MQ-135 / SGP30) | Captures ethylene and volatile ripening esters released during the climacteric ripening surge. |
 | **`Thermal_Hours` (°C·h)** | Computed on ESP32 (`∑ Temp × Δt`) | Tracks **cumulative heat age** since the batch entered the crate (biological memory even when current gas is low). |
 
-Using these 4 inputs, the ESP32 evaluates a lightweight **5-parameter Ridge Regression equation** every 15 minutes (`< 0.1 ms` inference, zero Wi-Fi needed) and maps the predicted `Remaining_Hours` directly to a **Freshness Grade (A–D)** shown on the external OLED display and status LEDs:
+Using these 4 inputs, the ESP32 evaluates a lightweight **5-parameter Ridge Regression equation** every 15 minutes (`< 0.1 ms` inference, zero Wi-Fi needed) and maps the predicted `Remaining_Hours` directly to a **Freshness Grade (A–D)** on the external **2.4-inch SPI TFT color display (`240 × 320`)**, which shows **10 live parameters** for farm-gate readability: (1) Freshness Grade A–D (color-coded Green → Red), (2) Remaining Shelf Life (`h`), (3) Internal Temperature (`°C`), (4) Internal Humidity (`% RH`), (5) Headspace Gas (`ppm`), (6) Fan Speed (`% PWM`), (7) Water Pump Status (`ON/OFF`), (8) ESP32 Battery Level (`1S`, `%`), (9) Fan & Water Pump Battery Level (`4S`, `%`), and (10) Solar Battery Level (`%`) with live Charging Status (`CHG` when charging / `OFF` when not charging):
 
-| Freshness Grade | Predicted Remaining Shelf Life (`Remaining_Hours`) | Status LED (GPIO 25 / 26 / 27) | Recommended Farmer / Logistics Action |
+| Freshness Grade | Predicted Remaining Shelf Life (`Remaining_Hours`) | 2.4-Inch SPI TFT Color | Recommended Farmer / Logistics Action |
 | :---: | :---: | :---: | :--- |
 | **Grade A** | **`≥ 48 hours`** | 🟢 Green | Peak green/firm freshness — safe for long-distance wholesale transit |
 | **Grade B** | **`24 – 47.9 hours`** | 🟡 Yellow | Mid-shelf life — prioritize distribution / retail display soon |
-| **Grade C** | **`12 – 23.9 hours`** | 🟠 Yellow + Red | Rapid ripening window — sell immediately at local market |
-| **Grade D** | **`< 12 hours`** | 🔴 Red | High spoilage / overripe risk — sort out immediately |
+| **Grade C** | **`8 – 23.9 hours`** | 🟠 Orange | Rapid ripening window — sell immediately at local market |
+| **Grade D** | **`< 8 hours`** | 🔴 Red | High spoilage / overripe risk — sort out immediately |
 
 ![ESP32 Predicted Shelf Life & Fruit Grade Over Time — AgroCool vs. Ambient](figures/grade_determination_trajectory.png)
 

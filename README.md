@@ -21,7 +21,7 @@ Smallholder fruit and vegetable farmers in tropical Malaysia face **>32 °C** af
 2. **Active Fan Ethylene Gas-Purge Control:**
    * ML-driven active ventilation using the MQ-135 gas sensor: when headspace ethylene/VOC reaches **≥ 250 ppm**, the ESP32 boosts fan PWM to **≥ 85–100%** to purge accumulated gas, then smoothly returns to optimal cooling speed once gas drops to **≤ 180 ppm** (70 ppm hysteresis deadband).
 3. **Offline Edge-AI Freshness Loop (ESP32):**
-   * Reads chamber temperature, relative humidity, and volatile spoilage gas every **15 minutes**, accumulates `Thermal_Hours` in internal flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, and displays live `Grade A–D` status on an **SSD1306 OLED** and **3 status LEDs**.
+   * Reads chamber temperature, relative humidity, and volatile spoilage gas every **15 minutes**, accumulates `Thermal_Hours` in internal flash (`Preferences.h`), runs a lightweight Ridge Regression formula locally, and surfaces **10 live parameters** on a customizable **2.4-inch SPI TFT color display (`240 × 320`)**: (1) color-coded Freshness Grade A–D (Green → Red), (2) Remaining Shelf Life (`h`), (3) Internal Temperature (`°C`), (4) Internal Humidity (`% RH`), (5) Headspace Gas (`ppm`), (6) Fan Speed (`% PWM`), (7) Water Pump Status (`ON/OFF`), (8) ESP32 Battery Level (`1S`, `%`), (9) Fan & Water Pump Battery Level (`4S`, `%`), and (10) Solar Battery Level (`%`) with live Charging Status (`CHG` when charging / `OFF` when not charging).
 
 ---
 
@@ -55,11 +55,8 @@ Target board: **Espressif ESP32 Dev Module** (PlatformIO, Arduino framework, `11
 | Component | Interface | ESP32 Pin(s) | Power / Notes |
 | :--- | :--- | :--- | :--- |
 | **AHT20** (Temp & RH) | I²C | `GPIO 21` (SDA), `GPIO 22` (SCL) | `3.3V` — shared I²C bus |
-| **SSD1306 OLED** (128×64) | I²C (`0x3C`) | `GPIO 21` (SDA), `GPIO 22` (SCL) | `3.3V` — shared I²C bus |
+| **2.4-inch SPI TFT Display** (`240 × 320`) | SPI | SPI bus (`CS`, `DC`, `RST`, `SCK`, `MOSI`) | Customizable color HMI showing **10 live parameters**: Grade A–D (Green → Red), remaining hours, internal temp, RH, gas, fan PWM, water pump ON/OFF, `1S` ESP32 battery (`%`), `4S` fan/pump battery (`%`), and solar battery (`%`) with `CHG`/`OFF` status |
 | **MQ-135** (Spoilage Gas) | Analog (ADC) | `GPIO 34` | Powered at `5V`; route analog output through a **1 kΩ + 2 kΩ voltage divider** to stay within ESP32's `3.3V` ADC limit |
-| **Green LED** (Grade A) | Digital Out | `GPIO 25` | `220 Ω` series resistor (`≥ 48 h` left) |
-| **Yellow LED** (Grade B/C) | Digital Out | `GPIO 26` | `220 Ω` series resistor (`8–47 h` left) |
-| **Red LED** (Grade C/D) | Digital Out | `GPIO 27` | `220 Ω` series resistor (`< 24 h` left) |
 | **Flash Storage** | Internal NVS | `Preferences.h` | Persists cumulative `thermalHours` across solar/power resets (send `R` over Serial to reset between batches) |
 
 ---
@@ -159,7 +156,7 @@ streamlit run agrocool_sim.py
 | :--- | :--- | :--- |
 | **Tong Guan Xin** | FKT *(Chemical & Energy Eng.)* | M-Cycle heat exchanger sizing, thermodynamic equations, bacterial cellulose hydrogel cultivation, KMnO₄ biochar scrubber & Chitosan–ZnO synthesis. |
 | **Danesh Vijayendiran** | FKT *(Chemical & Energy Eng.)* | Crate insulation assembly, water reservoir drip rate calibration, bench-scale thermal & produce weight-loss trials. |
-| **Tan Yu Jin** | FKE *(Electrical & Electronic Eng.)* | ESP32 hardware circuit design, sensor integration, 12W solar + battery power management, OLED & Grade A–D LED display firmware. |
+| **Tan Yu Jin** | FKE *(Electrical & Electronic Eng.)* | ESP32 hardware circuit design, sensor integration, solar + `1S`/`4S` battery power management, and 2.4-inch SPI TFT (10-parameter) display firmware. |
 | **Tey Xin Yi** | FC *(Computing)* | Interactive 3D Thermal & Airflow Digital Twin (`Streamlit` + `Plotly`), thermodynamic simulation engine, repository & documentation. |
 | **Tan Hui Shan** | FC *(Computing)* | Machine Learning shelf-life prediction pipeline (`Ridge` regression), feature scaling, and exporting unscaled C++ weights for ESP32 edge inference. |
 

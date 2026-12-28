@@ -115,11 +115,11 @@ Actuator control is cleanly separated between the **active ESP32 edge firmware (
      6. **Hysteresis Hold:** Retain `prev_pump_on` inside the deadband to eliminate relay/MOSFET chattering.
 
 4. **Hardware Power, 2.4-Inch SPI TFT Display & Non-Blocking Telemetry:**
-   - Power is supported by a `6 V 5 W` solar panel battery charger. Discrete LEDs were replaced by a customizable **2.4-inch SPI TFT color display (`240 × 320`)** showing **7 live parameters**: (1) Freshness Grade A–D (color-coded Green → Red), (2) Remaining Shelf Life (`h`), (3) Internal Temperature (`°C`), (4) Internal Humidity (`% RH`), (5) Headspace Gas (`ppm`), (6) Fan Speed (`% PWM`), and (7) Water Pump Status (`ON/OFF`).
+   - Power is supported by a `6 V 5 W` solar panel battery charger with dedicated `1S` (ESP32) and `4S` (fan & water pump) battery storage. Discrete LEDs were replaced by a customizable **2.4-inch SPI TFT color display (`240 × 320`)** showing **10 live parameters**: (1) Freshness Grade A–D (color-coded Green → Red), (2) Remaining Shelf Life (`h`), (3) Internal Temperature (`°C`), (4) Internal Humidity (`% RH`), (5) Headspace Gas (`ppm`), (6) Fan Speed (`% PWM`), (7) Water Pump Status (`ON/OFF`), (8) ESP32 Battery Level (`1S`, `%`), (9) Fan & Water Pump Battery Level (`4S`, `%`), and (10) Solar Battery Level (`%`) with live Charging Status (`CHG` when charging / `OFF` when not charging)—all battery storage readouts formatted as percentages (`%`) for quick farm-gate readability.
    - Non-blocking Wi-Fi/hotspot telemetry (`firmware/ml_export/agrocool_supabase_client.h`) posts authenticated JSON readings (`x-device-token`, `4,000 ms` HTTP timeout, `15,000 ms` reconnect cooldown) to `POST /functions/v1/ingest-reading` (`supabase/functions/ingest-reading/index.ts`) every `5 minutes` in field trials without ever stalling offline ML inference (**Figures 4.5** and **4.6**).
 
 - **Figure 4.5:** `docs_exports/poc_figures/Figure_4.5_ml_digital_twin_workflow_v1.1.png` — End-to-End ML Digital Twin Training, Parity Verification, and ESP32 Deployment Workflow
-- **Figure 4.6:** `[AWAITING ESP32 CIRCUIT SCREENSHOT & 2.4-INCH TFT PHOTO]` ESP32 Hardware Circuit Simulation & Live 2.4-Inch SPI TFT Color Display Showing 7 Parameters
+- **Figure 4.6:** `[AWAITING ESP32 CIRCUIT SCREENSHOT & 2.4-INCH TFT PHOTO]` ESP32 Hardware Circuit Simulation & Live 2.4-Inch SPI TFT Color Display Showing 10 Parameters
 
 ---
 

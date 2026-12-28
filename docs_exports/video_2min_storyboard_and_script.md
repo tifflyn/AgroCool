@@ -40,9 +40,9 @@
 - **Visual:** Clean split-screen / quick-cut showcase of REAL prototype hardware:
   - Physical crate **closed lid → open lid** (`box_with_lid` → real prototype)
   - **Bench Test proofs** (Capillary wicking + AHT20 conduction + **5-second 20-needle drip video**!)
-  - **ESP32 circuit diagram / real wiring** + **live 2.4" TFT screen** close-up showing all 7 parameters.
+  - **ESP32 circuit diagram / real wiring** + **live 2.4" TFT screen** close-up showing all 10 parameters (Grade A–D, Remaining Hours, Temp, RH, Gas, Fan PWM, Pump ON/OFF, `1S` ESP32 battery %, `4S` fan/pump battery %, and Solar battery % with `CHG`/`OFF` indicator).
 - **Voiceover (~34 words):**
-  > "Before produce trials, bench tests verified our hardware: uniform capillary wicking across bonded cellulose pads, even flow across all twenty drip needles with clean anti-siphon shutoff, and live seven-parameter readout on the two-point-four-inch TFT display."
+  > "Before produce trials, bench tests verified our hardware: uniform capillary wicking across bonded cellulose pads, even flow across all twenty drip needles with clean anti-siphon shutoff, and live ten-parameter readout—including battery and solar charging status—on the two-point-four-inch TFT display."
 
 ---
 
@@ -76,7 +76,7 @@
 | # | File Needed From You | Best Format / Tip | Used In |
 | :---: | :--- | :--- | :--- |
 | **1** | **ESP32 电路图** | High-res PNG / PDF (or clean Fritzing/EasyEDA/wiring photo) | Scene 4 (`0:55`) |
-| **2** | **2.4" TFT 彩屏实物** | 1 crisp close-up photo or 5-sec horizontal (16:9) video showing all 7 parameters | Scene 4 & 5 (`0:58`, `1:06`) |
+| **2** | **2.4" TFT 彩屏实物** | 1 crisp close-up photo or 5-sec horizontal (16:9) video showing all 10 parameters (with battery `%` & Solar `CHG`/`OFF`) | Scene 4 & 5 (`0:58`, `1:06`) |
 | **3** | **实物 Prototype 图/视频 (Open Lid & Close Lid)** | 2 clean 16:9 photos (or 5–8 sec clip opening the lid) on a tidy desk/background | Scene 4 (`0:49`) |
 | **4** | **Data Collect 香蕉状态对比图** | Day 0, Day 2, Day 4 side-by-side AgroCool vs. Control photos + Supabase CSV | Scene 6 (`1:34`) |
 | **5** | **20 针滴水视频** | 5-second horizontal (16:9) close-up clip of all 20 needles dripping evenly | Scene 4 (`0:52`) |
