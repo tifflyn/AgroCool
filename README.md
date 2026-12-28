@@ -1,8 +1,7 @@
-<p align="center"><img src="docs/images/banner.svg" alt="AgroCool Bio-vault banner" width="100%"></p>
+<p align="center"><img src="docs/images/banner.png" alt="AgroCool Bio-vault banner" width="400"></p>
 
 <p align="center">
   <a href="https://agrocool-biovault.pages.dev"><img src="https://img.shields.io/badge/▶_Try_the_Web_App-15803d?style=for-the-badge" alt="Web app"></a>
-  <a href="https://agrocool-ver1.streamlit.app/"><img src="https://img.shields.io/badge/📊_Open_the_Dashboard-0b1f33?style=for-the-badge" alt="Dashboard"></a>
 </p>
 
 <p align="center">
@@ -145,7 +144,7 @@ The 70 ppm gap (hysteresis) stops the fan from rapidly switching on and off.
 
 One screen, one decision: **sell now or hold?**
 
-<p align="center"><img src="docs/images/dashboard-farmer.png" alt="Farmer dashboard showing Grade A and about 77 hours left" width="95%"></p>
+<p align="center"><img src="docs/images/dashboard-farmer.jpg" alt="Farmer dashboard showing Grade A and about 74 hours left" width="95%"></p>
 <p align="center"><sub>Dashboard view for Crate 01, 7.5 kg banana batch.</sub></p>
 
 ```mermaid
