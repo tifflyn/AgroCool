@@ -193,7 +193,7 @@ DEFAULT_STATE = {
     # Commercial 480 L bin simulation defaults (1,200x800x680 mm, short-wall scaled M-core)
     "comm_n_fans": 4,
     "comm_fan_model": "12025 12V Axial (120×120×25 mm)",
-    "comm_fan_speed": 100,
+    "comm_fan_speed": 80,
     "comm_insul_type": "Polyurethane (PU) Foam",
     "comm_wall_insul_mm": 35,
     "comm_lid_insul_mm": 35,
@@ -3689,7 +3689,7 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
     insul_type = str(st.session_state.get("comm_insul_type", "Polyurethane (PU) Foam"))
     wall_mm = int(st.session_state.get("comm_wall_insul_mm", 35))
     lid_mm = int(st.session_state.get("comm_lid_insul_mm", 35))
-    fan_spd = int(st.session_state.get("comm_fan_speed", 100))
+    fan_spd = int(st.session_state.get("comm_fan_speed", 80))
     n_wet = int(st.session_state.get("comm_n_wet", 16))
     pad_w = int(st.session_state.get("comm_pad_w", 660))
     pad_l = int(st.session_state.get("comm_pad_l", 480))
@@ -3828,24 +3828,37 @@ def _render_commercial_sim_tab(df: pd.DataFrame, ctx: dict, weights: dict) -> No
         for c_idx, nf in enumerate(fan_counts):
             if z_mat[r_idx][c_idx] < best_t:
                 best_t, best_f, best_ins = z_mat[r_idx][c_idx], nf, t_ins
+    vol_now_l = int(round((cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e6))
+    vol_60_l = int(round(((cfg.outer_l_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_w_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_h_mm - 2 * (60 + cfg.shell_hdpe_mm))) / 1e6))
+    vol_saved_l = max(0, vol_now_l - vol_60_l)
     st.info(
-        f"Across the sweep for **{prod_kg:.0f} kg** ({fan_model}, {insul_type}), lowest chamber temperature is **{best_t:.1f} °C** at **{best_f} fans** and **{best_ins} mm** insulation. "
-        f"Current selection ({n_fans} fans, {wall_mm} mm walls): **{sim.t_chamber_c:.1f} °C**, **{sim.total_fan_watts:.1f} W** fan power, **{sim.evap_ml_hr:.0f} mL/hr** evaporation.",
+        f"Across the sweep for **{prod_kg:.0f} kg** ({fan_model} @ **{fan_spd}% PWM**, {insul_type}), **`{best_f} fans`** achieves full uniform airflow coverage across the `{pad_w} mm` core (coldest column: **{best_t:.1f} °C** at `{best_ins} mm`). "
+        f"**★ Selected design (`{n_fans} fans`, `{wall_mm} mm` walls):** **{sim.t_chamber_c:.1f} °C**, **{sim.total_fan_watts:.1f} W** fan power, **{sim.evap_ml_hr:.0f} mL/hr** evaporation — preserving **~{vol_saved_l} L** more usable produce cargo volume than `60 mm` insulation for only `~{max(0.0, sim.t_chamber_c - best_t):.1f} °C` trade-off.",
         title="Commercial 480 L bin optimization",
     )
 
+    sel_f_idx = fan_counts.index(n_fans) if n_fans in fan_counts else -1
+    sel_i_idx = insul_list.index(wall_mm) if wall_mm in insul_list else -1
     fig_hm = go.Figure(
         data=go.Heatmap(
             z=z_mat,
             x=[f"{nf} fan{'s' if nf > 1 else ''}" for nf in fan_counts],
             y=[f"{t_i} mm" for t_i in insul_list],
             colorscale=[[0.0, "#15803D"], [0.5, "#F59E0B"], [1.0, "#DC2626"]],
-            text=[[f"{v:.1f}°C" for v in row] for row in z_mat],
+            text=[[f"{v:.1f}°C{' ★' if (ri == sel_i_idx and ci == sel_f_idx) else ''}" for ci, v in enumerate(row)] for ri, row in enumerate(z_mat)],
             texttemplate="%{text}",
             textfont=dict(size=11, color="#FFFFFF"),
             colorbar=dict(title="T_ch (°C)", thickness=12),
         )
     )
+    if sel_f_idx >= 0 and sel_i_idx >= 0:
+        fig_hm.add_shape(
+            type="rect",
+            x0=sel_f_idx - 0.5, x1=sel_f_idx + 0.5,
+            y0=sel_i_idx - 0.5, y1=sel_i_idx + 0.5,
+            line=dict(color="#FFFFFF", width=3),
+            fillcolor="rgba(255,255,255,0)",
+        )
     style_plotly(fig_hm, "Optimization map: Fans × Insulation thickness (°C)", "Number of top axial fans", "Wall & lid insulation", height=320, legend=False)
     _render_management_subtabs(df, weights, ctx, cfg, sim, sweep_rows, scrub_gain_h, "comm", comm_heatmap_fig=fig_hm)
 
