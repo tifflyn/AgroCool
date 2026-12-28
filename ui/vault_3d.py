@@ -4,7 +4,7 @@ Flagship 3D Bio-vault viewport (Three.js, embedded via st.components.v1.html).
 Supports both box geometries with true-to-scale parametric CAD proportions:
 1. Current Prototype: 470 x 330 x 300 mm outer (404 x 263 x 271 mm interior),
    33 mm composite insulation (5 mm XPE foil + 25 mm coconut coir + 3 mm coroplast)
-   on 4 side walls + bottom, 3 mm HDPE + 5 mm XPE lid, 1 x 8025 5V top axial fan,
+   on 4 side walls + bottom, 3 mm PP lid + 5 mm XPE foil, 1 x 8025 5V top axial fan,
    8-plate M-Cycle core (| W | D | W | D | W | D | W |, 4 wet + 3 dry, 1 mm Al,
    6 mm gap, 0.4 mm dual-sided cellulose wicking pads), water bottle + cotton
    wicking threads, full porous under-plate, and side-wall KMnO4 scrubber.
@@ -3064,7 +3064,7 @@ def render_vault_3d(
     lid_insul_mm: float = 5.0,
     shell_hdpe_mm: float = 2.5,
     insul_title: str = "33 mm Composite Insulation (4 walls + bottom)",
-    insul_desc: str = "5 mm XPE aluminum-foil foam + 25 mm coconut coir + 3 mm plastic coroplast board on all sides & bottom; 3 mm HDPE + 5 mm XPE foil on lid.",
+    insul_desc: str = "5 mm XPE aluminum-foil foam + 25 mm coconut coir + 3 mm plastic coroplast board on all sides & bottom; 3 mm PP lid + 5 mm XPE foil.",
     core_orientation: str = "short_wall",
     n_wet_channels: int = 10,
     n_dry_channels: int = 10,

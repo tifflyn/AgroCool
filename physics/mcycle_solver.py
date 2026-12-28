@@ -12,7 +12,7 @@ Governing physics implemented:
    cellulose pad wall conduction resistance, iterative wet-surface energy balance).
 4. Face-by-face composite wall/bottom/lid UA thermal resistance network:
    - Prototype: 5 mm XPE foil + 25 mm coconut coir + 3 mm coroplast (33 mm) on
-     4 walls & bottom; 3 mm HDPE + 5 mm XPE foil on lid.
+     4 walls & bottom; 3 mm PP lid + 5 mm XPE foil.
    - Commercial 480 L bin: selectable PU foam / XPS / Composite insulation with
      adjustable wall & lid thickness.
 5. Coupled steady-state chamber energy & moisture balance including
@@ -331,7 +331,7 @@ def compute_insulation_ua(cfg: BoxSimulationConfig) -> tuple[float, float, float
         r_side = r_films + r_shell + r_insul_wall
         r_bottom = r_side
 
-    # Lid: 3 mm HDPE + lid insulation (5 mm XPE foil on prototype; adjustable on commercial)
+    # Lid: 3 mm PP lid + lid insulation (5 mm XPE foil on prototype; adjustable on commercial)
     r_lid = (
         r_films
         + (cfg.lid_hdpe_mm / 1000.0) / K_HDPE
@@ -363,6 +363,19 @@ def _channel_dp(v_m3s: float, n_ch: int, w_m: float, gap_m: float, len_m: float,
     return dp, vel, re
 
 
+def _fan_width_coverage_factor(cfg: BoxSimulationConfig, fan: dict[str, float]) -> float:
+    """Lateral header airflow distribution factor (0.25..1.0) across core width.
+
+    Compact crates (<=300 mm wide) use a tall tapered intake hood (full 1.0 distribution);
+    wide commercial flat-header cores (>300 mm) suffer lateral dead zones when fan span is too narrow.
+    """
+    if cfg.pad_width_mm <= 300.0:
+        return 1.0
+    reach_per_fan_mm = float(fan.get("width_mm", 120.0)) + 45.0
+    cov = min(1.0, (max(1, int(cfg.n_fans)) * reach_per_fan_mm) / max(cfg.pad_width_mm, 1.0))
+    return 0.25 + 0.75 * cov
+
+
 def solve_fan_operating_point(cfg: BoxSimulationConfig, rho: float) -> tuple[float, float, float, float, float, float]:
     """Solve intersection of N parallel fan curves with M-Cycle + plenum system curve.
 
@@ -374,7 +387,7 @@ def solve_fan_operating_point(cfg: BoxSimulationConfig, rho: float) -> tuple[flo
     v_max_tot_ls = float(fan["v_max_ls"]) * cfg.n_fans * speed
     dp_max_pa = float(fan["dp_max_pa"]) * (speed ** 2)
 
-    w_m = cfg.pad_width_mm / 1000.0
+    w_eff_m = (cfg.pad_width_mm / 1000.0) * _fan_width_coverage_factor(cfg, fan)
     l_m = cfg.pad_length_mm / 1000.0
     gap_dry_m = max(0.001, cfg.channel_gap_mm / 1000.0)
     gap_wet_m = max(0.001, (cfg.channel_gap_mm - 2.0 * cfg.pad_dry_thick_mm) / 1000.0)
@@ -383,9 +396,9 @@ def solve_fan_operating_point(cfg: BoxSimulationConfig, rho: float) -> tuple[flo
     def sys_dp_from_vls(v_ls: float) -> tuple[float, float, float, float, float]:
         v_m3s = max(1e-6, v_ls / 1000.0)
         # Dry channel carries 100% intake top -> bottom; k_minor includes upper plenum turn + manifold + bottom exit
-        dp_dry, vel_d, re_d = _channel_dp(v_m3s, cfg.n_dry_channels, w_m, gap_dry_m, l_m, rho, k_minor=2.2)
+        dp_dry, vel_d, re_d = _channel_dp(v_m3s, cfg.n_dry_channels, w_eff_m, gap_dry_m, l_m, rho, k_minor=2.2)
         # Wet branch carries r_frac bottom -> top + side exhaust slots
-        dp_wet, vel_w, re_w = _channel_dp(v_m3s * r_frac, cfg.n_wet_channels, w_m, gap_wet_m, l_m, rho, k_minor=2.4)
+        dp_wet, vel_w, re_w = _channel_dp(v_m3s * r_frac, cfg.n_wet_channels, w_eff_m, gap_wet_m, l_m, rho, k_minor=2.4)
         # Product branch turns under porous under-plate + flows upward through packed produce bed
         plenum_span_m = (cfg.inner_w_mm if cfg.core_orientation == "short_wall" else cfg.inner_l_mm) / 1000.0
         plenum_area = max(1e-4, plenum_span_m * (cfg.underplate_height_mm / 1000.0))
@@ -473,7 +486,9 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
     m_dot_prod = (v_prod_ls / 1000.0) * rho     # (1-r)% enters produce chamber through porous under-plate
 
     # 2. Core heat & mass transfer coefficients
+    fan_spec = FAN_PRESETS.get(cfg.fan_model, FAN_PRESETS["8025 5V Axial (80×80×25 mm)"])
     w_m = cfg.pad_width_mm / 1000.0
+    w_eff_m = w_m * _fan_width_coverage_factor(cfg, fan_spec)
     l_m = cfg.pad_length_mm / 1000.0
     gap_dry_m = max(0.001, cfg.channel_gap_mm / 1000.0)
     gap_wet_m = max(0.001, (cfg.channel_gap_mm - 2.0 * cfg.pad_dry_thick_mm) / 1000.0)
@@ -501,7 +516,7 @@ def solve_mcycle_simulation(cfg: BoxSimulationConfig, n_nodes: int = 36) -> BoxS
         1,
         min(2 * cfg.n_dry_channels, 2 * cfg.n_wet_channels, cfg.n_wet_channels + cfg.n_dry_channels - 1),
     )
-    area_exchange = float(n_shared_walls) * w_m * l_m
+    area_exchange = float(n_shared_walls) * w_eff_m * l_m
     total_wetted_area = 2.0 * cfg.n_wet_channels * w_m * l_m
     da = area_exchange / n_nodes
 
@@ -740,7 +755,7 @@ def make_prototype_config(**overrides) -> BoxSimulationConfig:
     - Vertical partition with slim water reservoir trough mounted along top of partition on cooling-space side
     - 10W / 10D (21 × 1.0 mm Al plates, 3.0 mm gap -> 81.0 mm stack depth, leaving ~315 mm cooling space)
     - 240 × 200 mm pads (0.96 m² wetted cellulose area; 0.4 mm dry thickness on both wet sides)
-    - 33 mm composite insulation on 4 walls + bottom; 3 mm HDPE + 5 mm XPE foil lid
+    - 33 mm composite insulation on 4 walls + bottom; 3 mm PP lid + 5 mm XPE foil
     - External ESP32/regulator outside lid (~0.05 W internal sensors) + passive KMnO4 scrubber (0 W fan heat)
     """
     base = dict(
@@ -816,7 +831,7 @@ def make_commercial_config(**overrides) -> BoxSimulationConfig:
         underplate_height_mm=45.0,
         fan_model="12025 12V Axial (120×120×25 mm)",
         n_fans=4,
-        fan_speed_pct=100.0,
+        fan_speed_pct=80.0,
         work_split_pct=30.0,
         reservoir_liters=12.0,
         produce_kg=140.0,

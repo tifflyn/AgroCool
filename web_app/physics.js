@@ -213,13 +213,20 @@
     return { dp, vel, re };
   }
 
+  function fanWidthCoverageFactor(cfg, fan) {
+    if (cfg.pad_width_mm <= 300.0) return 1.0;
+    const reachPerFanMm = ((fan && fan.width_mm) || 120.0) + 45.0;
+    const cov = Math.min(1.0, (Math.max(1, Number(cfg.n_fans) || 1) * reachPerFanMm) / Math.max(cfg.pad_width_mm, 1.0));
+    return 0.25 + 0.75 * cov;
+  }
+
   function solveFanOperatingPoint(cfg, rho) {
     const fan = FAN_PRESETS[cfg.fan_model] || FAN_PRESETS['8025 5V Axial (80×80×25 mm)'];
     const speed = Math.max(0.05, cfg.fan_speed_pct / 100.0);
     const vMaxTotLs = fan.v_max_ls * cfg.n_fans * speed;
     const dpMaxPa = fan.dp_max_pa * speed * speed;
 
-    const wM = cfg.pad_width_mm / 1000.0;
+    const wEffM = (cfg.pad_width_mm / 1000.0) * fanWidthCoverageFactor(cfg, fan);
     const lM = cfg.pad_length_mm / 1000.0;
     const gapDryM = Math.max(0.001, cfg.channel_gap_mm / 1000.0);
     const gapWetM = Math.max(0.001, (cfg.channel_gap_mm - 2.0 * cfg.pad_dry_thick_mm) / 1000.0);
@@ -227,8 +234,8 @@
 
     function sysDpFromVls(vLs) {
       const vM3s = Math.max(1e-6, vLs / 1000.0);
-      const dry = channelDp(vM3s, cfg.n_dry_channels, wM, gapDryM, lM, rho, 2.2);
-      const wet = channelDp(vM3s * rFrac, cfg.n_wet_channels, wM, gapWetM, lM, rho, 2.4);
+      const dry = channelDp(vM3s, cfg.n_dry_channels, wEffM, gapDryM, lM, rho, 2.2);
+      const wet = channelDp(vM3s * rFrac, cfg.n_wet_channels, wEffM, gapWetM, lM, rho, 2.4);
       const plenumSpanM = (cfg.core_orientation === 'short_wall' ? cfg.inner_w_mm : cfg.inner_l_mm) / 1000.0;
       const plenumArea = Math.max(1e-4, plenumSpanM * (cfg.underplate_height_mm / 1000.0));
       const vPlen = (vM3s * (1.0 - rFrac)) / plenumArea;
@@ -307,7 +314,9 @@
     const mDotWet = (vWorkLs / 1000.0) * rho;
     const mDotProd = (vProdLs / 1000.0) * rho;
 
+    const fanSpecForCov = FAN_PRESETS[cfg.fan_model] || FAN_PRESETS['8025 5V Axial (80×80×25 mm)'];
     const wM = cfg.pad_width_mm / 1000.0;
+    const wEffM = wM * fanWidthCoverageFactor(cfg, fanSpecForCov);
     const lM = cfg.pad_length_mm / 1000.0;
     const gapDryM = Math.max(0.001, cfg.channel_gap_mm / 1000.0);
     const gapWetM = Math.max(0.001, (cfg.channel_gap_mm - 2.0 * cfg.pad_dry_thick_mm) / 1000.0);
@@ -329,7 +338,7 @@
       1,
       Math.min(2 * cfg.n_dry_channels, 2 * cfg.n_wet_channels, cfg.n_wet_channels + cfg.n_dry_channels - 1)
     );
-    const areaExchange = nSharedWalls * wM * lM;
+    const areaExchange = nSharedWalls * wEffM * lM;
     const totalWettedArea = 2.0 * cfg.n_wet_channels * wM * lM;
     const da = areaExchange / nNodes;
 
@@ -469,7 +478,7 @@
       insulation_mode: 'prototype_composite',
       wall_insul_mm: 33.0, wall_insul_k: 0.0462,
       xpe_foil_mm: 5.0, coir_mm: 25.0, coroplast_mm: 3.0,
-      lid_hdpe_mm: 3.0, lid_insul_mm: 20.0, lid_insul_k: K_XPE_FOIL,
+      lid_hdpe_mm: 3.0, lid_insul_mm: 5.0, lid_insul_k: K_XPE_FOIL,
       shell_hdpe_mm: 2.5,
       core_orientation: 'short_wall',
       n_wet_channels: 10, n_dry_channels: 10,
@@ -500,7 +509,7 @@
       n_wet_channels: 16, n_dry_channels: 16,
       pad_width_mm: 660.0, pad_length_mm: 480.0, channel_gap_mm: 3.0,
       plate_thick_mm: 1.0, pad_dry_thick_mm: 0.4, underplate_height_mm: 45.0,
-      fan_model: '12025 12V Axial (120×120×25 mm)', n_fans: 4, fan_speed_pct: 100.0, work_split_pct: 30.0,
+      fan_model: '12025 12V Axial (120×120×25 mm)', n_fans: 4, fan_speed_pct: 80.0, work_split_pct: 30.0,
       override_flow_ls: null,
       scrubber_mode: 'fan_purge', scrubber_on: false, scrubber_watts: 0.0,
       electronics_watts: 0.05, reservoir_liters: 12.0, baseline_gas_ppm: 220.0,

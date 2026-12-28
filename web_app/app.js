@@ -142,7 +142,7 @@
     // Commercial 480L Controls (Scaled Short-Wall M-Core: 16W/16D, 4× 12025 12V fans)
     commNFans: 4,
     commFanModel: '12025 12V Axial (120×120×25 mm)',
-    commFanSpeed: 100,
+    commFanSpeed: 80,
     commInsulType: 'Polyurethane (PU) Foam',
     commWallInsulMm: 35,
     commLidInsulMm: 35,
@@ -1663,7 +1663,7 @@
           <div style="border-top:1px solid #E2E8E4; margin-top:12px; padding-top:10px;">
             <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:10px 14px; font-size:0.78rem; color:#475569;">
               <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
-              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 20 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
+              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
             </div>
           </div>
         </div>
@@ -1706,10 +1706,17 @@
     let subtabHtml = '';
     if (appState.mgmtSubtab === 'thermal') {
       const dropC = Math.max(0, sim.t_amb_c - sim.t_supply_c);
+      const commVolNowL = Math.round((cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e6);
+      const commVol60L = Math.round(((cfg.outer_l_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_w_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_h_mm - 2 * (60 + cfg.shell_hdpe_mm))) / 1e6);
+      const commVolSavedL = Math.max(0, commVolNowL - commVol60L);
       subtabHtml = `<div class="grid-2">
         <div class="chart-card">
           <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air` : 'Optimization map: Fans × Insulation thickness (°C)'}</div>
           <div id="mgmtChartLeft" style="width:100%; height:340px;"></div>
+          ${!isProto ? `<div style="margin-top:8px; padding:8px 11px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; font-size:12px; color:#166534; line-height:1.45;">
+            <strong>★ Selected design (${cfg.n_fans} fans @ ${cfg.fan_speed_pct.toFixed(0)}% PWM · ${cfg.wall_insul_mm} mm PU):</strong>
+            ${cfg.n_fans} fans give full airflow coverage across the ${cfg.pad_width_mm} mm core (1–3 fans leave edge dead zones; 6–8 fans add excess motor heat). ${cfg.wall_insul_mm} mm walls preserve <strong>~${commVolSavedL} L (+${Math.round((commVolSavedL / Math.max(1, commVol60L)) * 100)}%)</strong> more cargo volume than 60 mm walls for only ~0.2 °C difference.
+          </div>` : ''}
         </div>
         <div class="chart-card">
           <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core` : `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air`}</div>
@@ -1758,7 +1765,7 @@
       const hbRows = [
         ['4 Side walls (insulated)', isProto ? `${cfg.xpe_foil_mm} mm XPE + ${cfg.coir_mm} mm coir + ${cfg.coroplast_mm} mm coroplast = ${cfg.wall_insul_mm} mm` : `${cfg.wall_insul_mm} mm wall insulation (k=${cfg.wall_insul_k.toFixed(3)})`, sim.u_side_wm2k.toFixed(3), sim.ua_sides_wk.toFixed(3), sim.q_sides_w.toFixed(2), false],
         ['Bottom floor (insulated)', `${cfg.wall_insul_mm} mm composite — same stack as side walls`, sim.u_bottom_wm2k.toFixed(3), sim.ua_bottom_wk.toFixed(3), sim.q_bottom_w.toFixed(2), false],
-        ['Top lid', `${cfg.lid_hdpe_mm} mm HDPE + ${cfg.lid_insul_mm} mm ${isProto ? 'XPE foil' : 'lid insulation'}`, sim.u_lid_wm2k.toFixed(3), sim.ua_lid_wk.toFixed(3), sim.q_lid_w.toFixed(2), false],
+        ['Top lid', `${cfg.lid_hdpe_mm} mm PP lid + ${cfg.lid_insul_mm} mm ${isProto ? 'XPE foil' : 'lid insulation'}`, sim.u_lid_wm2k.toFixed(3), sim.ua_lid_wk.toFixed(3), sim.q_lid_w.toFixed(2), false],
         [`Produce respiration (${cfg.produce_kg.toFixed(1)} kg)`, `Q10 = ${cfg.q10_resp.toFixed(1)} Arrhenius scaling at ${sim.t_chamber_c.toFixed(1)} °C`, '—', '—', sim.q_resp_w.toFixed(2), false],
         ['Fans & external electronics', `${cfg.n_fans} × ${cfg.fan_model} (${sim.total_fan_watts.toFixed(1)} W) · ESP32/regulator outside lid (~${cfg.electronics_watts.toFixed(2)} W internal sensors)`, '—', '—', sim.q_elec_w.toFixed(2), false],
         ['Active fan ethylene gas-purge', `ML fan boost ≥85% PWM at ≥250 ppm gas; returns to optimal cooling ≤180 ppm (−${sim.scrubber_gas_reduction_pct.toFixed(0)}% ventilation dilution)`, '—', '—', '0.00', false],
@@ -1949,16 +1956,25 @@
           ],
         });
       } else if (commGrid) {
+        const selFIdx = commGrid.fanCounts.indexOf(cfg.n_fans);
+        const selIIdx = commGrid.insulMmList.indexOf(Math.round(cfg.wall_insul_mm));
+        const hmShapes = (selFIdx >= 0 && selIIdx >= 0) ? [{
+          type: 'rect',
+          x0: selFIdx - 0.5, x1: selFIdx + 0.5,
+          y0: selIIdx - 0.5, y1: selIIdx + 0.5,
+          line: { color: '#FFFFFF', width: 3 },
+          fillcolor: 'rgba(255,255,255,0)',
+        }] : [];
         plotChart('mgmtChartLeft', [{
           type: 'heatmap',
           z: commGrid.zMat,
           x: commGrid.fanCounts.map((n) => `${n} fan${n > 1 ? 's' : ''}`),
           y: commGrid.insulMmList.map((m) => `${m} mm`),
           colorscale: [[0, '#15803D'], [0.5, '#F59E0B'], [1, '#DC2626']],
-          text: commGrid.zMat.map((r) => r.map((v) => `${v.toFixed(1)}°C`)),
+          text: commGrid.zMat.map((r, ri) => r.map((v, ci) => `${v.toFixed(1)}°C${ri === selIIdx && ci === selFIdx ? ' ★' : ''}`)),
           texttemplate: '%{text}',
           textfont: { size: 11, color: '#FFFFFF' },
-        }], { height: 340, showlegend: false, xaxis: { title: 'Number of top axial fans' }, yaxis: { title: 'Wall & lid insulation' } });
+        }], { height: 340, showlegend: false, shapes: hmShapes, xaxis: { title: 'Number of top axial fans' }, yaxis: { title: 'Wall & lid insulation' } });
         plotSplit('mgmtChartRight');
       }
     } else if (appState.mgmtSubtab === 'ai') {

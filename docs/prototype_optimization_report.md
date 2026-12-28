@@ -18,7 +18,7 @@ All parameters below were held constant across both parametric studies unless ex
 | | Interior Cavity (`L × W × H`) | `404 × 263 × 271 mm` | Short-side cooling core layout |
 | | Porous Under-Plate Height | **`25.0 mm`** | Bottom distribution plenum clearance |
 | **Insulation Layers** | 4 Side Walls + Bottom | **`33.0 mm` composite** | `5 mm` XPE Al-foil (`k = 0.036`) + `25 mm` coconut coir (`k = 0.047`) + `3 mm` coroplast (`k = 0.065`) |
-| | Lid Insulation | **`3 mm` HDPE + `5 mm` XPE Al-foil** | Total enclosure thermal conductance `UA = 0.839 W/K` (`U_lid = 2.30 W/(m²·K)`) |
+| | Lid Insulation | **`3 mm` PP lid + `5 mm` XPE Al-foil** | Total enclosure thermal conductance `UA = 0.839 W/K` (`U_lid = 2.30 W/(m²·K)`) |
 | **M-Cycle Core** | Pad Dimensions (`Width × Length`) | **`240 mm × 200 mm`** | Short-side wall; `200 mm` top-to-bottom airflow length |
 | | Aluminum Plate Thickness | **`1.0 mm`** | Purchased aluminum sheets (`k = 205 W/(m·K)`) |
 | | Nominal Plate Gap | **`3.0 mm`** | Aluminum-to-aluminum channel pitch |
