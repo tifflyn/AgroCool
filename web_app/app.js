@@ -61,6 +61,7 @@
     // Live Sync & Step 2 BLE State
     syncedReading: null,
     history: [],
+    uploadedFiles: [],
     uploadedRows: [],
     uploadedFileName: '',
     isPreviewData: true,
@@ -1365,9 +1366,10 @@
         statusLeft = `<span class="kpi-badge badge-green">Live Supabase</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`;
       }
     } else {
+      const nFiles = appState.uploadedFiles.length;
       statusLeft = rows.length
-        ? `<span class="kpi-badge badge-teal">Uploaded file</span><span>${esc(appState.uploadedFileName)} · ${batches.length} batches · ${rows.length} readings</span>`
-        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Upload a .csv or .json trial file above.</span>`;
+        ? `<span class="kpi-badge badge-teal">Uploaded ${nFiles > 1 ? `files (${nFiles})` : 'file'}</span><span>${nFiles === 1 ? `${esc(appState.uploadedFiles[0].name)} · ` : ''}${batches.length} batch${batches.length === 1 ? '' : 'es'} · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Click Add File below to load one or more .csv / .json trial files.</span>`;
     }
 
     return `<div class="mgmt-inputstrip">
@@ -1378,7 +1380,6 @@
             <option value="Live (Supabase)" ${appState.dataSource === 'Live (Supabase)' ? 'selected' : ''}>Live (Supabase)</option>
             <option value="Upload file" ${appState.dataSource === 'Upload file' ? 'selected' : ''}>Upload file</option>
           </select>
-          ${appState.dataSource === 'Upload file' ? `<input type="file" id="mFileUpload" accept=".csv,.json" style="margin-top:6px; font-size:12px; width:100%;" />` : ''}
         </div>
         <div>
           <label class="field-label">Crate / Batch</label>
@@ -1430,6 +1431,18 @@
           </div>
         ` : ''}
       </div>
+      ${appState.dataSource === 'Upload file' ? `
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <label for="mFileUpload" class="btn btn-primary" style="min-height:34px; padding:0 14px; font-size:12.5px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">+ Add File</label>
+        <input type="file" id="mFileUpload" accept=".csv,.json" multiple style="display:none;" />
+        ${appState.uploadedFiles.length ? appState.uploadedFiles.map((f, idx) => `
+          <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:#F0FDF4; border:1px solid #86EFAC; color:#166534; font-size:12px; font-weight:600;">
+            <span>${esc(f.name)} <span style="color:#475569; font-weight:500;">(${f.rows.length})</span></span>
+            <button type="button" data-action="remove-uploaded-file" data-val="${idx}" title="Remove ${esc(f.name)}" style="border:none; background:transparent; color:#166534; font-weight:800; cursor:pointer; padding:0 2px; line-height:1; font-size:13px;">×</button>
+          </span>
+        `).join('') : '<span style="font-size:12px; color:#64748B;">Accepts one or more .csv / .json trial logs</span>'}
+        ${appState.uploadedFiles.length > 1 ? `<button type="button" class="btn" data-action="clear-uploaded-files" style="min-height:30px; padding:0 10px; font-size:12px; color:#DC2626; border-color:#FECACA; background:#FEF2F2;">Clear all</button>` : ''}
+      </div>` : ''}
     </div>`;
   }
 
@@ -2543,13 +2556,14 @@
       appState.liveRefreshInterval = e.target.value;
       renderAll();
     });
-    document.getElementById('mFileUpload')?.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
+    document.getElementById('mFileUpload')?.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      let addedCount = 0;
+      let totalNewRows = 0;
+      for (const file of files) {
         try {
-          const text = String(reader.result || '');
+          const text = await file.text();
           let parsed = [];
           if (file.name.toLowerCase().endsWith('.json')) {
             const raw = JSON.parse(text);
@@ -2558,32 +2572,51 @@
             const lines = text.trim().split(/\r?\n/);
             const hdr = lines[0].split(',').map((h) => h.trim().toLowerCase());
             for (let i = 1; i < lines.length; i++) {
+              if (!lines[i].trim()) continue;
               const vals = lines[i].split(',');
               const obj = {};
               hdr.forEach((h, j) => { obj[h] = vals[j]?.trim(); });
               parsed.push(obj);
             }
           }
-          appState.uploadedRows = parsed.map((r, i) => ({
-            id: i + 1,
-            batch_id: r.batch_id || r.BatchID || r.batchid || 'Uploaded_1',
-            crate_id: r.crate_id || r.Crate_ID || 'crate-01',
-            temp: Number(r.temp ?? r.Temp),
-            rh: Number(r.rh ?? r.RH),
-            gas: Number(r.gas ?? r.Gas),
-            thermal_hours: Number(r.thermal_hours ?? r.Thermal_Hours ?? 0),
-            remaining_hours: r.remaining_hours != null || r.Remaining_Hours != null ? Number(r.remaining_hours ?? r.Remaining_Hours) : null,
-            created_at: r.created_at || r.Created_At || new Date().toISOString(),
-          })).filter((r) => Number.isFinite(r.temp) && Number.isFinite(r.rh));
-          appState.uploadedFileName = file.name;
-          appState.selBatch = null;
-          showToast(`Loaded ${appState.uploadedRows.length} readings from ${file.name}`);
-          renderAll();
+          const fallbackBatch = file.name.replace(/\.[^.]+$/, '') || `Uploaded_${appState.uploadedFiles.length + 1}`;
+          const fileRows = parsed.map((r, i) => {
+            const row = {
+              id: i + 1,
+              batch_id: r.batch_id || r.BatchID || r.batchid || fallbackBatch,
+              crate_id: r.crate_id || r.Crate_ID || 'crate-01',
+              temp: Number(r.temp ?? r.Temp),
+              rh: Number(r.rh ?? r.RH),
+              gas: Number(r.gas ?? r.Gas),
+              thermal_hours: Number(r.thermal_hours ?? r.Thermal_Hours ?? 0),
+              remaining_hours: r.remaining_hours != null && r.remaining_hours !== '' ? Number(r.remaining_hours) : (r.Remaining_Hours != null && r.Remaining_Hours !== '' ? Number(r.Remaining_Hours) : null),
+              created_at: r.created_at || r.Created_At || new Date().toISOString(),
+            };
+            const act = r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours;
+            if (act != null && act !== '' && Number.isFinite(Number(act))) row.actual_remaining_hours = Number(act);
+            return row;
+          }).filter((r) => Number.isFinite(r.temp) && Number.isFinite(r.rh));
+
+          const existingIdx = appState.uploadedFiles.findIndex((f) => f.name === file.name);
+          if (existingIdx >= 0) {
+            appState.uploadedFiles[existingIdx] = { name: file.name, rows: fileRows };
+          } else {
+            appState.uploadedFiles.push({ name: file.name, rows: fileRows });
+          }
+          addedCount += 1;
+          totalNewRows += fileRows.length;
         } catch (err) {
-          showToast(`Could not parse file: ${err.message}`);
+          showToast(`Could not parse ${file.name}: ${err.message}`);
         }
-      };
-      reader.readAsText(file);
+      }
+      e.target.value = '';
+      appState.uploadedRows = appState.uploadedFiles.flatMap((f) => f.rows).map((r, idx) => ({ ...r, id: idx + 1 }));
+      appState.uploadedFileName = appState.uploadedFiles.map((f) => f.name).join(', ');
+      if (!appState.selBatch) appState.selBatch = null;
+      if (addedCount > 0) {
+        showToast(`Added ${totalNewRows} readings from ${addedCount === 1 ? files[0].name : `${addedCount} files`} (${appState.uploadedRows.length} total)`);
+        renderAll();
+      }
     });
   }
 
@@ -3693,6 +3726,24 @@
     else if (act === 'unit-mode') { appState.mgmtUnitMode = val; renderAll(); }
     else if (act === 'mgmt-subtab') { appState.mgmtSubtab = val; renderAll(); }
     else if (act === 'ai-source') { appState.aiExplainSource = val; renderAll(); }
+    else if (act === 'remove-uploaded-file') {
+      const idx = Number(val);
+      if (idx >= 0 && idx < appState.uploadedFiles.length) {
+        const removed = appState.uploadedFiles.splice(idx, 1)[0];
+        appState.uploadedRows = appState.uploadedFiles.flatMap((f) => f.rows).map((r, i) => ({ ...r, id: i + 1 }));
+        appState.uploadedFileName = appState.uploadedFiles.map((f) => f.name).join(', ');
+        appState.selBatch = null;
+        showToast(`Removed ${removed.name}`);
+        renderAll();
+      }
+    } else if (act === 'clear-uploaded-files') {
+      appState.uploadedFiles = [];
+      appState.uploadedRows = [];
+      appState.uploadedFileName = '';
+      appState.selBatch = null;
+      showToast('Cleared all uploaded files.');
+      renderAll();
+    }
     else if (act === 'roi-reset') {
       Object.assign(appState, {
         roiPreset: 'Banana', roiCapex: 640.56, roiPNormal: 5.00, roiBatchKg: 7.5, roiBatchesMo: 8,
