@@ -10,7 +10,15 @@ create table if not exists public.readings (
   rh real not null constraint readings_rh_range check (rh >= 0 and rh <= 100),
   gas real not null constraint readings_gas_nonneg check (gas >= 0),
   thermal_hours real not null default 0 constraint readings_thermal_nonneg check (thermal_hours >= 0),
-  remaining_hours real constraint readings_rem_nonneg check (remaining_hours is null or remaining_hours >= 0)
+  remaining_hours real constraint readings_rem_nonneg check (remaining_hours is null or remaining_hours >= 0),
+  temp_out real,
+  rh_out real constraint readings_rh_out_range check (rh_out is null or (rh_out >= 0 and rh_out <= 100)),
+  solar_charging boolean,
+  battery_pct real constraint readings_battery_pct_range check (battery_pct is null or (battery_pct >= 0 and battery_pct <= 100)),
+  battery_v real constraint readings_battery_v_nonneg check (battery_v is null or battery_v >= 0),
+  fan_duty_pct integer constraint readings_fan_duty_range check (fan_duty_pct is null or (fan_duty_pct >= 0 and fan_duty_pct <= 100)),
+  fan_on boolean,
+  pump_on boolean
 );
 
 create index if not exists readings_batch_created_idx

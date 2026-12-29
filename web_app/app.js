@@ -21,12 +21,17 @@
       batch_id: 'batch_id',
       temp: 'temp',
       rh: 'rh',
+      temp_out: 'temp_out',
+      rh_out: 'rh_out',
       gas: 'gas',
       thermal_hours: 'thermal_hours',
       remaining_hours: 'remaining_hours',
       solar_charging: 'solar_charging',
       battery_pct: 'battery_pct',
       battery_v: 'battery_v',
+      fan_duty_pct: 'fan_duty_pct',
+      fan_on: 'fan_on',
+      pump_on: 'pump_on',
     },
     HISTORY_LIMIT: 2000,
     POLL_INTERVAL_MS: 3000, // 3-second ESP32 telemetry cadence
@@ -626,7 +631,7 @@
 
     if (!crates.length) {
       parkAllVault3D();
-      root.innerHTML = `<div class="preview-banner"><div><span class="preview-banner-pill">No Cooled Crates</span> <span class="preview-banner-txt">No cooled AgroCool vault batches found in the active dataset. Switch to Management Mode or click Demo.</span></div></div>`;
+    root.innerHTML = `<div class="preview-banner"><div><span class="preview-banner-pill">No Cooled Crates</span> <span class="preview-banner-txt">No cooled AgroCool vault batches found in the active dataset. Switch to Management Mode or click Demo.</span></div></div>`;
       return;
     }
 
@@ -862,6 +867,12 @@
       ? `<div class="ble-unsupported-note">Live cloud view active. To broadcast via BLE on iPhone, open in Bluefy.</div>`
       : '';
 
+    const latestCloud = appState.rawBleReading || appState.syncedReading;
+    const outerTempDisp = latestCloud?.temp_out != null && Number.isFinite(Number(latestCloud.temp_out)) ? Number(latestCloud.temp_out) : appState.ambientRef;
+    const outerRhDisp = latestCloud?.rh_out != null && Number.isFinite(Number(latestCloud.rh_out)) ? Number(latestCloud.rh_out) : appState.ambientRh;
+    const batPctDisp = latestCloud?.battery_pct != null && Number.isFinite(Number(latestCloud.battery_pct)) ? Number(latestCloud.battery_pct).toFixed(0) : battPct;
+    const batVDisp = latestCloud?.battery_v != null && Number.isFinite(Number(latestCloud.battery_v)) ? ` (${Number(latestCloud.battery_v).toFixed(2)}V)` : '';
+    const solarDisp = Boolean(latestCloud?.solar_charging);
     root.innerHTML = `
       ${bannerHtml}
       <div class="farmer-filter-row">
@@ -915,7 +926,7 @@
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                 <span class="kpi-badge ${tCls}">${tWord}</span>${tempSpark}
               </div>
-              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${(appState.rawBleReading?.temp_out != null ? appState.rawBleReading.temp_out : appState.ambientRef).toFixed(1)}°C</div>
+              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${outerTempDisp.toFixed(1)}°C</div>
             </div>
             <div class="micro-tile">
               <div style="font-size:0.75rem; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#334155;">Inner Humidity</div>
@@ -923,14 +934,14 @@
               <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
                 <span class="kpi-badge ${rhCls}">${rhWord}</span>${rhSpark}
               </div>
-              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${(appState.rawBleReading?.rh_out != null ? appState.rawBleReading.rh_out : appState.ambientRh).toFixed(0)}% RH</div>
+              <div class="mono" style="font-size:11px; color:#64748B; margin-top:4px;">Outer: ${outerRhDisp.toFixed(0)}% RH</div>
             </div>
           </div>
           <div class="mono" style="display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; margin-top:8px; padding:7px 10px; border-radius:10px; background:#F8FAF9; border:1px solid #E2E8E4; font-size:11.5px; color:#334155;">
             <span>Gas: <strong>${Math.round(ctx.gas)} ppm</strong></span>
             <span>Thermal: <strong>${ctx.thermal.toFixed(1)} °C·h</strong></span>
-            <span>Battery: <strong>${(appState.rawBleReading?.battery_pct != null ? appState.rawBleReading.battery_pct.toFixed(0) : battPct)}%${appState.rawBleReading?.battery_v != null ? ` (${appState.rawBleReading.battery_v.toFixed(2)}V)` : ''}</strong></span>
-            <span>Solar: <strong style="color:${appState.rawBleReading?.solar_charging ? '#15803D' : '#64748B'};">${appState.rawBleReading?.solar_charging ? 'Charging' : 'Standby'}</strong></span>
+            <span>Battery: <strong>${batPctDisp}%${batVDisp}</strong></span>
+            <span>Solar: <strong style="color:${solarDisp ? '#15803D' : '#64748B'};">${solarDisp ? 'Charging' : 'Standby'}</strong></span>
           </div>
         </div>
 
@@ -985,7 +996,7 @@
                   <div class="bento-row-ico ${fanOv !== 'Auto' || P.computeGasPurgeActive(ctx.gas) ? 'active-amber' : 'active-green'}">${SVG.fan}</div>
                   <div>
                     <div class="bento-row-title">Fan</div>
-                    <div class="bento-row-sub" id="farmerFanRowSub">${fanOv === 'Auto' ? (P.computeGasPurgeActive(ctx.gas) ? `Gas purge · ${appState.rawBleReading?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%` : `Auto · ${appState.rawBleReading?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%`) : `${esc(fanOv)} · Manual`}</div>
+                    <div class="bento-row-sub" id="farmerFanRowSub">${fanOv === 'Auto' ? (P.computeGasPurgeActive(ctx.gas) ? `Gas purge · ${latestCloud?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%` : `Auto · ${latestCloud?.fan_duty_pct ?? P.computeFanDutyPct(t, rh, ctx.gas)}%`) : `${esc(fanOv)} · Manual`}</div>
                   </div>
                 </div>
                 <div class="popover-wrap auto-w">
@@ -1009,7 +1020,7 @@
                   <div class="bento-row-ico ${pumpOv === 'Auto' ? 'active-green' : 'active-amber'}">${SVG.droplet}</div>
                   <div>
                     <div class="bento-row-title">Water Pump</div>
-                    <div class="bento-row-sub" id="farmerPumpRowSub">${pumpOv === 'Auto' ? `Auto · ${(appState.rawBleReading?.pump_on ?? P.computePumpOn(t, rh, false)) ? 'ON' : 'Standby'}` : (pumpOv === 'Pump ON' ? 'ON · Manual' : 'OFF · Manual')}</div>
+                    <div class="bento-row-sub" id="farmerPumpRowSub">${pumpOv === 'Auto' ? `Auto · ${(latestCloud?.pump_on ?? P.computePumpOn(t, rh, false)) ? 'ON' : 'Standby'}` : (pumpOv === 'Pump ON' ? 'ON · Manual' : 'OFF · Manual')}</div>
                   </div>
                 </div>
                 <div class="popover-wrap auto-w">
@@ -2150,19 +2161,20 @@
     }
 
     const liveBle = appState.rawBleReading;
+    const latestSync = liveBle || appState.syncedReading;
     const mgmtInnerT = Number(liveBle ? liveBle.temp : ctx.temp) || 0;
     const mgmtInnerRh = Number(liveBle ? liveBle.rh : ctx.rh) || 0;
-    const mgmtOuterT = Number(liveBle?.temp_out != null ? liveBle.temp_out : appState.ambientRef) || 33;
-    const mgmtOuterRh = Number(liveBle?.rh_out != null ? liveBle.rh_out : appState.ambientRh) || 65;
+    const mgmtOuterT = Number(latestSync?.temp_out != null ? latestSync.temp_out : appState.ambientRef) || 33;
+    const mgmtOuterRh = Number(latestSync?.rh_out != null ? latestSync.rh_out : appState.ambientRh) || 65;
     const mgmtGas = Number(liveBle ? liveBle.gas : ctx.gas) || 0;
     const mgmtThermal = Number(liveBle ? liveBle.thermal_hours : ctx.thermal) || 0;
     const mgmtRem = Number(liveBle ? liveBle.remaining_hours : ctx.pred_rem) || 0;
     const mgmtGrade = P.classifyGrade(mgmtRem);
-    const mgmtBatPct = Number(liveBle?.battery_pct != null ? liveBle.battery_pct : 75) || 0;
-    const mgmtBatV = liveBle?.battery_v != null && Number.isFinite(Number(liveBle.battery_v)) ? Number(liveBle.battery_v) : null;
-    const mgmtSolar = Boolean(liveBle?.solar_charging);
-    const mgmtFanDuty = appState.protoMlEcoFan ? (liveBle?.fan_duty_pct ?? Math.round(cfg.fan_speed_pct)) : appState.protoFanSpeed;
-    const mgmtPumpOn = appState.protoMlAuto ? (liveBle?.pump_on ?? pumpOnEff) : (appState.protoPumpOnMin > 0);
+    const mgmtBatPct = Number(latestSync?.battery_pct != null ? latestSync.battery_pct : 75) || 0;
+    const mgmtBatV = latestSync?.battery_v != null && Number.isFinite(Number(latestSync.battery_v)) ? Number(latestSync.battery_v) : null;
+    const mgmtSolar = Boolean(latestSync?.solar_charging);
+    const mgmtFanDuty = appState.protoMlEcoFan ? (latestSync?.fan_duty_pct ?? Math.round(cfg.fan_speed_pct)) : appState.protoFanSpeed;
+    const mgmtPumpOn = appState.protoMlAuto ? (latestSync?.pump_on ?? pumpOnEff) : (appState.protoPumpOnMin > 0);
 
     const telemetryTabHtml = `
       <div class="mgmt-ctrl-stack">
@@ -2869,7 +2881,18 @@
             }
           }
           const fallbackBatch = file.name.replace(/\.[^.]+$/, '') || `Uploaded_${appState.uploadedFiles.length + 1}`;
+          const fallbackBaseMs = Date.now() - Math.max(0, parsed.length - 1) * 60000;
+          const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+          const boolVal = (v) => {
+            if (v === null || v === undefined || v === '') return null;
+            if (typeof v === 'boolean') return v;
+            const s = String(v).trim().toLowerCase();
+            if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true;
+            if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+            return null;
+          };
           const fileRows = parsed.map((r, i) => {
+            const rawTs = r.created_at || r.Created_At || r.recorded_at || r.Recorded_At;
             const row = {
               id: i + 1,
               batch_id: r.batch_id || r.BatchID || r.batchid || fallbackBatch,
@@ -2878,11 +2901,19 @@
               rh: Number(r.rh ?? r.RH),
               gas: Number(r.gas ?? r.Gas),
               thermal_hours: Number(r.thermal_hours ?? r.Thermal_Hours ?? 0),
-              remaining_hours: r.remaining_hours != null && r.remaining_hours !== '' ? Number(r.remaining_hours) : (r.Remaining_Hours != null && r.Remaining_Hours !== '' ? Number(r.Remaining_Hours) : null),
-              created_at: r.created_at || r.Created_At || new Date().toISOString(),
+              remaining_hours: num(r.remaining_hours ?? r.Remaining_Hours),
+              temp_out: num(r.temp_out ?? r.Temp_Out),
+              rh_out: num(r.rh_out ?? r.RH_Out),
+              fan_duty_pct: num(r.fan_duty_pct ?? r.Fan_Duty_Pct),
+              pump_on: boolVal(r.pump_on ?? r.Pump_On),
+              solar_charging: boolVal(r.solar_charging ?? r.Solar_Charging),
+              battery_pct: num(r.battery_pct ?? r.Battery_Pct),
+              battery_v: num(r.battery_v ?? r.Battery_V),
+              uptime_sec: num(r.uptime_sec),
+              created_at: rawTs || new Date(fallbackBaseMs + i * 60000).toISOString(),
             };
-            const act = r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours;
-            if (act != null && act !== '' && Number.isFinite(Number(act))) row.actual_remaining_hours = Number(act);
+            const act = num(r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours);
+            if (act !== null) row.actual_remaining_hours = act;
             return row;
           }).filter((r) => Number.isFinite(r.temp) && Number.isFinite(r.rh));
 
@@ -3115,6 +3146,12 @@
           if (appState.history.length > CONFIG.HISTORY_LIMIT) appState.history.shift();
         }
       }
+    }
+    if (row.temp_out != null && Number.isFinite(Number(row.temp_out))) {
+      appState.ambientRef = Number(row.temp_out);
+    }
+    if (row.rh_out != null && Number.isFinite(Number(row.rh_out))) {
+      appState.ambientRh = Number(row.rh_out);
     }
     if (row.id != null) appState.lastSeenRowId = row.id;
     appState.lastCheckedAt = new Date();
@@ -3431,6 +3468,12 @@
       [CONFIG.COLUMN_MAP.thermal_hours]: pkt.thermal_hours,
       [CONFIG.COLUMN_MAP.remaining_hours]: pkt.remaining_hours,
     };
+    if (pkt.temp_out !== null && pkt.temp_out !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.temp_out] = pkt.temp_out;
+    }
+    if (pkt.rh_out !== null && pkt.rh_out !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.rh_out] = pkt.rh_out;
+    }
     if (pkt.solar_charging !== null && pkt.solar_charging !== undefined) {
       dbPayload[CONFIG.COLUMN_MAP.solar_charging] = pkt.solar_charging;
     }
@@ -3439,6 +3482,15 @@
     }
     if (pkt.battery_v !== null && pkt.battery_v !== undefined) {
       dbPayload[CONFIG.COLUMN_MAP.battery_v] = pkt.battery_v;
+    }
+    if (pkt.fan_duty_pct !== null && pkt.fan_duty_pct !== undefined && Number.isFinite(Number(pkt.fan_duty_pct))) {
+      dbPayload[CONFIG.COLUMN_MAP.fan_duty_pct] = Math.min(100, Math.max(0, Math.round(Number(pkt.fan_duty_pct))));
+    }
+    if (pkt.fan_on !== null && pkt.fan_on !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.fan_on] = Boolean(pkt.fan_on);
+    }
+    if (pkt.pump_on !== null && pkt.pump_on !== undefined) {
+      dbPayload[CONFIG.COLUMN_MAP.pump_on] = Boolean(pkt.pump_on);
     }
 
     if (dryRunLocal) {
@@ -3510,11 +3562,11 @@
     try {
       const inserted = await uploadReadingToSupabase(pkt, opts);
       const syncedRow = Object.assign({}, inserted, {
-        temp_out: pkt.temp_out,
-        rh_out: pkt.rh_out,
-        fan_duty_pct: pkt.fan_duty_pct,
-        fan_on: pkt.fan_on,
-        pump_on: pkt.pump_on,
+        temp_out: inserted.temp_out ?? pkt.temp_out,
+        rh_out: inserted.rh_out ?? pkt.rh_out,
+        fan_duty_pct: inserted.fan_duty_pct ?? pkt.fan_duty_pct,
+        fan_on: inserted.fan_on ?? pkt.fan_on,
+        pump_on: inserted.pump_on ?? pkt.pump_on,
         predicted_grade: pkt.predicted_grade,
         solar_charging: inserted.solar_charging ?? pkt.solar_charging,
         battery_pct: inserted.battery_pct ?? pkt.battery_pct,
