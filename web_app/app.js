@@ -126,6 +126,7 @@
     liveAutoRefresh: false,
     liveRefreshInterval: '30s',
     trendsCooledFilter: 'ALL',
+    aiExplainSource: 'recorded', // 'recorded' | 'simulated'
 
     // Prototype M-Cycle Engineering Controls
     protoMlAuto: true,
@@ -596,6 +597,7 @@
       plot_bgcolor: '#FFFFFF',
       margin: { l: 56, r: 18, t: 48, b: 56 },
       showlegend: true,
+      hoverlabel: { namelength: -1 },
       legend: { orientation: 'h', yanchor: 'bottom', y: 1.04, xanchor: 'left', x: 0, font: { size: 12 } },
       xaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
       yaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
@@ -604,6 +606,7 @@
     merged.xaxis = Object.assign({}, base.xaxis, layoutOverrides.xaxis || {});
     merged.yaxis = Object.assign({}, base.yaxis, layoutOverrides.yaxis || {});
     merged.margin = Object.assign({}, base.margin, layoutOverrides.margin || {});
+    merged.hoverlabel = Object.assign({}, base.hoverlabel, layoutOverrides.hoverlabel || {});
     Plotly.react(el, traces, merged, { displayModeBar: false, responsive: true, scrollZoom: false });
   }
 
@@ -1564,7 +1567,7 @@
       return;
     }
 
-    let cfg, sim, sweepRows, commGrid = null, pumpOnEff = true, effPumpMin = 2, fanMlAuto = true;
+    let cfg, sim, sweepRows, pumpOnEff = true, effPumpMin = 2, fanMlAuto = true;
     if (isProto) {
       const mlFanDuty = P.computeFanDutyPct(appState.ambientRef, appState.ambientRh, ctx.gas);
       const fanSpd = appState.protoMlEcoFan ? mlFanDuty : appState.protoFanSpeed;
@@ -1592,7 +1595,6 @@
       });
       sim = P.solveMCycleSimulation(cfg);
       sweepRows = P.sweepAirSplit(cfg);
-      commGrid = P.sweepCommercialGrid(cfg);
       pumpOnEff = P.computePumpOn(sim.t_chamber_c, sim.rh_chamber_pct, false);
       effPumpMin = pumpOnEff ? 2 : 0;
       fanMlAuto = false;
@@ -1693,59 +1695,133 @@
 
     // Sub-tab content
     let subtabHtml = '';
+    let aiCtx = ctx;
+    let aiExp = null;
+    let aiBatchRows = null;
+    let aiBatchPreds = null;
+    let aiTrialLabels = null;
     if (appState.mgmtSubtab === 'thermal') {
       const dropC = Math.max(0, sim.t_amb_c - sim.t_supply_c);
-      const commVolNowL = Math.round((cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e6);
-      const commVol60L = Math.round(((cfg.outer_l_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_w_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_h_mm - 2 * (60 + cfg.shell_hdpe_mm))) / 1e6);
-      const commVolSavedL = Math.max(0, commVolNowL - commVol60L);
-      subtabHtml = `<div class="grid-2">
+      subtabHtml = `
+      <div style="font-size:12px; color:#64748B; margin:0 0 10px;">
+        Note: Both graphs vary dynamically with ambient temperature and relative humidity (currently ${sim.t_amb_c.toFixed(1)} °C, ${sim.rh_amb_pct.toFixed(0)}% RH).
+      </div>
+      <div class="grid-2">
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air` : 'Optimization map: Fans × Insulation thickness (°C)'}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air</div>
           <div id="mgmtChartLeft" style="width:100%; height:340px;"></div>
-          ${!isProto ? `<div style="margin-top:8px; padding:8px 11px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; font-size:12px; color:#166534; line-height:1.45;">
-            <strong>★ Selected design (${cfg.n_fans} fans @ ${cfg.fan_speed_pct.toFixed(0)}% PWM · ${cfg.wall_insul_mm} mm PU):</strong>
-            ${cfg.n_fans} fans give full airflow coverage across the ${cfg.pad_width_mm} mm core (1–3 fans leave edge dead zones; 6–8 fans add excess motor heat). ${cfg.wall_insul_mm} mm walls preserve <strong>~${commVolSavedL} L (+${Math.round((commVolSavedL / Math.max(1, commVol60L)) * 100)}%)</strong> more cargo volume than 60 mm walls for only ~0.2 °C difference.
-          </div>` : ''}
         </div>
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core` : `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air`}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core</div>
           <div id="mgmtChartRight" style="width:100%; height:340px;"></div>
         </div>
       </div>`;
     } else if (appState.mgmtSubtab === 'ai') {
       const w = P.ESP32_WEIGHTS;
-      const cd = P.gradeCountdown(ctx.pred_rem, ctx.grade);
+      const useSimAi = appState.aiExplainSource === 'simulated';
+      if (useSimAi) {
+        const simPred = P.predictHours(w, sim.t_chamber_c, sim.rh_chamber_pct, sim.eff_gas_ppm, ctx.thermal);
+        aiCtx = {
+          ...ctx,
+          temp: sim.t_chamber_c,
+          rh: sim.rh_chamber_pct,
+          gas: sim.eff_gas_ppm,
+          thermal: ctx.thermal,
+          pred_rem: simPred,
+          grade: P.classifyGrade(simPred),
+        };
+      }
+      aiExp = P.explainPrediction(w, rows, aiCtx);
+      const xm = aiExp.xMean;
+      const [dTemp, dRh, dGas, dTherm] = aiExp.deltas.map(([, d]) => d);
+      const cd = P.gradeCountdown(aiCtx.pred_rem, aiCtx.grade);
       const sgn = (v) => (v >= 0 ? '+' : '−');
-      const eqGen = `Remaining Hours = max(0, ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}·ThermalHours)`;
-      const eqSub = `= ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}(${ctx.temp.toFixed(1)}) ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}(${ctx.rh.toFixed(1)}) ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}(${ctx.gas.toFixed(0)}) ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}(${ctx.thermal.toFixed(0)}) = <strong>${ctx.pred_rem.toFixed(1)} h</strong> → <strong>Grade ${ctx.grade}</strong>`;
+      const termCol = (d) => (d >= 0 ? '#15803D' : '#DC2626');
+      const fmtTerm = (coef, val, avg, valDec, delta) =>
+        `<span style="color:${termCol(delta)}; font-weight:700;">${sgn(coef)} ${Math.abs(coef).toFixed(2)}(${val.toFixed(valDec)} − ${avg.toFixed(valDec)})</span>`;
+      const eqGen = `Remaining Hours = max(0, ${w.bias.toFixed(2)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(2)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(2)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(2)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(2)}·ThermalHours)`;
+      const fmtRawTerm = (coef, val, valDec, delta) =>
+        `<span style="color:${termCol(delta)}; font-weight:700;">${sgn(coef)} ${Math.abs(coef).toFixed(2)}(${val.toFixed(valDec)})</span>`;
+      const eqRawSub = `= ${w.bias.toFixed(2)} ${fmtRawTerm(w.w_temp, aiCtx.temp, 1, dTemp)} ${fmtRawTerm(w.w_rh, aiCtx.rh, 1, dRh)} ${fmtRawTerm(w.w_gas, aiCtx.gas, 0, dGas)} ${fmtRawTerm(w.w_thermal, aiCtx.thermal, 0, dTherm)} = <strong style="color:#0F172A;">${aiCtx.pred_rem.toFixed(1)} h</strong> → <strong style="color:#0F172A;">Grade ${aiCtx.grade}</strong>`;
+      const eqCentered = `Dataset Avg (${aiExp.base.toFixed(1)} h) ${fmtTerm(w.w_temp, aiCtx.temp, xm.temp, 1, dTemp)} ${fmtTerm(w.w_rh, aiCtx.rh, xm.rh, 1, dRh)} ${fmtTerm(w.w_gas, aiCtx.gas, xm.gas, 0, dGas)} ${fmtTerm(w.w_thermal, aiCtx.thermal, xm.thermal_hours, 0, dTherm)}`;
+      aiBatchRows = rows.filter((r) => String(r.batch_id) === String(ctx.batch));
+      aiBatchPreds = aiBatchRows.map((r) => P.predictHours(w, r.temp, r.rh, r.gas, r.thermal_hours));
+      const explicitTrials = aiBatchRows.map((r) => {
+        const v = r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours;
+        return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
+      });
+      if (explicitTrials.some((v) => v != null)) {
+        aiTrialLabels = explicitTrials;
+      } else {
+        const remVals = aiBatchRows.map((r) => (r.remaining_hours != null && Number.isFinite(Number(r.remaining_hours)) ? Number(r.remaining_hours) : null));
+        const pairDiffs = remVals.map((v, i) => (v != null ? Math.abs(aiBatchPreds[i] - v) : null)).filter((v) => v != null);
+        const meanDiffCheck = pairDiffs.length ? pairDiffs.reduce((a, b) => a + b, 0) / pairDiffs.length : 0;
+        // Distinguish real measured trial labels from ESP32 echoing its own Ridge prediction (~0.01 h diff)
+        aiTrialLabels = (pairDiffs.length > 0 && meanDiffCheck >= 0.1) ? remVals : null;
+      }
+      const validPairs = aiTrialLabels
+        ? aiBatchPreds.map((p, i) => (aiTrialLabels[i] != null ? [p, aiTrialLabels[i]] : null)).filter(Boolean)
+        : [];
+      const avgModAll = aiBatchPreds.length ? aiBatchPreds.reduce((a, b) => a + b, 0) / aiBatchPreds.length : aiCtx.pred_rem;
+      let eqModelErr = '';
+      if (validPairs.length > 0) {
+        const mae = validPairs.reduce((s, [p, a]) => s + Math.abs(p - a), 0) / validPairs.length;
+        const avgModP = validPairs.reduce((s, [p]) => s + p, 0) / validPairs.length;
+        const avgTriP = validPairs.reduce((s, [, a]) => s + a, 0) / validPairs.length;
+        eqModelErr = `<div>Avg Diff (MAE) = (1/${validPairs.length}) · Σ |Model − Trial| = <strong style="color:#0F766E;">${mae.toFixed(2)} h</strong></div><div style="color:#64748B;">(Model avg ${avgModP.toFixed(1)} h vs. Trial avg ${avgTriP.toFixed(1)} h)</div>`;
+      } else {
+        eqModelErr = `<div>Avg Diff (MAE) = (1/N) · Σ |Model − Trial| = <strong style="color:#64748B;">N/A</strong></div><div style="color:#64748B;">(Model avg ${avgModAll.toFixed(1)} h · Trial: N/A — updates once trial data is logged)</div>`;
+      }
       const chips = [['A', '≥ 48 h'], ['B', '24–48 h'], ['C', '8–24 h'], ['D', '< 8 h']].map(([g, rng]) => {
-        const cur = g === ctx.grade;
+        const cur = g === aiCtx.grade;
         const bg = cur ? (g === 'A' ? '#DCFCE7' : '#FEF3C7') : '#F8FAF9';
         const fg = cur ? (g === 'A' ? '#166534' : '#92400E') : '#475569';
         const bd = cur ? (g === 'A' ? '#86EFAC' : '#FCD34D') : '#E2E8E4';
         return `<span style="padding:2px 9px; border-radius:999px; background:${bg}; color:${fg}; border:1px solid ${bd}; font-size:12px; font-weight:${cur ? 800 : 600};">Grade ${g}: ${rng}</span>`;
       }).join('');
+      const aiSourceNote = useSimAi
+        ? `Uses live simulated chamber conditions (<strong>${sim.t_chamber_c.toFixed(1)} °C, ${sim.rh_chamber_pct.toFixed(1)}% RH</strong> from ${sim.t_amb_c.toFixed(1)} °C / ${sim.rh_amb_pct.toFixed(0)}% RH outside) — adjust Outside Temp/RH or M-Cycle controls above to test what-if scenarios.`
+        : `Uses the selected ESP32 checkpoint reading (<strong>${ctx.temp.toFixed(1)} °C, ${ctx.rh.toFixed(1)}% RH</strong>) — adjust the Checkpoint slider above to inspect other recorded readings.`;
       subtabHtml = `
-        <div class="sec-title" style="margin-top:0;">Why Grade ${ctx.grade}?</div>
-        ${cd.next ? `<span class="countdown-pill">Drops to Grade ${cd.next} in about ${cd.hours.toFixed(0)} h if conditions stay the same</span>` : '<span class="countdown-pill urgent">Already Grade D (&lt; 8 h remaining)</span>'}
-        <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #15803D; border-radius:14px; padding:12px 16px; margin:12px 0 14px;">
-          <div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; margin-bottom:6px;">Shelf-life &amp; Grade prediction formula (Ridge model)</div>
-          <div class="mono" style="font-size:13px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; line-height:1.6; overflow-wrap:break-word;">
-            <div>${eqGen}</div><div style="color:#0F766E; margin-top:2px;">${eqSub}</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="sec-title" style="margin:0;">Why Grade ${aiCtx.grade}?</div>
+            ${cd.next ? `<span class="countdown-pill" style="margin:0;">Drops to Grade ${cd.next} in about ${cd.hours.toFixed(0)} h if conditions stay the same</span>` : '<span class="countdown-pill urgent" style="margin:0;">Already Grade D (&lt; 8 h remaining)</span>'}
           </div>
-          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;"><span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>${chips}</div>
-          <div style="font-size:12px; color:#64748B; margin-top:7px;">Synced with ESP32 model_weights.h (computed in full float precision) · Prototype baseline (pending field calibration)</div>
+          <div class="seg-control" style="margin:0;">
+            <button type="button" class="seg-btn ${!useSimAi ? 'active' : ''}" data-action="ai-source" data-val="recorded">ESP32 Recorded</button>
+            <button type="button" class="seg-btn ${useSimAi ? 'active' : ''}" data-action="ai-source" data-val="simulated">Weather Simulation</button>
+          </div>
         </div>
-        <div class="grid-2">
-          <div class="chart-card">
-            <div style="font-size:0.96rem; font-weight:800;">Linear SHAP attribution by sensor</div>
-            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Starts from the dataset average and shows how many hours each sensor adds or subtracts relative to a typical reading.</div>
-            <div id="mgmtShapChart" style="width:100%; height:340px;"></div>
+        <div style="font-size:12px; color:#64748B; margin:0 0 10px;">${aiSourceNote}</div>
+        <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #15803D; border-radius:14px; padding:12px 16px; margin:0 0 14px;">
+          <div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; margin-bottom:6px;">Shelf-life &amp; Grade prediction formula (Ridge model)</div>
+          <div class="mono" style="font-size:13px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 12px; line-height:1.7; overflow-wrap:break-word;">
+            <div>${eqGen}</div>
+            <div style="margin-top:3px;">${eqRawSub}</div>
           </div>
-          <div class="chart-card">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;">
+            <span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>${chips}
+            <span style="font-size:12px; color:#64748B; margin-left:auto;"><span style="color:#15803D; font-weight:700;">Green</span> = adds hours vs. avg · <span style="color:#DC2626; font-weight:700;">Red</span> = subtracts hours vs. avg</span>
+          </div>
+          <div style="font-size:12px; color:#64748B; margin-top:6px;">Synced with ESP32 model_weights.h (computed in full float precision) · Prototype baseline (pending field calibration)</div>
+        </div>
+        <div class="grid-2" style="align-items:stretch;">
+          <div class="chart-card" style="display:flex; flex-direction:column;">
+            <div style="font-size:0.96rem; font-weight:800;">Linear SHAP attribution by sensor</div>
+            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Same Ridge model rewritten around the dataset average (${aiExp.base.toFixed(1)} h) to show how many hours each sensor adds or subtracts relative to a typical reading:</div>
+            <div class="mono" style="font-size:11.5px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:8px; padding:7px 10px; line-height:1.55; margin-bottom:6px; overflow-wrap:break-word;">
+              <div>${eqCentered}</div>
+            </div>
+            <div id="mgmtShapChart" style="width:100%; height:340px; margin-top:auto;"></div>
+          </div>
+          <div class="chart-card" style="display:flex; flex-direction:column;">
             <div style="font-size:0.96rem; font-weight:800;">Model vs measured · ${esc(ctx.batch)}</div>
-            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Source: <strong>${appState.isPreviewData ? 'Preview Data (Not Live)' : 'Live (Supabase)'}</strong> · Vertical dashed line marks active checkpoint.</div>
-            <div id="mgmtModelChart" style="width:100%; height:340px;"></div>
+            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Source: <strong>${appState.isPreviewData ? 'Preview Data (Not Live)' : 'Live (Supabase)'}</strong> · Vertical dashed line marks active checkpoint${useSimAi ? ' · Teal dashed line marks simulated weather prediction' : ''}.</div>
+            <div class="mono" style="font-size:11.5px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:8px; padding:7px 10px; line-height:1.55; margin-bottom:6px; overflow-wrap:break-word;">
+              <div>${eqModelErr}</div>
+            </div>
+            <div id="mgmtModelChart" style="width:100%; height:340px; margin-top:auto;"></div>
           </div>
         </div>
       `;
@@ -1905,9 +1981,9 @@
         const yMin = Math.min(sim.t_dp_c, ...sweepRows.map((d) => d.t_supply_c)) - 0.8;
         const yMax = Math.max(sim.t_wb_c, ...sweepRows.map((d) => d.t_chamber_c)) + 0.8;
         plotChart(elId, [
-          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_chamber_c), mode: 'lines+markers', name: 'Box temp (°C)', line: { color: '#15803D', width: 3 }, marker: { size: 6 } },
-          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_supply_c), mode: 'lines+markers', name: 'Cooler air out (°C)', line: { color: '#0F766E', width: 2.5 }, marker: { size: 5 } },
-          { x: [bestPt.r_pct], y: [bestPt.t_chamber_c], mode: 'markers', name: `Optimal r=${bestPt.r_pct}%`, marker: { size: 12, color: '#D97706', symbol: 'star', line: { color: '#0F172A', width: 1 } } },
+          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_chamber_c), mode: 'lines+markers', name: 'Box temp (°C)', line: { color: '#15803D', width: 3 }, marker: { size: 6 }, hovertemplate: '<b>Box temp</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>' },
+          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_supply_c), mode: 'lines+markers', name: 'Cooler air out (°C)', line: { color: '#0F766E', width: 2.5 }, marker: { size: 5 }, hovertemplate: '<b>Cooler air out</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>' },
+          { x: [bestPt.r_pct], y: [bestPt.t_chamber_c], mode: 'markers', name: `Optimal r=${bestPt.r_pct}%`, marker: { size: 12, color: '#D97706', symbol: 'star', line: { color: '#0F172A', width: 1 } }, hovertemplate: `<b>Optimal r=${bestPt.r_pct}%</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>` },
         ], {
           height: 340,
           margin: { l: 58, r: 16, t: 48, b: 56 },
@@ -1923,51 +1999,50 @@
           ],
         });
       };
-      if (isProto) {
-        plotSplit('mgmtChartLeft');
-        const yMin2 = Math.min(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_wb_c) - 1;
-        const yMax2 = Math.max(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_amb_c) + 1.2;
-        plotChart('mgmtChartRight', [
-          { x: sim.x_mm, y: sim.t_dry_profile, mode: 'lines', name: `Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)`, line: { color: '#0F766E', width: 3 } },
-          { x: sim.x_mm, y: sim.t_wet_profile, mode: 'lines', name: 'Exhaust going up (carries heat out)', line: { color: '#D97706', width: 2.5 } },
-          { x: sim.x_mm, y: sim.t_surf_profile, mode: 'lines', name: 'Wet cellulose pad surface', line: { color: '#15803D', width: 2, dash: 'dot' }, visible: 'legendonly' },
-        ], {
-          height: 340,
-          margin: { l: 58, r: 16, t: 48, b: 56 },
-          xaxis: { title: { text: 'Distance down plate (mm)', standoff: 8 } },
-          yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin2, yMax2] },
-          shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } }],
-          annotations: [
-            { xref: 'paper', x: 0.99, y: sim.t_wb_c, text: `WB ${sim.t_wb_c.toFixed(1)} °C`, showarrow: false, xanchor: 'right', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#475569' } },
-            { x: sim.x_mm[0], y: sim.t_dry_profile[0], text: `${sim.t_amb_c.toFixed(0)}°C in`, showarrow: false, xanchor: 'left', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
-            { x: sim.x_mm[sim.x_mm.length - 1], y: sim.t_dry_profile[sim.t_dry_profile.length - 1], text: `${sim.t_supply_c.toFixed(1)}°C out`, showarrow: false, xanchor: 'right', yanchor: 'top', yshift: -4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
-          ],
-        });
-      } else if (commGrid) {
-        const selFIdx = commGrid.fanCounts.indexOf(cfg.n_fans);
-        const selIIdx = commGrid.insulMmList.indexOf(Math.round(cfg.wall_insul_mm));
-        const hmShapes = (selFIdx >= 0 && selIIdx >= 0) ? [{
-          type: 'rect',
-          x0: selFIdx - 0.5, x1: selFIdx + 0.5,
-          y0: selIIdx - 0.5, y1: selIIdx + 0.5,
-          line: { color: '#FFFFFF', width: 3 },
-          fillcolor: 'rgba(255,255,255,0)',
-        }] : [];
-        plotChart('mgmtChartLeft', [{
-          type: 'heatmap',
-          z: commGrid.zMat,
-          x: commGrid.fanCounts.map((n) => `${n} fan${n > 1 ? 's' : ''}`),
-          y: commGrid.insulMmList.map((m) => `${m} mm`),
-          colorscale: [[0, '#15803D'], [0.5, '#F59E0B'], [1, '#DC2626']],
-          text: commGrid.zMat.map((r, ri) => r.map((v, ci) => `${v.toFixed(1)}°C${ri === selIIdx && ci === selFIdx ? ' ★' : ''}`)),
-          texttemplate: '%{text}',
-          textfont: { size: 11, color: '#FFFFFF' },
-        }], { height: 340, showlegend: false, shapes: hmShapes, xaxis: { title: 'Number of top axial fans' }, yaxis: { title: 'Wall & lid insulation' } });
-        plotSplit('mgmtChartRight');
-      }
+      plotSplit('mgmtChartLeft');
+      const yMin2 = Math.min(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_wb_c) - 1;
+      const yMax2 = Math.max(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_amb_c) + 1.2;
+      plotChart('mgmtChartRight', [
+        {
+          x: sim.x_mm,
+          y: sim.t_dry_profile,
+          mode: 'lines',
+          name: `Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)`,
+          line: { color: '#0F766E', width: 3 },
+          hovertemplate: `<b>Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>`,
+        },
+        {
+          x: sim.x_mm,
+          y: sim.t_wet_profile,
+          mode: 'lines',
+          name: 'Exhaust going up (carries heat out)',
+          line: { color: '#D97706', width: 2.5 },
+          hovertemplate: '<b>Exhaust going up (carries heat out)</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>',
+        },
+        {
+          x: sim.x_mm,
+          y: sim.t_surf_profile,
+          mode: 'lines',
+          name: 'Wet cellulose pad surface',
+          line: { color: '#15803D', width: 2, dash: 'dot' },
+          visible: 'legendonly',
+          hovertemplate: '<b>Wet cellulose pad surface</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>',
+        },
+      ], {
+        height: 340,
+        margin: { l: 58, r: 16, t: 48, b: 56 },
+        xaxis: { title: { text: 'Distance down plate (mm)', standoff: 8 } },
+        yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin2, yMax2] },
+        shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } }],
+        annotations: [
+          { xref: 'paper', x: 0.99, y: sim.t_wb_c, text: `WB ${sim.t_wb_c.toFixed(1)} °C`, showarrow: false, xanchor: 'right', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#475569' } },
+          { x: sim.x_mm[0], y: sim.t_dry_profile[0], text: `${sim.t_amb_c.toFixed(0)}°C in`, showarrow: false, xanchor: 'left', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
+          { x: sim.x_mm[sim.x_mm.length - 1], y: sim.t_dry_profile[sim.t_dry_profile.length - 1], text: `${sim.t_supply_c.toFixed(1)}°C out`, showarrow: false, xanchor: 'right', yanchor: 'top', yshift: -4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
+        ],
+      });
     } else if (appState.mgmtSubtab === 'ai') {
-      const exp = P.explainPrediction(P.ESP32_WEIGHTS, rows, ctx);
-      const finalVal = exp.base + exp.deltas.reduce((s, [, d]) => s + d, 0);
+      const exp = aiExp || P.explainPrediction(P.ESP32_WEIGHTS, rows, aiCtx);
+      const finalVal = Math.max(0, exp.base + exp.deltas.reduce((s, [, d]) => s + d, 0));
       plotChart('mgmtShapChart', [{
         type: 'waterfall',
         x: ['Dataset Avg', ...exp.deltas.map(([l]) => l), 'Predicted'],
@@ -1975,29 +2050,36 @@
         measure: ['absolute', ...exp.deltas.map(() => 'relative'), 'total'],
         text: [`${exp.base.toFixed(1)} h`, ...exp.deltas.map(([, d]) => `${d >= 0 ? '+' : ''}${d.toFixed(1)} h`), `${finalVal.toFixed(1)} h`],
         textposition: 'outside', cliponaxis: false,
+        hovertemplate: '<b>%{x}</b><br>%{text}<extra></extra>',
         increasing: { marker: { color: '#15803D' } }, decreasing: { marker: { color: '#DC2626' } }, totals: { marker: { color: '#0F172A' } },
       }], { height: 340, showlegend: false, margin: { t: 24, b: 60, l: 52, r: 24 }, yaxis: { title: 'Predicted remaining hours (h)' } });
 
-      const bRows = rows.filter((r) => String(r.batch_id) === String(ctx.batch));
+      const bRows = aiBatchRows || rows.filter((r) => String(r.batch_id) === String(ctx.batch));
       const xs = bRows.map((_, i) => i);
-      const preds = bRows.map((r) => P.predictHours(P.ESP32_WEIGHTS, r.temp, r.rh, r.gas, r.thermal_hours));
+      const preds = aiBatchPreds || bRows.map((r) => P.predictHours(P.ESP32_WEIGHTS, r.temp, r.rh, r.gas, r.thermal_hours));
       const traces = [];
-      if (bRows.some((r) => r.remaining_hours != null)) {
-        traces.push({ x: xs, y: bRows.map((r) => r.remaining_hours), mode: 'lines+markers', name: 'Measured (trial label)', line: { color: '#F59E0B', width: 2.2, dash: 'dot' }, marker: { size: 5 } });
+      if (aiTrialLabels && aiTrialLabels.some((v) => v != null)) {
+        traces.push({ x: xs, y: aiTrialLabels, mode: 'lines+markers', name: 'Measured (trial label)', line: { color: '#F59E0B', width: 2.2, dash: 'dot' }, marker: { size: 5 } });
       }
       traces.push({ x: xs, y: preds, mode: 'lines+markers', name: 'Model prediction', line: { color: '#15803D', width: 2.8 }, marker: { size: 5 } });
+      const modelShapes = [
+        { type: 'line', x0: ctx.step, x1: ctx.step, yref: 'paper', y0: 0, y1: 1, line: { dash: 'dot', color: '#0F172A', width: 1 } },
+        { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 48, y1: 48, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
+        { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 24, y1: 24, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
+      ];
+      const modelAnnots = [
+        { xref: 'paper', x: 1.01, y: 48, text: 'Grade A ≥48h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
+        { xref: 'paper', x: 1.01, y: 24, text: 'Grade B ≥24h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
+      ];
+      if (appState.aiExplainSource === 'simulated') {
+        modelShapes.push({ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: aiCtx.pred_rem, y1: aiCtx.pred_rem, line: { dash: 'dash', color: '#0F766E', width: 1.6 } });
+        modelAnnots.push({ xref: 'paper', x: 1.01, y: aiCtx.pred_rem, text: `Sim ${aiCtx.pred_rem.toFixed(1)}h`, showarrow: false, xanchor: 'left', font: { size: 11, color: '#0F766E' } });
+      }
       plotChart('mgmtModelChart', traces, {
-        height: 340, margin: { t: 46, b: 48, l: 52, r: 78 },
+        height: 340, margin: { t: 46, b: 60, l: 52, r: 82 },
         xaxis: { title: 'Reading #' }, yaxis: { title: 'Remaining hours (h)' },
-        shapes: [
-          { type: 'line', x0: ctx.step, x1: ctx.step, yref: 'paper', y0: 0, y1: 1, line: { dash: 'dot', color: '#0F172A', width: 1 } },
-          { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 48, y1: 48, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
-          { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 24, y1: 24, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
-        ],
-        annotations: [
-          { xref: 'paper', x: 1.01, y: 48, text: 'Grade A ≥48h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
-          { xref: 'paper', x: 1.01, y: 24, text: 'Grade B ≥24h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
-        ],
+        shapes: modelShapes,
+        annotations: modelAnnots,
       });
     }
 
@@ -2337,7 +2419,7 @@
     const batches = getUniqueBatches(rows);
     const w = P.ESP32_WEIGHTS;
     const sgn = (v) => (v >= 0 ? '+' : '−');
-    const eqWrapped = `Remaining Hours = max(0, ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}·ThermalHours)`;
+    const eqWrapped = `Remaining Hours = max(0, ${w.bias.toFixed(2)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(2)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(2)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(2)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(2)}·ThermalHours)`;
     const cppCode = `// Raw-space unscaled weights synced with firmware/ml_export/model_weights.h\nstatic constexpr float SHELF_BIAS           = ${w.bias.toFixed(6)}f;\nstatic constexpr float SHELF_W_TEMP         = ${w.w_temp.toFixed(6)}f;\nstatic constexpr float SHELF_W_RH           = ${w.w_rh.toFixed(6)}f;\nstatic constexpr float SHELF_W_GAS          = ${w.w_gas.toFixed(6)}f;\nstatic constexpr float SHELF_W_THERMAL      = ${w.w_thermal.toFixed(6)}f;\n\n// Variable Fan Speed Ridge + Active Ethylene Gas-Purge Hysteresis\nstatic constexpr float FAN_BIAS             = ${w.fan_bias.toFixed(6)}f;\nstatic constexpr float FAN_W_TEMP           = ${w.fan_w_temp.toFixed(6)}f;\nstatic constexpr float FAN_W_RH             = ${w.fan_w_rh.toFixed(6)}f;\nstatic constexpr float FAN_W_GAS            = ${w.fan_w_gas.toFixed(6)}f;\nstatic constexpr float GAS_PURGE_ON_PPM     = ${w.gas_purge_on_ppm.toFixed(1)}f;\nstatic constexpr float GAS_PURGE_OFF_PPM    = ${w.gas_purge_off_ppm.toFixed(1)}f;\nstatic constexpr int   GAS_PURGE_MIN_FAN_PCT = ${w.gas_purge_min_fan_pct};`;
 
     const pinout = [
@@ -3610,6 +3692,7 @@
     } else if (act === 'reset-demo') { resetDemo(); }
     else if (act === 'unit-mode') { appState.mgmtUnitMode = val; renderAll(); }
     else if (act === 'mgmt-subtab') { appState.mgmtSubtab = val; renderAll(); }
+    else if (act === 'ai-source') { appState.aiExplainSource = val; renderAll(); }
     else if (act === 'roi-reset') {
       Object.assign(appState, {
         roiPreset: 'Banana', roiCapex: 640.56, roiPNormal: 5.00, roiBatchKg: 7.5, roiBatchesMo: 8,
