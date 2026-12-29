@@ -128,6 +128,9 @@
     liveRefreshInterval: '30s',
     trendsCooledFilter: 'ALL',
     aiExplainSource: 'recorded', // 'recorded' | 'simulated'
+    mgmtCtrlTab: 'dataset', // 'dataset' | 'telemetry' | 'mcycle'
+    swipeIdx: { tempHumid: 0, pumpFan: 0 },
+    mobile3dUnlocked: false,
 
     // Prototype M-Cycle Engineering Controls
     protoMlAuto: true,
@@ -480,25 +483,23 @@
 
     const slot = document.getElementById(_active3dMount.slotId);
     if (!slot) return;
-    const isMob = window.innerWidth <= 640;
+    const isMob = window.innerWidth <= 1024;
     let dynH;
     if (_active3dMount.slotId === 'mgmt3dSlot') {
       if (isMob) {
-        dynH = Math.round(Math.min(440, Math.max(320, window.innerWidth * 0.92)));
+        dynH = Math.round(Math.min(420, Math.max(300, window.innerWidth * 0.84)));
       } else {
-        const kpiCol = document.getElementById('mgmtKpiCol');
-        const kpiCards = kpiCol ? kpiCol.querySelectorAll('.kpi-card') : null;
-        if (kpiCol && kpiCards && kpiCards.length && window.innerWidth > 960) {
-          const topY = kpiCol.getBoundingClientRect().top;
-          const botY = kpiCards[kpiCards.length - 1].getBoundingClientRect().bottom;
-          const measured = Math.round(botY - topY);
-          dynH = measured >= 360 ? measured : 560;
+        const ctrlCard = document.getElementById('mgmtControlCard');
+        if (ctrlCard) {
+          const measured = Math.round(ctrlCard.getBoundingClientRect().height);
+          // Subtract 2px for .mgmt-3d-shell top+bottom 1px border so outer edges align pixel-for-pixel
+          dynH = measured >= 360 ? measured - 2 : 554;
         } else {
-          dynH = 560;
+          dynH = 554;
         }
       }
     } else {
-      dynH = isMob ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246;
+      dynH = window.innerWidth <= 640 ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246;
     }
     _active3dMount.heightPx = dynH;
     slot.style.height = `${dynH}px`;
@@ -517,7 +518,8 @@
     activeFrame.style.width = `${tr.width}px`;
     activeFrame.style.height = `${_active3dMount.heightPx}px`;
     activeFrame.style.visibility = 'visible';
-    activeFrame.style.pointerEvents = 'auto';
+    const allow3dPointer = (_active3dMount.slotId === 'mgmt3dSlot' && isMob) ? appState.mobile3dUnlocked : true;
+    activeFrame.style.pointerEvents = allow3dPointer ? 'auto' : 'none';
   }
 
   function mountVault3D(slotId, boxMode, heightPx, payload) {
@@ -1532,7 +1534,7 @@
       </div>
     </div>`;
 
-    const html = [
+    const cards = [
       kpiCardHtml({
         label: 'Predicted box temp', valueHtml: `${sim.t_chamber_c.toFixed(1)} °C`,
         badgeText: boxBadge, badgeCls: tCls, icon: SVG.thermometer, iconBg: '#CCFBF1',
@@ -1563,9 +1565,269 @@
         tooltip: `Net sensible cooling delivered to produce chamber: ${sim.q_cooling_w.toFixed(1)} W. Tank % is a usage-rate estimate.`,
         subtitleHtml: `Core evaporation: <strong>${sim.evap_ml_hr.toFixed(1)} mL/h</strong>`,
       }),
-    ].join('');
+    ];
 
-    return { html, simRem, simGrade, scrubGainH };
+    return { html: cards.join(''), cards, simRem, simGrade, scrubGainH };
+  }
+
+  function renderMgmtControlDatasetHtml(rows, batches, maxIdx) {
+    const nCooled = batches.filter(P.isCooledBatch).length;
+    const nCtrl = batches.length - nCooled;
+    const timeStr = appState.lastCheckedAt.toTimeString().slice(0, 5);
+    const liveLbl = appState.liveAutoRefresh ? `Live check ${appState.liveRefreshInterval} · ${timeStr}` : `Live check off · ${timeStr}`;
+
+    let statusBadgeHtml = '';
+    if (appState.dataSource === 'Live (Supabase)') {
+      statusBadgeHtml = appState.isPreviewData
+        ? `<span class="kpi-badge badge-amber">Preview data</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-green">Live Supabase</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`;
+    } else {
+      const nFiles = appState.uploadedFiles.length;
+      statusBadgeHtml = rows.length
+        ? `<span class="kpi-badge badge-teal">Uploaded ${nFiles > 1 ? `files (${nFiles})` : 'file'}</span><span>${batches.length} batch${batches.length === 1 ? '' : 'es'} · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Click Add File below to load one or more .csv / .json trial files.</span>`;
+    }
+
+    return `<div class="mgmt-ctrl-stack">
+      <div>
+        <label class="field-label">Dataset</label>
+        <select class="select-field" id="mDatasetSel">
+          <option value="Live (Supabase)" ${appState.dataSource === 'Live (Supabase)' ? 'selected' : ''}>Live (Supabase)</option>
+          <option value="Upload file" ${appState.dataSource === 'Upload file' ? 'selected' : ''}>Upload file</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label">Crate / Batch</label>
+        <select class="select-field" id="mBatchSel" ${batches.length ? '' : 'disabled'}>
+          ${batches.length ? batches.map((b) => `<option value="${esc(b)}" ${b === appState.selBatch ? 'selected' : ''}>${esc(P.formatBatchLabel(b))}</option>`).join('') : '<option>No batches available</option>'}
+        </select>
+      </div>
+      <div>
+        <label class="field-label">Time in storage (reading #): <strong class="mono">${appState.selStep} / ${maxIdx}</strong></label>
+        <input type="range" class="range-slider" id="mStepSlider" min="0" max="${Math.max(1, maxIdx)}" step="1" value="${appState.selStep}" ${maxIdx < 1 ? 'disabled' : ''} />
+      </div>
+      <div class="mgmt-ctrl-row-2">
+        <div class="popover-wrap">
+          <button type="button" class="btn btn-strip" style="width:100%;" data-pop="popSimWeather">Simulate Weather · ${appState.ambientRef.toFixed(0)}°C / ${appState.ambientRh.toFixed(0)}% ▾</button>
+          <div class="popover-body" id="popSimWeather">
+            <span class="kpi-badge badge-green" style="margin-bottom:6px;">M-Cycle What-If Simulation</span>
+            <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.4;">Assumed ambient air entering the cooler — used for M-Cycle physics modeling only (does not edit live Supabase readings).</div>
+            <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="weather-preset" data-t="33" data-rh="65">Typical Afternoon (33°C / 65%)</button>
+            <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="weather-preset" data-t="37" data-rh="55">Peak Heatwave (37°C / 55%)</button>
+            <button type="button" class="btn" style="width:100%; margin-bottom:10px;" data-action="weather-preset" data-t="27" data-rh="90">Rainy / High Humidity (27°C / 90%)</button>
+            <div class="grid-2" style="gap:8px;">
+              <div><label class="field-label">Outside temp (°C)</label><input type="number" class="input-field" id="mAmbTempIn" min="25" max="42" step="0.5" value="${appState.ambientRef}" /></div>
+              <div><label class="field-label">Outside RH (%)</label><input type="number" class="input-field" id="mAmbRhIn" min="40" max="95" step="1" value="${appState.ambientRh}" /></div>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-strip" style="width:100%;" data-action="reset-demo" title="Reset demo state (default batch, 33 °C ambient, Overview)">↺ Reset</button>
+      </div>
+      <div class="mgmt-ctrl-divider">
+        <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:12px; color:#475569; line-height:1.4;">${statusBadgeHtml}</div>
+        ${appState.dataSource === 'Live (Supabase)' ? `
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px;">
+            <div class="popover-wrap auto-w">
+              <button type="button" class="btn btn-strip mgmt-live-chk-lbl" style="min-height:32px; height:32px; font-size:12px;" data-pop="popMgmtLiveChk">${liveLbl} ▾</button>
+              <div class="popover-body" id="popMgmtLiveChk">
+                <label class="toggle-row" style="margin-bottom:10px;">
+                  <input type="checkbox" class="toggle-input" id="mAutoRefTog" ${appState.liveAutoRefresh ? 'checked' : ''} />
+                  <span class="toggle-switch"></span><span>Auto-refresh</span>
+                </label>
+                <label class="field-label">Interval</label>
+                <select class="select-field" id="mAutoRefIv" ${appState.liveAutoRefresh ? '' : 'disabled'}>
+                  ${['3s', '15s', '30s'].map((iv) => `<option value="${iv}" ${appState.liveRefreshInterval === iv ? 'selected' : ''}>${iv}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <button type="button" class="btn btn-icon" title="Refresh live readings now" data-action="manual-refresh">${SVG.refresh}</button>
+          </div>
+        ` : `
+          <div style="margin-top:9px; display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <label for="mFileUpload" class="btn btn-primary" style="min-height:33px; padding:0 13px; font-size:12px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">+ Add File</label>
+            <input type="file" id="mFileUpload" accept=".csv,.json" multiple style="display:none;" />
+            ${appState.uploadedFiles.length > 1 ? `<button type="button" class="btn" data-action="clear-uploaded-files" style="min-height:31px; padding:0 10px; font-size:12px; color:#DC2626; border-color:#FECACA; background:#FEF2F2;">Clear all</button>` : ''}
+          </div>
+          ${appState.uploadedFiles.length ? `
+          <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+            ${appState.uploadedFiles.map((f, idx) => `
+              <span style="display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; background:#F0FDF4; border:1px solid #86EFAC; color:#166534; font-size:11.5px; font-weight:600; max-width:100%;">
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(f.name)} <span style="color:#475569; font-weight:500;">(${f.rows.length})</span></span>
+                <button type="button" data-action="remove-uploaded-file" data-val="${idx}" title="Remove ${esc(f.name)}" style="border:none; background:transparent; color:#166534; font-weight:800; cursor:pointer; padding:0 2px; line-height:1; font-size:13px; flex-shrink:0;">×</button>
+              </span>
+            `).join('')}
+          </div>` : '<div style="margin-top:6px; font-size:11.5px; color:#64748B;">Accepts one or more .csv / .json trial logs</div>'}
+        `}
+      </div>
+    </div>`;
+  }
+
+  function renderSwipeStackHtml(stackKey, title, cardHtmlList) {
+    const activeIdx = Math.min(Math.max(0, appState.swipeIdx[stackKey] || 0), cardHtmlList.length - 1);
+    return `<div class="mgmt-swipe-col">
+      <div class="mgmt-swipe-title">${esc(title)}</div>
+      <div class="mgmt-swipe-box" data-swipe-box="${stackKey}">
+        <div class="mgmt-swipe-viewport" data-swipe-stack="${stackKey}" tabindex="0" aria-label="${esc(title)} swipeable cards">
+          ${cardHtmlList.map((html, idx) => `<div class="mgmt-swipe-slide" data-slide-idx="${idx}">${html}</div>`).join('')}
+        </div>
+        <div class="mgmt-swipe-dots" role="tablist" aria-label="${esc(title)} cards">
+          ${cardHtmlList.map((_, idx) => `<button type="button" class="mgmt-swipe-dot ${idx === activeIdx ? 'active' : ''}" data-swipe-jump="${stackKey}" data-slide-idx="${idx}" aria-label="Show card ${idx + 1} of ${cardHtmlList.length}"></button>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function bindSwipeStacks() {
+    const viewports = Array.from(document.querySelectorAll('.mgmt-swipe-viewport[data-swipe-stack]'));
+    if (!viewports.length) return;
+
+    // 1. Measure tallest natural card across both boxes so both boxes share an identical, unclipped height
+    let maxSlideH = 166;
+    viewports.forEach((vp) => {
+      vp.querySelectorAll('.mgmt-swipe-slide').forEach((sl) => {
+        const card = sl.querySelector('.kpi-card');
+        if (card) {
+          const prevH = sl.style.height;
+          sl.style.height = 'auto';
+          const h = Math.ceil(card.getBoundingClientRect().height) + 24;
+          sl.style.height = prevH;
+          if (h > maxSlideH) maxSlideH = h;
+        }
+      });
+    });
+    const finalH = Math.max(168, maxSlideH);
+
+    viewports.forEach((vp) => {
+      const key = vp.dataset.swipeStack;
+      const box = vp.closest('.mgmt-swipe-box');
+      const slides = Array.from(vp.querySelectorAll('.mgmt-swipe-slide'));
+      const dots = Array.from(box ? box.querySelectorAll('.mgmt-swipe-dot') : []);
+      const count = slides.length;
+      if (!count) return;
+
+      vp.style.height = `${finalH}px`;
+      slides.forEach((sl) => {
+        sl.style.height = `${finalH}px`;
+        sl.style.minHeight = `${finalH}px`;
+      });
+
+      const setActiveDot = (idx) => {
+        const clamped = Math.min(Math.max(0, idx), count - 1);
+        appState.swipeIdx[key] = clamped;
+        dots.forEach((d, i) => d.classList.toggle('active', i === clamped));
+      };
+
+      // Restore current card instantly without jump animation
+      const initIdx = Math.min(Math.max(0, appState.swipeIdx[key] || 0), count - 1);
+      vp.dataset.slideH = String(finalH);
+      vp.style.scrollBehavior = 'auto';
+      vp.scrollTop = initIdx * finalH;
+      vp.style.scrollBehavior = 'smooth';
+      setActiveDot(initIdx);
+
+      if (vp.dataset.swipeBound === '1') return;
+      vp.dataset.swipeBound = '1';
+
+      // Sync dot state on manual scroll / touch swipe
+      let scrollTimer = null;
+      vp.addEventListener('scroll', () => {
+        const sh = Number(vp.dataset.slideH) || finalH;
+        const idx = Math.round(vp.scrollTop / sh);
+        setActiveDot(idx);
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          const snapped = Math.min(Math.max(0, Math.round(vp.scrollTop / sh)), count - 1);
+          setActiveDot(snapped);
+        }, 90);
+      }, { passive: true });
+
+      // Discrete 1-card wheel/trackpad step with seamless page pass-through at first/last card
+      let wheelLockUntil = 0;
+      vp.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) < 4) return;
+        const sh = Number(vp.dataset.slideH) || finalH;
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const cur = Math.min(Math.max(0, Math.round(vp.scrollTop / sh)), count - 1);
+        if ((cur === 0 && dir < 0) || (cur === count - 1 && dir > 0)) {
+          // At boundary: let outer page scroll naturally so user is never trapped!
+          return;
+        }
+        e.preventDefault();
+        const now = Date.now();
+        if (now < wheelLockUntil) return;
+        wheelLockUntil = now + 280;
+        const next = Math.min(Math.max(0, cur + dir), count - 1);
+        setActiveDot(next);
+        vp.scrollTo({ top: next * sh, behavior: 'smooth' });
+      }, { passive: false });
+
+      // Clickable vertical dots
+      dots.forEach((dot) => {
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const sh = Number(vp.dataset.slideH) || finalH;
+          const idx = Number(dot.dataset.slideIdx) || 0;
+          setActiveDot(idx);
+          vp.scrollTo({ top: idx * sh, behavior: 'smooth' });
+        });
+      });
+    });
+  }
+
+  function ensureFloatTip() {
+    let tip = document.getElementById('agFloatTip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'agFloatTip';
+      document.body.appendChild(tip);
+    }
+    return tip;
+  }
+
+  function showFloatTipFor(el) {
+    if (!el || !el.dataset.tip) return;
+    const tip = ensureFloatTip();
+    tip.textContent = el.dataset.tip;
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    tip.classList.add('visible');
+    const r = el.getBoundingClientRect();
+    const tr = tip.getBoundingClientRect();
+    let left = r.right - tr.width;
+    if (left < 10) left = Math.max(10, Math.min(r.left, window.innerWidth - tr.width - 10));
+    if (left + tr.width > window.innerWidth - 10) left = window.innerWidth - tr.width - 10;
+    let top = r.top - tr.height - 8;
+    if (top < 10) top = r.bottom + 8;
+    if (top + tr.height > window.innerHeight - 10) top = Math.max(10, window.innerHeight - tr.height - 10);
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideFloatTip() {
+    const tip = document.getElementById('agFloatTip');
+    if (tip) tip.classList.remove('visible');
+  }
+
+  function positionFixedPopover(popEl, btnEl) {
+    if (!popEl || !btnEl) return;
+    popEl.classList.add('popover-fixed');
+    popEl.style.left = '10px';
+    popEl.style.top = '10px';
+    popEl.style.right = 'auto';
+    popEl.style.bottom = 'auto';
+    const br = btnEl.getBoundingClientRect();
+    const pr = popEl.getBoundingClientRect();
+    const w = Math.min(pr.width || 300, window.innerWidth - 20);
+    let left = br.left;
+    if (left + w > window.innerWidth - 10) left = window.innerWidth - w - 10;
+    if (left < 10) left = 10;
+    let top = br.bottom + 6;
+    if (top + pr.height > window.innerHeight - 10) {
+      top = Math.max(10, br.top - pr.height - 6);
+    }
+    popEl.style.width = `${Math.round(w)}px`;
+    popEl.style.left = `${Math.round(left)}px`;
+    popEl.style.top = `${Math.round(top)}px`;
   }
 
   function renderMgmtOverview() {
@@ -1575,7 +1837,30 @@
 
     parkAllVault3D();
     if (!ctx) {
-      root.innerHTML = renderMgmtInputStrip(rows, batches, maxIdx) + `<div class="preview-banner"><span class="preview-banner-txt">Upload a .csv or .json file or switch to Live (Supabase) to view telemetry.</span></div>`;
+      root.innerHTML = `
+        <div class="mgmt-ov-top-grid">
+          <div class="mgmt-ov-col">
+            <div class="mgmt-ov-head">
+              <div class="seg-control">
+                <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
+                <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+              </div>
+            </div>
+            <div class="preview-banner" style="margin:0;"><span class="preview-banner-txt">Upload a .csv or .json file in the Dataset tab on the right, or switch to Live (Supabase) to view telemetry.</span></div>
+          </div>
+          <div class="mgmt-ov-col">
+            <div class="mgmt-ov-head"><h3 class="mgmt-ov-ctrl-title">Control</h3></div>
+            <div class="mgmt-ctrl-card" id="mgmtControlCard">
+              <div class="mgmt-ctrl-tabs" role="tablist">
+                <button type="button" class="mgmt-ctrl-tab active" data-action="mgmt-ctrl-tab" data-val="dataset">Dataset</button>
+                <button type="button" class="mgmt-ctrl-tab" data-action="mgmt-ctrl-tab" data-val="telemetry">Telemetry</button>
+                <button type="button" class="mgmt-ctrl-tab" data-action="mgmt-ctrl-tab" data-val="mcycle">M-Cycle</button>
+              </div>
+              <div class="mgmt-ctrl-body">${renderMgmtControlDatasetHtml(rows, batches, maxIdx)}</div>
+            </div>
+          </div>
+        </div>
+      `;
       bindMgmtStripEvents();
       return;
     }
@@ -1624,70 +1909,56 @@
           : (sim.t_chamber_c >= 25.5 && sim.rh_chamber_pct <= 88 ? 'Triggered ON: Temp ≥ 25.5 °C & RH ≤ 88%'
             : (sim.t_chamber_c <= 24.0 ? 'Standby OFF: cooled to ≤ 24.0 °C' : 'Hysteresis deadband (24.0–25.5 °C)'))));
 
-    const pumpCardsHtml = [
+    const pumpCardsList = [
       kpiCardHtml({ label: 'Water pump state', valueHtml: pumpOnEff ? 'ON' : 'OFF', badgeText: isProto && !appState.protoMlAuto ? 'Manual ON/OFF' : 'ML Auto · Binary ON/OFF', badgeCls: pumpOnEff ? 'badge-green' : 'badge-teal', icon: SVG.droplet, iconBg: pumpOnEff ? '#DCFCE7' : '#F1F5F9', subtitleHtml: pumpReason }),
       kpiCardHtml({ label: 'Pump ON duration', valueHtml: `${effPumpMin} min / 15 min`, badgeText: `Duty ${Math.round((effPumpMin / 15) * 100)}% · ${pumpOnEff ? 'Active' : 'Standby'}`, badgeCls: pumpOnEff ? 'badge-teal' : 'badge-slate', icon: SVG.cpu, iconBg: '#CCFBF1', subtitleHtml: 'Binary ON/OFF schedule' }),
       kpiCardHtml({ label: 'Fan speed (PWM)', valueHtml: `${cfg.fan_speed_pct.toFixed(0)}%`, badgeText: `${fanVNow.toFixed(2)} V eff. · ${fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'ML Gas Purge' : 'ML Ridge') : 'Manual'}`, badgeCls: fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'badge-amber' : 'badge-green') : 'badge-amber', icon: SVG.wind, iconBg: '#DCFCE7', subtitleHtml: `Boosts ≥85% at ≥250 ppm gas; optimal ≤180 ppm` }),
       kpiCardHtml({ label: 'Core evaporation · Tank', valueHtml: `${sim.evap_ml_hr.toFixed(1)} mL/h`, badgeText: `~${tankH.toFixed(0)} h est. (${cfg.reservoir_liters.toFixed(1)} L tank)`, badgeCls: 'badge-teal', icon: SVG.droplet, iconBg: '#CCFBF1' }),
-    ].join('');
+    ];
 
-    // Engineering controls expander (persists open/closed state across live 3s ticks)
-    const engOpen = appState.expandedPanels.mcycle_eng ? 'open' : '';
-    const engHtml = isProto ? `
-      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
-        <summary>M-Cycle Engineering Controls</summary>
-        <div class="exp-body">
-          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:8px 0 12px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:#475569;">M-CYCLE &amp; ACTUATOR MODEL</span>
-              <span class="kpi-badge ${appState.protoMlAuto && appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}">${appState.protoMlAuto && appState.protoMlEcoFan ? 'ML Auto Control' : 'Manual Override'}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
-              <label class="toggle-row"><input type="checkbox" class="toggle-input" id="pMlAuto" ${appState.protoMlAuto ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Pump (Binary ON/OFF)</span></label>
-              <label class="toggle-row"><input type="checkbox" class="toggle-input" id="pMlEco" ${appState.protoMlEcoFan ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Fan Speed (0–100% PWM)</span></label>
-            </div>
-          </div>
-          <div class="grid-3">
-            <div>
-              <label class="field-label">Working Air Split r (%): <strong class="mono">${appState.protoWorkSplit}%</strong></label>
-              <input type="range" class="range-slider" id="pSplit" min="20" max="75" step="1" value="${appState.protoWorkSplit}" />
-              <div style="font-size:12px; color:#64748B;">${appState.protoWorkSplit}% wet exhaust · ${100 - appState.protoWorkSplit}% cooled crate air · Range 20–75%</div>
-            </div>
-            <div>
-              <label class="field-label">Top Fan Speed (%): <strong class="mono">${cfg.fan_speed_pct.toFixed(0)}%</strong></label>
-              <input type="range" class="range-slider" id="pFan" min="20" max="100" step="5" value="${Math.round(cfg.fan_speed_pct)}" ${appState.protoMlEcoFan ? 'disabled' : ''} />
-              <div style="font-size:12px; color:#64748B;">${appState.protoMlEcoFan ? 'ML Auto' : 'Manual'}: <strong>${cfg.fan_speed_pct.toFixed(0)}% · ${fanVNow.toFixed(2)} V</strong> eff.</div>
-            </div>
-            <div>
-              <label class="field-label">Pump ON Duration (min / 15-min cycle): <strong class="mono">${effPumpMin} min</strong></label>
-              <input type="range" class="range-slider" id="pPumpMin" min="0" max="15" step="1" value="${effPumpMin}" ${appState.protoMlAuto ? 'disabled' : ''} />
-              <div style="font-size:12px; color:#64748B;">${appState.protoMlAuto ? 'ML Auto' : 'Manual'}: <strong>${pumpOnEff ? 'ON' : 'OFF'}</strong> · Runs <strong>${effPumpMin} min</strong> / 15 min</div>
-            </div>
-          </div>
-          <div style="border-top:1px solid #E2E8E4; margin-top:12px; padding-top:10px;">
-            <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:10px 14px; font-size:0.78rem; color:#475569;">
-              <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
-              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
-            </div>
+    // M-Cycle Engineering Controls (expanded directly inside Control > M-Cycle tab)
+    const mcycleTabHtml = isProto ? `
+      <div class="mgmt-ctrl-stack">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#475569;">M-CYCLE &amp; ACTUATOR MODEL</span>
+          <span class="kpi-badge ${appState.protoMlAuto && appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}">${appState.protoMlAuto && appState.protoMlEcoFan ? 'ML Auto Control' : 'Manual Override'}</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px;">
+          <label class="toggle-row" style="font-size:0.8rem;"><input type="checkbox" class="toggle-input" id="pMlAuto" ${appState.protoMlAuto ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Pump (Binary ON/OFF)</span></label>
+          <label class="toggle-row" style="font-size:0.8rem;"><input type="checkbox" class="toggle-input" id="pMlEco" ${appState.protoMlEcoFan ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Fan Speed (0–100% PWM)</span></label>
+        </div>
+        <div>
+          <label class="field-label">Working Air Split r (%): <strong class="mono">${appState.protoWorkSplit}%</strong></label>
+          <input type="range" class="range-slider" id="pSplit" min="20" max="75" step="1" value="${appState.protoWorkSplit}" />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoWorkSplit}% wet exhaust · ${100 - appState.protoWorkSplit}% cooled crate air · Range 20–75%</div>
+        </div>
+        <div>
+          <label class="field-label">Top Fan Speed (%): <strong class="mono">${cfg.fan_speed_pct.toFixed(0)}%</strong></label>
+          <input type="range" class="range-slider" id="pFan" min="20" max="100" step="5" value="${Math.round(cfg.fan_speed_pct)}" ${appState.protoMlEcoFan ? 'disabled' : ''} />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoMlEcoFan ? 'ML Auto' : 'Manual'}: <strong>${cfg.fan_speed_pct.toFixed(0)}% · ${fanVNow.toFixed(2)} V</strong> eff.</div>
+        </div>
+        <div>
+          <label class="field-label">Pump ON Duration (min / 15-min cycle): <strong class="mono">${effPumpMin} min</strong></label>
+          <input type="range" class="range-slider" id="pPumpMin" min="0" max="15" step="1" value="${effPumpMin}" ${appState.protoMlAuto ? 'disabled' : ''} />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoMlAuto ? 'ML Auto' : 'Manual'}: <strong>${pumpOnEff ? 'ON' : 'OFF'}</strong> · Runs <strong>${effPumpMin} min</strong> / 15 min</div>
+        </div>
+        <div class="mgmt-ctrl-divider">
+          <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px; font-size:0.74rem; color:#475569; line-height:1.45;">
+            <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
+            10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
           </div>
         </div>
-      </details>
+      </div>
     ` : `
-      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
-        <summary>M-Cycle Engineering Controls (Commercial 480L Bin · Short-Wall 16W/16D)</summary>
-        <div class="exp-body">
-          <div class="grid-3" style="margin-top:8px;">
-            <div><label class="field-label">Number of top fans: <strong class="mono">${appState.commNFans}</strong></label><input type="range" class="range-slider" id="cNFans" min="1" max="8" step="1" value="${appState.commNFans}" /></div>
-            <div><label class="field-label">Fan model</label><select class="select-field" id="cFanModel">${Object.keys(P.FAN_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commFanModel ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-            <div><label class="field-label">Working Air Split r (%): <strong class="mono">${appState.commWorkSplit}%</strong></label><input type="range" class="range-slider" id="cSplit" min="20" max="75" step="1" value="${appState.commWorkSplit}" /></div>
-          </div>
-          <div class="grid-3" style="margin-top:10px;">
-            <div><label class="field-label">Insulation material</label><select class="select-field" id="cInsul">${Object.keys(P.INSULATION_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commInsulType ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-            <div><label class="field-label">Wall &amp; floor insulation: <strong class="mono">${appState.commWallInsulMm} mm</strong></label><input type="range" class="range-slider" id="cWallMm" min="15" max="80" step="5" value="${appState.commWallInsulMm}" /></div>
-            <div><label class="field-label">Fan speed: <strong class="mono">${appState.commFanSpeed}%</strong></label><input type="range" class="range-slider" id="cFanSpd" min="20" max="100" step="5" value="${appState.commFanSpeed}" /></div>
-          </div>
-        </div>
-      </details>
+      <div class="mgmt-ctrl-stack">
+        <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Commercial 480L Bin · Short-Wall 16W/16D</div>
+        <div><label class="field-label">Number of top fans: <strong class="mono">${appState.commNFans}</strong></label><input type="range" class="range-slider" id="cNFans" min="1" max="8" step="1" value="${appState.commNFans}" /></div>
+        <div><label class="field-label">Fan model</label><select class="select-field" id="cFanModel">${Object.keys(P.FAN_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commFanModel ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
+        <div><label class="field-label">Working Air Split r (%): <strong class="mono">${appState.commWorkSplit}%</strong></label><input type="range" class="range-slider" id="cSplit" min="20" max="75" step="1" value="${appState.commWorkSplit}" /></div>
+        <div><label class="field-label">Insulation material</label><select class="select-field" id="cInsul">${Object.keys(P.INSULATION_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commInsulType ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
+        <div><label class="field-label">Wall &amp; floor insulation: <strong class="mono">${appState.commWallInsulMm} mm</strong></label><input type="range" class="range-slider" id="cWallMm" min="15" max="80" step="5" value="${appState.commWallInsulMm}" /></div>
+        <div><label class="field-label">Fan speed: <strong class="mono">${appState.commFanSpeed}%</strong></label><input type="range" class="range-slider" id="cFanSpd" min="20" max="100" step="5" value="${appState.commFanSpeed}" /></div>
+      </div>
     `;
 
     // Operating point banner
@@ -1893,75 +2164,92 @@
     const mgmtFanDuty = appState.protoMlEcoFan ? (liveBle?.fan_duty_pct ?? Math.round(cfg.fan_speed_pct)) : appState.protoFanSpeed;
     const mgmtPumpOn = appState.protoMlAuto ? (liveBle?.pump_on ?? pumpOnEff) : (appState.protoPumpOnMin > 0);
 
-    const mgmtLiveHwBarHtml = `
-      <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:12px 14px; margin-bottom:12px; box-shadow:0 2px 10px rgba(15,23,42,0.04);">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#0F172A;">Live Crate Telemetry &amp; ESP32 Control</span>
-            <span class="kpi-badge ${appState.isBleActive ? 'badge-green' : 'badge-teal'}">${appState.isBleActive ? `BLE Live · ${esc(appState.bleDeviceName || 'AgroCool-Crate01')}` : 'Synced View'}</span>
-            <span id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; font-size:11px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:999px; padding:2px 9px;">
-              ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
-            </span>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="${appState.isBleActive ? 'ble-disconnect' : 'ble-connect'}">${appState.isBleActive ? 'Disconnect BLE' : 'Connect BLE'}</button>
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px; background:#F0FDF4; color:#166534; border-color:#86EFAC;" data-action="reset-ml-auto">Return to Auto ML</button>
-          </div>
+    const telemetryTabHtml = `
+      <div class="mgmt-ctrl-stack">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#0F172A;">Live Crate Telemetry &amp; ESP32 Control</span>
+          <span class="kpi-badge ${appState.isBleActive ? 'badge-green' : 'badge-teal'}">${appState.isBleActive ? `BLE Live · ${esc(appState.bleDeviceName || 'AgroCool-Crate01')}` : 'Synced View'}</span>
         </div>
-        <div class="mono" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 1fr)); gap:8px; margin-bottom:10px; font-size:12px;">
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">INNER CHAMBER</div><strong>${mgmtInnerT.toFixed(1)}°C · ${mgmtInnerRh.toFixed(0)}% RH</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">OUTER AMBIENT</div><strong>${mgmtOuterT.toFixed(1)}°C · ${mgmtOuterRh.toFixed(0)}% RH</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">GAS · THERMAL</div><strong>${Math.round(mgmtGas)} ppm · ${mgmtThermal.toFixed(1)} °C·h</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">SHELF LIFE</div><strong>Grade ${mgmtGrade} · ${mgmtRem.toFixed(1)} h</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">BATTERY · SOLAR</div><strong>${mgmtBatPct.toFixed(0)}%${mgmtBatV != null ? ` (${mgmtBatV.toFixed(2)}V)` : ''} · ${mgmtSolar ? 'Solar ON' : 'Standby'}</strong></div>
+        <span id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; font-size:11px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:999px; padding:3px 9px; width:fit-content; max-width:100%; overflow-wrap:anywhere;">
+          ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
+        </span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px;" data-action="${appState.isBleActive ? 'ble-disconnect' : 'ble-connect'}">${appState.isBleActive ? 'Disconnect BLE' : 'Connect BLE'}</button>
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px; background:#F0FDF4; color:#166534; border-color:#86EFAC;" data-action="reset-ml-auto">Return to Auto ML</button>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; align-items:center;">
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; margin-bottom:4px;">
-              <span>Fan Speed: <span class="mono" id="mgmtLiveFanVal">${mgmtFanDuty}%</span></span>
-              <span class="kpi-badge ${appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}" id="mgmtLiveFanMode">${appState.protoMlEcoFan ? 'Auto ML' : 'Manual'}</span>
-            </div>
-            <input type="range" class="range-slider" id="mgmtLiveFanSlider" min="0" max="100" step="1" value="${mgmtFanDuty}" style="touch-action:pan-y; width:100%;" />
+        <div class="mono mgmt-ctrl-tel-grid">
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">INNER CHAMBER</div><strong>${mgmtInnerT.toFixed(1)}°C · ${mgmtInnerRh.toFixed(0)}% RH</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">OUTER AMBIENT</div><strong>${mgmtOuterT.toFixed(1)}°C · ${mgmtOuterRh.toFixed(0)}% RH</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">GAS · THERMAL</div><strong>${Math.round(mgmtGas)} ppm · ${mgmtThermal.toFixed(1)} °C·h</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">SHELF LIFE</div><strong>Grade ${mgmtGrade} · ${mgmtRem.toFixed(1)} h</strong></div>
+          <div class="mgmt-ctrl-tel-tile span-2"><div style="font-size:10px; color:#64748B;">BATTERY · SOLAR</div><strong>${mgmtBatPct.toFixed(0)}%${mgmtBatV != null ? ` (${mgmtBatV.toFixed(2)}V)` : ''} · ${mgmtSolar ? 'Solar ON' : 'Standby'}</strong></div>
+        </div>
+        <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; margin-bottom:4px;">
+            <span>Fan Speed: <span class="mono" id="mgmtLiveFanVal">${mgmtFanDuty}%</span></span>
+            <span class="kpi-badge ${appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}" id="mgmtLiveFanMode">${appState.protoMlEcoFan ? 'Auto ML' : 'Manual'}</span>
           </div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div>
-              <div style="font-size:12px; font-weight:700;">Water Pump: <span class="mono" id="mgmtLivePumpVal">${mgmtPumpOn ? 'ON' : 'OFF'}</span></div>
-              <div style="font-size:11px; color:#64748B;" id="mgmtLivePumpMode">${appState.protoMlAuto ? 'Auto ML' : 'Manual override'}</div>
-            </div>
-            <div style="display:flex; gap:5px;">
-              <button type="button" class="btn ${appState.protoMlAuto ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="auto">Auto</button>
-              <button type="button" class="btn ${!appState.protoMlAuto && mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="on">ON</button>
-              <button type="button" class="btn ${!appState.protoMlAuto && !mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="off">OFF</button>
-            </div>
+          <input type="range" class="range-slider" id="mgmtLiveFanSlider" min="0" max="100" step="1" value="${mgmtFanDuty}" style="touch-action:pan-y; width:100%;" />
+        </div>
+        <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:12px; font-weight:700;">Water Pump: <span class="mono" id="mgmtLivePumpVal">${mgmtPumpOn ? 'ON' : 'OFF'}</span></div>
+            <div style="font-size:11px; color:#64748B;" id="mgmtLivePumpMode">${appState.protoMlAuto ? 'Auto ML' : 'Manual override'}</div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="btn ${appState.protoMlAuto ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="auto">Auto</button>
+            <button type="button" class="btn ${!appState.protoMlAuto && mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="on">ON</button>
+            <button type="button" class="btn ${!appState.protoMlAuto && !mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="off">OFF</button>
           </div>
         </div>
       </div>
     `;
 
+    const ctrlTab = appState.mgmtCtrlTab || 'dataset';
+    const ctrlBodyHtml = ctrlTab === 'telemetry'
+      ? telemetryTabHtml
+      : (ctrlTab === 'mcycle' ? mcycleTabHtml : renderMgmtControlDatasetHtml(rows, batches, maxIdx));
+
     root.innerHTML = `
-      ${renderMgmtInputStrip(rows, batches, maxIdx)}
-      ${mgmtLiveHwBarHtml}
-      ${renderMgmtHeadlineStrip(ctx)}
-      ${P.isControlBatch(ctx.batch) ? `<div style="display:inline-flex; align-items:center; gap:8px; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; border-radius:999px; padding:4px 12px; font-size:0.76rem; font-weight:700; margin-bottom:10px;"><span>Viewing Control Batch</span><span>·</span><span>Showing Simulated AgroCool Comparison</span></div>` : ''}
-      <div>
-        <div class="seg-control">
-          <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
-          <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+      <div class="mgmt-ov-top-grid">
+        <div class="mgmt-ov-col">
+          <div class="mgmt-ov-head">
+            <div class="seg-control">
+              <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
+              <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+            </div>
+            ${P.isControlBatch(ctx.batch) ? `<div style="display:inline-flex; align-items:center; gap:6px; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; border-radius:999px; padding:4px 10px; font-size:0.74rem; font-weight:700;"><span>Control Batch · Simulated AgroCool</span></div>` : ''}
+          </div>
+          <div class="mgmt-3d-shell">
+            <div id="mgmt3dSlot" style="width:100%; height:554px; min-height:0;"></div>
+            <div class="mgmt-3d-mob-guard ${appState.mobile3dUnlocked ? 'unlocked' : ''}" id="mgmt3dMobGuard" aria-hidden="true"></div>
+            <button type="button" class="mgmt-3d-mob-btn ${appState.mobile3dUnlocked ? 'active' : ''}" id="mgmt3dMobBtn" data-action="toggle-mob-3d">${appState.mobile3dUnlocked ? 'Done (scroll page)' : 'Tap to rotate 3D'}</button>
+          </div>
+        </div>
+
+        <div class="mgmt-ov-col">
+          <div class="mgmt-ov-head">
+            <h3 class="mgmt-ov-ctrl-title">Control</h3>
+          </div>
+          <div class="mgmt-ctrl-card" id="mgmtControlCard">
+            <div class="mgmt-ctrl-tabs" role="tablist" aria-label="Control panels">
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'dataset'}" class="mgmt-ctrl-tab ${ctrlTab === 'dataset' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="dataset">Dataset</button>
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'telemetry'}" class="mgmt-ctrl-tab ${ctrlTab === 'telemetry' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="telemetry">Telemetry</button>
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'mcycle'}" class="mgmt-ctrl-tab ${ctrlTab === 'mcycle' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="mcycle">M-Cycle</button>
+            </div>
+            <div class="mgmt-ctrl-body" id="mgmtCtrlBody">${ctrlBodyHtml}</div>
+          </div>
         </div>
       </div>
 
-      <div class="mgmt-vault-grid">
-        <div id="mgmt3dSlot" style="width:100%; height:auto; min-height:0;"></div>
-        <div id="mgmtKpiCol">${kpis.html}</div>
+      ${renderMgmtHeadlineStrip(ctx)}
+
+      <div class="mgmt-swipe-row">
+        ${renderSwipeStackHtml('tempHumid', 'Temp & Humid', kpis.cards)}
+        ${renderSwipeStackHtml('pumpFan', 'Pump & Fan', pumpCardsList)}
       </div>
 
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px 0 4px;">
-        <div style="font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#334155;">Pump &amp; water</div>
-      </div>
-      <div class="mgmt-kpi-grid-4">${pumpCardsHtml}</div>
-
-      ${engHtml}
       ${opBannerHtml}
 
       <div class="subtabs-bar">
@@ -1973,7 +2261,7 @@
     `;
 
     // Mount persistent 3D viewer (zero-reset!) — tallied with live ESP32 readings when connected
-    const h3d = window.innerWidth < 640 ? 360 : 625;
+    const h3d = window.innerWidth <= 1024 ? 360 : 554;
     mountVault3D('mgmt3dSlot', isProto ? 'prototype' : 'commercial', h3d, {
       temp_now: isProto && liveBle ? mgmtInnerT : sim.t_chamber_c,
       rh_now: isProto && liveBle ? mgmtInnerRh : sim.rh_chamber_pct,
@@ -2098,6 +2386,7 @@
 
     bindMgmtStripEvents();
     bindMgmtEngEvents();
+    bindSwipeStacks();
   }
 
   function renderMgmtTrends() {
@@ -3527,7 +3816,31 @@
     }
   }, true);
 
+  document.addEventListener('pointerover', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) showFloatTipFor(tipBtn);
+  });
+  document.addEventListener('pointerout', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn && !tipBtn.contains(e.relatedTarget)) hideFloatTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) showFloatTipFor(tipBtn);
+  });
+  document.addEventListener('focusout', (e) => {
+    if (e.target.closest('.mgmt-swipe-box .kpi-tip')) hideFloatTip();
+  });
+
   document.addEventListener('click', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) {
+      e.stopPropagation();
+      showFloatTipFor(tipBtn);
+      return;
+    }
+    hideFloatTip();
+
     // Popover toggle
     const popBtn = e.target.closest('[data-pop]');
     if (popBtn) {
@@ -3535,12 +3848,23 @@
       const targetId = popBtn.dataset.pop;
       const target = document.getElementById(targetId);
       const wasOpen = target?.classList.contains('open');
-      document.querySelectorAll('.popover-body.open').forEach((p) => p.classList.remove('open'));
-      if (target && !wasOpen) target.classList.add('open');
+      document.querySelectorAll('.popover-body.open').forEach((p) => {
+        p.classList.remove('open');
+        p.classList.remove('popover-fixed');
+      });
+      if (target && !wasOpen) {
+        target.classList.add('open');
+        if (popBtn.closest('.mgmt-ctrl-card')) {
+          positionFixedPopover(target, popBtn);
+        }
+      }
       return;
     }
     if (!e.target.closest('.popover-body')) {
-      document.querySelectorAll('.popover-body.open').forEach((p) => p.classList.remove('open'));
+      document.querySelectorAll('.popover-body.open').forEach((p) => {
+        p.classList.remove('open');
+        p.classList.remove('popover-fixed');
+      });
     }
 
     // Mode & Nav switches
@@ -3725,6 +4049,18 @@
     } else if (act === 'reset-demo') { resetDemo(); }
     else if (act === 'unit-mode') { appState.mgmtUnitMode = val; renderAll(); }
     else if (act === 'mgmt-subtab') { appState.mgmtSubtab = val; renderAll(); }
+    else if (act === 'mgmt-ctrl-tab') { appState.mgmtCtrlTab = val; renderAll(); }
+    else if (act === 'toggle-mob-3d') {
+      appState.mobile3dUnlocked = !appState.mobile3dUnlocked;
+      const guard = document.getElementById('mgmt3dMobGuard');
+      const btn = document.getElementById('mgmt3dMobBtn');
+      if (guard) guard.classList.toggle('unlocked', appState.mobile3dUnlocked);
+      if (btn) {
+        btn.classList.toggle('active', appState.mobile3dUnlocked);
+        btn.textContent = appState.mobile3dUnlocked ? 'Done (scroll page)' : 'Tap to rotate 3D';
+      }
+      syncVault3DPosition();
+    }
     else if (act === 'ai-source') { appState.aiExplainSource = val; renderAll(); }
     else if (act === 'remove-uploaded-file') {
       const idx = Number(val);
@@ -3794,8 +4130,21 @@
   window.addEventListener('resize', () => {
     syncSpringPill('agModeTrack', 'agModePill', '.mode-item.active');
     if (appState.viewMode === 'management') syncSpringPill('agNavTrack', 'agNavPill', '.nav-item.active');
+    hideFloatTip();
+    document.querySelectorAll('.popover-body.popover-fixed.open').forEach((p) => {
+      p.classList.remove('open');
+      p.classList.remove('popover-fixed');
+    });
     syncVault3DPosition();
+    bindSwipeStacks();
   });
+  window.addEventListener('scroll', () => {
+    hideFloatTip();
+    document.querySelectorAll('.popover-body.popover-fixed.open').forEach((p) => {
+      p.classList.remove('open');
+      p.classList.remove('popover-fixed');
+    });
+  }, { passive: true });
 
   // Boot
   initSupabaseSync();
