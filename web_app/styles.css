@@ -995,7 +995,15 @@ details.ag-expander > .exp-body { padding: 4px 16px 16px; border-top: 1px solid 
   .ripeness-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .farmer-crate-strip-card { padding: 12px 14px; }
   .farmer-snapshot-card, .farmer-decision-card, .farmer-bento-card, .farmer-full-card { padding: 14px 14px 16px; }
-  .popover-body { position: fixed; left: 10px; right: 10px; bottom: 12px; top: auto; max-width: none; min-width: 0; max-height: 78vh; overflow-y: auto; }
+  .popover-body,
+  .popover-body.drop-up,
+  .popover-body.align-left {
+    position: fixed; left: 10px; right: 10px; top: auto;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    max-width: none; min-width: 0; max-height: 78vh; overflow-y: auto;
+    z-index: 12000;
+    box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.24), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  }
   .flow-grid { grid-template-columns: 1fr; gap: 4px; }
   .flow-arrow { transform: rotate(90deg); }
   .seg-control { width: 100%; display: flex; }
