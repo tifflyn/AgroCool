@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin:0; padding:0; overflow:hidden; background:#FFFFFF; width:1280px; height:720px; }
+  canvas { display:block; }
+</style>
+</head>
+<body>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+const W = 1280, H = 720;
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(W, H);
+renderer.setPixelRatio(1);
+renderer.setClearColor(0xF8FAFC, 1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(36, W / H, 1, 5000);
+
+// Studio 3-point lighting
+const hemi = new THREE.HemisphereLight(0xFFFFFF, 0xCBD5E1, 0.95);
+scene.add(hemi);
+
+const dir1 = new THREE.DirectionalLight(0xFFFFFF, 1.35);
+dir1.position.set(500, 750, 600);
+dir1.castShadow = true;
+dir1.shadow.mapSize.set(1024, 1024);
+dir1.shadow.camera.left = -450; dir1.shadow.camera.right = 450;
+dir1.shadow.camera.top = 450; dir1.shadow.camera.bottom = -450;
+scene.add(dir1);
+
+const dir2 = new THREE.DirectionalLight(0xBAE6FD, 0.65);
+dir2.position.set(-600, 350, -400);
+scene.add(dir2);
+
+// Subtle studio floor shadow catcher + faint CAD grid
+const floorGeo = new THREE.PlaneGeometry(2400, 2400);
+const floorMat = new THREE.ShadowMaterial({ opacity: 0.14 });
+const floor = new THREE.Mesh(floorGeo, floorMat);
+floor.rotation.x = -Math.PI / 2;
+floor.position.y = -2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const grid = new THREE.GridHelper(1600, 24, 0xCBD5E1, 0xE2E8F0);
+grid.position.y = -1.5;
+scene.add(grid);
+
+const loader = new STLLoader();
+
+function loadNormalized(url, colorHex, opacity) {
+  return new Promise((resolve, reject) => {
+    loader.load(url, (geo) => {
+      geo.computeBoundingBox();
+      const bb = geo.boundingBox;
+      const cx = (bb.min.x + bb.max.x) / 2;
+      const cy = (bb.min.y + bb.max.y) / 2;
+      const cz = bb.min.z;
+      geo.translate(-cx, -cy, -cz);
+      geo.rotateX(-Math.PI / 2);
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        roughness: 0.42,
+        metalness: 0.12,
+        transparent: true,
+        opacity: opacity,
+        side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+
+      // Crisp CAD feature edges
+      const edgesGeo = new THREE.EdgesGeometry(geo, 28);
+      const edgesMat = new THREE.LineBasicMaterial({
+        color: 0x0F4C5C,
+        transparent: true,
+        opacity: opacity * 0.28
+      });
+      const lines = new THREE.LineSegments(edgesGeo, edgesMat);
+      mesh.add(lines);
+
+      const group = new THREE.Group();
+      group.add(mesh);
+      scene.add(group);
+      resolve({ group, mat, edgesMat });
+    }, undefined, reject);
+  });
+}
+
+function ease(x) {
+  x = Math.max(0, Math.min(1, x));
+  return x * x * (3 - 2 * x);
+}
+function lerp(a, b, t) { return a + (b - a) * t; }
+
+const [withLid, noLid] = await Promise.all([
+  loadNormalized('/assets/box_with%20lid.stl', 0x334155, 1.0),
+  loadNormalized('/assets/box_no%20lid.stl', 0x0F766E, 0.0)
+]);
+
+window.setFrame = function(u) {
+  // u in [0, 1] across 10.0s:
+  // 0.00 - 0.18: Fixed 3/4 iso camera, Lid ON (gentle micro-drift)
+  // 0.18 - 0.36: SAME fixed camera ("一个机位"), smooth crossfade Lid ON -> Lid OFF
+  // 0.36 - 0.72: Multi-angle 3D orbit (front iso -> top-down plan -> rear-side iso)
+  // 0.72 - 1.00: Push-in close-up toward internal M-Cycle bay
+  let az = 0.72;      // azimuth rad
+  let el = 0.56;      // elevation rad
+  let dist = 940;
+  let tx = 0, ty = 155, tz = 0;
+  let lidA = 1.0, openA = 0.0;
+
+  if (u < 0.18) {
+    const t = ease(u / 0.18);
+    az = lerp(0.68, 0.74, t);
+    el = lerp(0.52, 0.56, t);
+    dist = lerp(980, 930, t);
+    lidA = 1.0; openA = 0.0;
+  } else if (u < 0.36) {
+    // EXACT SAME CAMERA POSITION — Lid lifts/dissolves away!
+    const t = ease((u - 0.18) / 0.18);
+    az = 0.74;
+    el = 0.56;
+    dist = 930;
+    lidA = 1.0 - t;
+    openA = t;
+    withLid.group.position.y = t * 55;
+  } else if (u < 0.62) {
+    // Smooth orbit up to high top-down perspective
+    const t = ease((u - 0.36) / 0.26);
+    az = lerp(0.74, 1.57, t);
+    el = lerp(0.56, 1.18, t);
+    dist = lerp(930, 860, t);
+    lidA = 0.0; openA = 1.0;
+  } else if (u < 0.84) {
+    // Orbit around to opposite isometric angle showing internal core & vents
+    const t = ease((u - 0.62) / 0.22);
+    az = lerp(1.57, 2.55, t);
+    el = lerp(1.18, 0.54, t);
+    dist = lerp(860, 880, t);
+    lidA = 0.0; openA = 1.0;
+  } else {
+    // Push-in toward M-Cycle core bay
+    const t = ease((u - 0.84) / 0.16);
+    az = lerp(2.55, 2.25, t);
+    el = lerp(0.54, 0.68, t);
+    dist = lerp(880, 620, t);
+    tx = lerp(0, 90, t);
+    ty = lerp(155, 190, t);
+    lidA = 0.0; openA = 1.0;
+  }
+
+  withLid.group.visible = lidA > 0.01;
+  withLid.mat.opacity = lidA;
+  withLid.edgesMat.opacity = lidA * 0.28;
+
+  noLid.group.visible = openA > 0.01;
+  noLid.mat.opacity = openA;
+  noLid.edgesMat.opacity = openA * 0.30;
+
+  camera.position.set(
+    tx + dist * Math.cos(el) * Math.cos(az),
+    ty + dist * Math.sin(el),
+    tz + dist * Math.cos(el) * Math.sin(az)
+  );
+  camera.lookAt(tx, ty, tz);
+  renderer.render(scene, camera);
+  return true;
+};
+
+window.setFrame(0);
+window.__READY__ = true;
+</script>
+</body>
+</html>

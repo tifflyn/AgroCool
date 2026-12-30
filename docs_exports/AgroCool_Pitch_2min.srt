@@ -1,88 +1,100 @@
 1
-00:00:00,300 --> 00:00:05,954
+00:00:06,450 --> 00:00:12,004
 In tropical Malaysia, smallholder farmers lose 20–50% of fresh produce after harvest.
 
 2
-00:00:05,994 --> 00:00:10,911
+00:00:12,044 --> 00:00:16,873
 Not from poor farming, but from 32 °C heat and an 86% cold-storage deficit
 
 3
-00:00:10,951 --> 00:00:12,720
+00:00:16,913 --> 00:00:18,650
 that forces distress sales.
 
 4
-00:00:13,660 --> 00:00:17,601
+00:00:19,390 --> 00:00:23,264
 Meet AgroCool Bio-Vault: a portable, compressor-free evaporative cooler,
 
 5
-00:00:17,641 --> 00:00:20,586
+00:00:23,304 --> 00:00:26,200
 powered by rechargeable batteries with a solar top-up,
 
 6
-00:00:20,626 --> 00:00:23,240
+00:00:26,240 --> 00:00:28,810
 and paired with an offline Edge-AI digital twin.
 
 7
-00:00:24,180 --> 00:00:29,889
-Built from a 40 L crate with 33 mm foil and coconut-coir insulation and a perforated tray,
+00:00:29,550 --> 00:00:35,193
+Built from a 53 L crate with 33 mm foil and coconut-coir insulation and a perforated tray,
 
 8
-00:00:29,929 --> 00:00:32,954
+00:00:35,233 --> 00:00:38,224
 its heart is the Maisotsenko-Cycle cooling core.
 
 9
-00:00:32,994 --> 00:00:39,086
-Alternating wet and dry channels cool the product air below wet-bulb, without wetting the fruit.
+00:00:38,264 --> 00:00:43,654
+21 one-millimeter aluminum plates with cellulose pads form 10 wet and 10 dry channels,
 
 10
-00:00:39,126 --> 00:00:44,579
-A low-power fan drives airflow, while a pump feeds 20 micro-needles from a 1.5 L tank.
+00:00:43,694 --> 00:00:47,506
+cooling product air below wet-bulb without wetting the fruit.
 
 11
-00:00:44,619 --> 00:00:50,200
-A sealed bay houses the TFT screen, ESP32, battery and sensors, with a solar lid on top.
+00:00:47,546 --> 00:00:52,873
+A low-power fan drives airflow while a pump feeds 20 blunt needles from a 1.5 L tank,
 
 12
-00:00:51,140 --> 00:00:56,706
-Bench tests prove it works: even drip from all 20 needles with a clean anti-siphon shutoff,
+00:00:52,913 --> 00:00:56,030
+controlled by our ESP32, sensors, and TFT display.
 
 13
-00:00:56,746 --> 00:00:59,910
-and a live 10-parameter readout on the 2.4-inch TFT.
+00:00:56,770 --> 00:01:02,395
+Bench tests prove every subsystem works: uniform capillary wicking across our cellulose pads,
 
 14
-00:01:00,850 --> 00:01:04,821
-Sensors in the crate feed an offline Edge-AI model on the ESP32.
+00:01:02,435 --> 00:01:06,232
+even drip from all 20 needles with a clean anti-siphon shutoff,
 
 15
-00:01:04,861 --> 00:01:09,585
-It predicts freshness grade A–D and remaining shelf life, adjusts fan speed,
+00:01:06,272 --> 00:01:09,400
+and a live 10-parameter readout on the 2.4-inch TFT.
 
 16
-00:01:09,625 --> 00:01:13,597
-purges ethylene above 250 ppm, and switches the pump on and off,
+00:01:10,140 --> 00:01:14,105
+Sensors in the crate feed an offline Edge-AI model on the ESP32.
 
 17
-00:01:13,637 --> 00:01:16,104
-with a 92% humidity cutoff against mold.
+00:01:14,145 --> 00:01:18,861
+It predicts freshness grade A–D and remaining shelf life, adjusts fan speed,
 
 18
-00:01:16,144 --> 00:01:22,184
-Readings stream over Bluetooth to our web app, which filters sensor jitter and syncs to Supabase,
+00:01:18,901 --> 00:01:22,866
+purges ethylene above 250 ppm, and switches the pump on and off,
 
 19
-00:01:22,224 --> 00:01:27,950
-so farmers and managers see the same live digital twin, including a commercial 480 L design.
+00:01:22,906 --> 00:01:25,369
+with a 92% humidity cutoff against mold.
 
 20
-00:01:28,890 --> 00:01:32,994
-A real 3-hour log shows steady cooling below ambient, up to 1.9 °C,
+00:01:25,409 --> 00:01:31,501
+Readings connect over Bluetooth to our web app, which filters sensor jitter and syncs to Supabase,
 
 21
-00:01:33,034 --> 00:01:37,138
-while our banana trial tracks ripening against an uncooled control.
+00:01:31,541 --> 00:01:36,194
+so farmers monitor controls live while managers switch between trends, ROI,
 
 22
-00:01:37,178 --> 00:01:40,540
-AgroCool Bio-Vault: chill the harvest, grow the profit.
+00:01:36,234 --> 00:01:38,760
+and an exploded commercial 480 L 3D twin.
+
+23
+00:01:39,500 --> 00:01:41,672
+Initial field testing is now underway.
+
+24
+00:01:41,712 --> 00:01:46,854
+A 9-hour real log already shows up to 2.9 °C cooling with 4 automatic pump safety cycles,
+
+25
+00:01:46,894 --> 00:01:51,220
+while our ongoing banana trial tracks ripening against an uncooled control.
 

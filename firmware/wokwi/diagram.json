@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "author": "AgroCool Bio-Vault Team",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 120, "left": 280, "attrs": {} },
+    { "type": "wokwi-ili9341", "id": "tft1", "top": -110, "left": 560, "attrs": {} },
+    { "type": "wokwi-dht22", "id": "dht_in", "top": -90, "left": 30, "attrs": { "temperature": "26.6", "humidity": "85.0" } },
+    { "type": "wokwi-dht22", "id": "dht_out", "top": -90, "left": 140, "attrs": { "temperature": "29.3", "humidity": "82.1" } },
+    { "type": "wokwi-potentiometer", "id": "pot_gas", "top": 110, "left": 40, "attrs": { "label": "MQ-135 Gas" } },
+    { "type": "wokwi-potentiometer", "id": "pot_batt", "top": 230, "left": 40, "attrs": { "label": "1S/4S Batt" } },
+    { "type": "wokwi-potentiometer", "id": "pot_solar", "top": 350, "left": 40, "attrs": { "label": "Solar 6V" } },
+    { "type": "wokwi-led", "id": "led_fan", "top": 270, "left": 600, "attrs": { "color": "cyan", "label": "Fan PWM" } },
+    { "type": "wokwi-resistor", "id": "r_fan", "top": 325, "left": 520, "attrs": { "value": "330" } },
+    { "type": "wokwi-led", "id": "led_pump", "top": 340, "left": 600, "attrs": { "color": "green", "label": "Pump ON/OFF" } },
+    { "type": "wokwi-resistor", "id": "r_pump", "top": 395, "left": 520, "attrs": { "value": "330" } },
+    { "type": "wokwi-led", "id": "led_purge", "top": 410, "left": 600, "attrs": { "color": "orange", "label": "Gas Purge" } },
+    { "type": "wokwi-resistor", "id": "r_purge", "top": 465, "left": 520, "attrs": { "value": "330" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+
+    [ "tft1:VCC", "esp:3V3", "red", [ "v20", "h-120" ] ],
+    [ "tft1:GND", "esp:GND.2", "black", [ "v26", "h-110" ] ],
+    [ "tft1:CS", "esp:5", "blue", [ "v34", "h-80" ] ],
+    [ "tft1:RST", "esp:17", "cyan", [ "v42", "h-70" ] ],
+    [ "tft1:D/C", "esp:16", "green", [ "v50", "h-60" ] ],
+    [ "tft1:MOSI", "esp:23", "orange", [ "v58", "h-50" ] ],
+    [ "tft1:SCK", "esp:18", "yellow", [ "v66", "h-40" ] ],
+    [ "tft1:LED", "esp:3V3", "red", [ "v20", "h-120" ] ],
+
+    [ "dht_in:VCC", "esp:3V3", "red", [ "v30", "h200" ] ],
+    [ "dht_in:GND", "esp:GND.1", "black", [ "v40", "h190" ] ],
+    [ "dht_in:SDA", "esp:21", "purple", [ "v50", "h320" ] ],
+
+    [ "dht_out:VCC", "esp:3V3", "red", [ "v24", "h120" ] ],
+    [ "dht_out:GND", "esp:GND.1", "black", [ "v34", "h110" ] ],
+    [ "dht_out:SDA", "esp:22", "violet", [ "v44", "h230" ] ],
+
+    [ "pot_gas:VCC", "esp:3V3", "red", [ "v-10", "h140" ] ],
+    [ "pot_gas:GND", "esp:GND.1", "black", [ "v10", "h140" ] ],
+    [ "pot_gas:SIG", "esp:34", "magenta", [ "h150" ] ],
+
+    [ "pot_batt:VCC", "esp:3V3", "red", [ "v-10", "h130" ] ],
+    [ "pot_batt:GND", "esp:GND.1", "black", [ "v10", "h130" ] ],
+    [ "pot_batt:SIG", "esp:35", "gold", [ "h140" ] ],
+
+    [ "pot_solar:VCC", "esp:3V3", "red", [ "v-10", "h120" ] ],
+    [ "pot_solar:GND", "esp:GND.1", "black", [ "v10", "h120" ] ],
+    [ "pot_solar:SIG", "esp:32", "orange", [ "h130" ] ],
+
+    [ "esp:25", "r_fan:1", "cyan", [ "h110" ] ],
+    [ "r_fan:2", "led_fan:A", "cyan", [] ],
+    [ "led_fan:C", "esp:GND.3", "black", [ "v20", "h-150" ] ],
+
+    [ "esp:4", "r_pump:1", "green", [ "h110" ] ],
+    [ "r_pump:2", "led_pump:A", "green", [] ],
+    [ "led_pump:C", "esp:GND.3", "black", [ "v20", "h-150" ] ],
+
+    [ "esp:26", "r_purge:1", "orange", [ "h110" ] ],
+    [ "r_purge:2", "led_purge:A", "orange", [] ],
+    [ "led_purge:C", "esp:GND.3", "black", [ "v20", "h-150" ] ]
+  ],
+  "dependencies": {}
+}

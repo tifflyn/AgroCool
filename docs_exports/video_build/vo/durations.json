@@ -1,6 +1,6 @@
 {
  "s1": {
-  "dur": 12.46,
+  "dur": 12.24,
   "subs": [
    "In tropical Malaysia, smallholder farmers lose 20–50% of fresh produce after harvest.",
    "Not from poor farming, but from 32 °C heat and an 86% cold-storage deficit",
@@ -8,7 +8,7 @@
   ]
  },
  "s2": {
-  "dur": 9.62,
+  "dur": 9.46,
   "subs": [
    "Meet AgroCool Bio-Vault: a portable, compressor-free evaporative cooler,",
    "powered by rechargeable batteries with a solar top-up,",
@@ -16,39 +16,50 @@
   ]
  },
  "s3": {
-  "dur": 26.06,
+  "dur": 26.52,
   "subs": [
-   "Built from a 40 L crate with 33 mm foil and coconut-coir insulation and a perforated tray,",
+   "Built from a 53 L crate with 33 mm foil and coconut-coir insulation and a perforated tray,",
    "its heart is the Maisotsenko-Cycle cooling core.",
-   "Alternating wet and dry channels cool the product air below wet-bulb, without wetting the fruit.",
-   "A low-power fan drives airflow, while a pump feeds 20 micro-needles from a 1.5 L tank.",
-   "A sealed bay houses the TFT screen, ESP32, battery and sensors, with a solar lid on top."
+   "21 one-millimeter aluminum plates with cellulose pads form 10 wet and 10 dry channels,",
+   "cooling product air below wet-bulb without wetting the fruit.",
+   "A low-power fan drives airflow while a pump feeds 20 blunt needles from a 1.5 L tank,",
+   "controlled by our ESP32, sensors, and TFT display."
   ]
  },
  "s4": {
-  "dur": 8.81,
+  "dur": 12.67,
   "subs": [
-   "Bench tests prove it works: even drip from all 20 needles with a clean anti-siphon shutoff,",
+   "Bench tests prove every subsystem works: uniform capillary wicking across our cellulose pads,",
+   "even drip from all 20 needles with a clean anti-siphon shutoff,",
    "and a live 10-parameter readout on the 2.4-inch TFT."
   ]
  },
  "s5": {
-  "dur": 27.14,
+  "dur": 28.66,
   "subs": [
    "Sensors in the crate feed an offline Edge-AI model on the ESP32.",
    "It predicts freshness grade A–D and remaining shelf life, adjusts fan speed,",
    "purges ethylene above 250 ppm, and switches the pump on and off,",
    "with a 92% humidity cutoff against mold.",
-   "Readings stream over Bluetooth to our web app, which filters sensor jitter and syncs to Supabase,",
-   "so farmers and managers see the same live digital twin, including a commercial 480 L design."
+   "Readings connect over Bluetooth to our web app, which filters sensor jitter and syncs to Supabase,",
+   "so farmers monitor controls live while managers switch between trends, ROI,",
+   "and an exploded commercial 480 L 3D twin."
   ]
  },
  "s6": {
-  "dur": 11.69,
+  "dur": 11.76,
   "subs": [
-   "A real 3-hour log shows steady cooling below ambient, up to 1.9 °C,",
-   "while our banana trial tracks ripening against an uncooled control.",
-   "AgroCool Bio-Vault: chill the harvest, grow the profit."
+   "Initial field testing is now underway.",
+   "A 9-hour real log already shows up to 2.9 °C cooling with 4 automatic pump safety cycles,",
+   "while our ongoing banana trial tracks ripening against an uncooled control."
   ]
+ },
+ "outro_name": {
+  "dur": 1.87,
+  "subs": []
+ },
+ "outro_slogan": {
+  "dur": 2.45,
+  "subs": []
  }
 }
