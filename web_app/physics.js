@@ -803,7 +803,7 @@
     ];
     const base = weights.bias + feats.reduce((s, [, k, col]) => s + weights[k] * xMean[col], 0);
     const deltas = feats.map(([label, k, col, val]) => [label, weights[k] * (val - xMean[col])]);
-    return { base, deltas };
+    return { base, deltas, xMean };
   }
 
   function buildLocalPreviewDataset() {

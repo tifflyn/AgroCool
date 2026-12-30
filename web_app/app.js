@@ -66,6 +66,7 @@
     // Live Sync & Step 2 BLE State
     syncedReading: null,
     history: [],
+    uploadedFiles: [],
     uploadedRows: [],
     uploadedFileName: '',
     isPreviewData: true,
@@ -131,6 +132,10 @@
     liveAutoRefresh: false,
     liveRefreshInterval: '30s',
     trendsCooledFilter: 'ALL',
+    aiExplainSource: 'recorded', // 'recorded' | 'simulated'
+    mgmtCtrlTab: 'dataset', // 'dataset' | 'telemetry' | 'mcycle'
+    swipeIdx: { tempHumid: 0, pumpFan: 0 },
+    mobile3dUnlocked: false,
 
     // Prototype M-Cycle Engineering Controls
     protoMlAuto: true,
@@ -483,25 +488,23 @@
 
     const slot = document.getElementById(_active3dMount.slotId);
     if (!slot) return;
-    const isMob = window.innerWidth <= 640;
+    const isMob = window.innerWidth <= 1024;
     let dynH;
     if (_active3dMount.slotId === 'mgmt3dSlot') {
       if (isMob) {
-        dynH = Math.round(Math.min(440, Math.max(320, window.innerWidth * 0.92)));
+        dynH = Math.round(Math.min(420, Math.max(300, window.innerWidth * 0.84)));
       } else {
-        const kpiCol = document.getElementById('mgmtKpiCol');
-        const kpiCards = kpiCol ? kpiCol.querySelectorAll('.kpi-card') : null;
-        if (kpiCol && kpiCards && kpiCards.length && window.innerWidth > 960) {
-          const topY = kpiCol.getBoundingClientRect().top;
-          const botY = kpiCards[kpiCards.length - 1].getBoundingClientRect().bottom;
-          const measured = Math.round(botY - topY);
-          dynH = measured >= 360 ? measured : 560;
+        const ctrlCard = document.getElementById('mgmtControlCard');
+        if (ctrlCard) {
+          const measured = Math.round(ctrlCard.getBoundingClientRect().height);
+          // Subtract 2px for .mgmt-3d-shell top+bottom 1px border so outer edges align pixel-for-pixel
+          dynH = measured >= 360 ? measured - 2 : 554;
         } else {
-          dynH = 560;
+          dynH = 554;
         }
       }
     } else {
-      dynH = isMob ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246;
+      dynH = window.innerWidth <= 640 ? Math.round(Math.min(280, Math.max(236, window.innerWidth * 0.64))) : 246;
     }
     _active3dMount.heightPx = dynH;
     slot.style.height = `${dynH}px`;
@@ -520,7 +523,8 @@
     activeFrame.style.width = `${tr.width}px`;
     activeFrame.style.height = `${_active3dMount.heightPx}px`;
     activeFrame.style.visibility = 'visible';
-    activeFrame.style.pointerEvents = 'auto';
+    const allow3dPointer = (_active3dMount.slotId === 'mgmt3dSlot' && isMob) ? appState.mobile3dUnlocked : true;
+    activeFrame.style.pointerEvents = allow3dPointer ? 'auto' : 'none';
   }
 
   function mountVault3D(slotId, boxMode, heightPx, payload) {
@@ -601,6 +605,7 @@
       plot_bgcolor: '#FFFFFF',
       margin: { l: 56, r: 18, t: 48, b: 56 },
       showlegend: true,
+      hoverlabel: { namelength: -1 },
       legend: { orientation: 'h', yanchor: 'bottom', y: 1.04, xanchor: 'left', x: 0, font: { size: 12 } },
       xaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
       yaxis: { gridcolor: '#E2E8E4', zeroline: false, automargin: true, tickfont: { size: 11.5 }, fixedrange: true },
@@ -609,6 +614,7 @@
     merged.xaxis = Object.assign({}, base.xaxis, layoutOverrides.xaxis || {});
     merged.yaxis = Object.assign({}, base.yaxis, layoutOverrides.yaxis || {});
     merged.margin = Object.assign({}, base.margin, layoutOverrides.margin || {});
+    merged.hoverlabel = Object.assign({}, base.hoverlabel, layoutOverrides.hoverlabel || {});
     Plotly.react(el, traces, merged, { displayModeBar: false, responsive: true, scrollZoom: false });
   }
 
@@ -1373,9 +1379,10 @@
         statusLeft = `<span class="kpi-badge badge-green">Live Supabase</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`;
       }
     } else {
+      const nFiles = appState.uploadedFiles.length;
       statusLeft = rows.length
-        ? `<span class="kpi-badge badge-teal">Uploaded file</span><span>${esc(appState.uploadedFileName)} · ${batches.length} batches · ${rows.length} readings</span>`
-        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Upload a .csv or .json trial file above.</span>`;
+        ? `<span class="kpi-badge badge-teal">Uploaded ${nFiles > 1 ? `files (${nFiles})` : 'file'}</span><span>${nFiles === 1 ? `${esc(appState.uploadedFiles[0].name)} · ` : ''}${batches.length} batch${batches.length === 1 ? '' : 'es'} · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Click Add File below to load one or more .csv / .json trial files.</span>`;
     }
 
     return `<div class="mgmt-inputstrip">
@@ -1386,7 +1393,6 @@
             <option value="Live (Supabase)" ${appState.dataSource === 'Live (Supabase)' ? 'selected' : ''}>Live (Supabase)</option>
             <option value="Upload file" ${appState.dataSource === 'Upload file' ? 'selected' : ''}>Upload file</option>
           </select>
-          ${appState.dataSource === 'Upload file' ? `<input type="file" id="mFileUpload" accept=".csv,.json" style="margin-top:6px; font-size:12px; width:100%;" />` : ''}
         </div>
         <div>
           <label class="field-label">Crate / Batch</label>
@@ -1438,6 +1444,18 @@
           </div>
         ` : ''}
       </div>
+      ${appState.dataSource === 'Upload file' ? `
+      <div style="margin-top:8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <label for="mFileUpload" class="btn btn-primary" style="min-height:34px; padding:0 14px; font-size:12.5px; cursor:pointer; display:inline-flex; align-items:center; gap:6px;">+ Add File</label>
+        <input type="file" id="mFileUpload" accept=".csv,.json" multiple style="display:none;" />
+        ${appState.uploadedFiles.length ? appState.uploadedFiles.map((f, idx) => `
+          <span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:999px; background:#F0FDF4; border:1px solid #86EFAC; color:#166534; font-size:12px; font-weight:600;">
+            <span>${esc(f.name)} <span style="color:#475569; font-weight:500;">(${f.rows.length})</span></span>
+            <button type="button" data-action="remove-uploaded-file" data-val="${idx}" title="Remove ${esc(f.name)}" style="border:none; background:transparent; color:#166534; font-weight:800; cursor:pointer; padding:0 2px; line-height:1; font-size:13px;">×</button>
+          </span>
+        `).join('') : '<span style="font-size:12px; color:#64748B;">Accepts one or more .csv / .json trial logs</span>'}
+        ${appState.uploadedFiles.length > 1 ? `<button type="button" class="btn" data-action="clear-uploaded-files" style="min-height:30px; padding:0 10px; font-size:12px; color:#DC2626; border-color:#FECACA; background:#FEF2F2;">Clear all</button>` : ''}
+      </div>` : ''}
     </div>`;
   }
 
@@ -1527,7 +1545,7 @@
       </div>
     </div>`;
 
-    const html = [
+    const cards = [
       kpiCardHtml({
         label: 'Predicted box temp', valueHtml: `${sim.t_chamber_c.toFixed(1)} °C`,
         badgeText: boxBadge, badgeCls: tCls, icon: SVG.thermometer, iconBg: '#CCFBF1',
@@ -1558,9 +1576,269 @@
         tooltip: `Net sensible cooling delivered to produce chamber: ${sim.q_cooling_w.toFixed(1)} W. Tank % is a usage-rate estimate.`,
         subtitleHtml: `Core evaporation: <strong>${sim.evap_ml_hr.toFixed(1)} mL/h</strong>`,
       }),
-    ].join('');
+    ];
 
-    return { html, simRem, simGrade, scrubGainH };
+    return { html: cards.join(''), cards, simRem, simGrade, scrubGainH };
+  }
+
+  function renderMgmtControlDatasetHtml(rows, batches, maxIdx) {
+    const nCooled = batches.filter(P.isCooledBatch).length;
+    const nCtrl = batches.length - nCooled;
+    const timeStr = appState.lastCheckedAt.toTimeString().slice(0, 5);
+    const liveLbl = appState.liveAutoRefresh ? `Live check ${appState.liveRefreshInterval} · ${timeStr}` : `Live check off · ${timeStr}`;
+
+    let statusBadgeHtml = '';
+    if (appState.dataSource === 'Live (Supabase)') {
+      statusBadgeHtml = appState.isPreviewData
+        ? `<span class="kpi-badge badge-amber">Preview data</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-green">Live Supabase</span><span>All <strong>${batches.length}</strong> batches (${nCooled} cooled + ${nCtrl} control) · ${rows.length} readings</span>`;
+    } else {
+      const nFiles = appState.uploadedFiles.length;
+      statusBadgeHtml = rows.length
+        ? `<span class="kpi-badge badge-teal">Uploaded ${nFiles > 1 ? `files (${nFiles})` : 'file'}</span><span>${batches.length} batch${batches.length === 1 ? '' : 'es'} · ${rows.length} readings</span>`
+        : `<span class="kpi-badge badge-slate">No file uploaded</span><span>Click Add File below to load one or more .csv / .json trial files.</span>`;
+    }
+
+    return `<div class="mgmt-ctrl-stack">
+      <div>
+        <label class="field-label">Dataset</label>
+        <select class="select-field" id="mDatasetSel">
+          <option value="Live (Supabase)" ${appState.dataSource === 'Live (Supabase)' ? 'selected' : ''}>Live (Supabase)</option>
+          <option value="Upload file" ${appState.dataSource === 'Upload file' ? 'selected' : ''}>Upload file</option>
+        </select>
+      </div>
+      <div>
+        <label class="field-label">Crate / Batch</label>
+        <select class="select-field" id="mBatchSel" ${batches.length ? '' : 'disabled'}>
+          ${batches.length ? batches.map((b) => `<option value="${esc(b)}" ${b === appState.selBatch ? 'selected' : ''}>${esc(P.formatBatchLabel(b))}</option>`).join('') : '<option>No batches available</option>'}
+        </select>
+      </div>
+      <div>
+        <label class="field-label">Time in storage (reading #): <strong class="mono">${appState.selStep} / ${maxIdx}</strong></label>
+        <input type="range" class="range-slider" id="mStepSlider" min="0" max="${Math.max(1, maxIdx)}" step="1" value="${appState.selStep}" ${maxIdx < 1 ? 'disabled' : ''} />
+      </div>
+      <div class="mgmt-ctrl-row-2">
+        <div class="popover-wrap">
+          <button type="button" class="btn btn-strip" style="width:100%;" data-pop="popSimWeather">Simulate Weather · ${appState.ambientRef.toFixed(0)}°C / ${appState.ambientRh.toFixed(0)}% ▾</button>
+          <div class="popover-body" id="popSimWeather">
+            <span class="kpi-badge badge-green" style="margin-bottom:6px;">M-Cycle What-If Simulation</span>
+            <div style="font-size:12px; color:#475569; margin-bottom:10px; line-height:1.4;">Assumed ambient air entering the cooler — used for M-Cycle physics modeling only (does not edit live Supabase readings).</div>
+            <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="weather-preset" data-t="33" data-rh="65">Typical Afternoon (33°C / 65%)</button>
+            <button type="button" class="btn" style="width:100%; margin-bottom:6px;" data-action="weather-preset" data-t="37" data-rh="55">Peak Heatwave (37°C / 55%)</button>
+            <button type="button" class="btn" style="width:100%; margin-bottom:10px;" data-action="weather-preset" data-t="27" data-rh="90">Rainy / High Humidity (27°C / 90%)</button>
+            <div class="grid-2" style="gap:8px;">
+              <div><label class="field-label">Outside temp (°C)</label><input type="number" class="input-field" id="mAmbTempIn" min="25" max="42" step="0.5" value="${appState.ambientRef}" /></div>
+              <div><label class="field-label">Outside RH (%)</label><input type="number" class="input-field" id="mAmbRhIn" min="40" max="95" step="1" value="${appState.ambientRh}" /></div>
+            </div>
+          </div>
+        </div>
+        <button type="button" class="btn btn-strip" style="width:100%;" data-action="reset-demo" title="Reset demo state (default batch, 33 °C ambient, Overview)">↺ Reset</button>
+      </div>
+      <div class="mgmt-ctrl-divider">
+        <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:12px; color:#475569; line-height:1.4;">${statusBadgeHtml}</div>
+        ${appState.dataSource === 'Live (Supabase)' ? `
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-top:8px;">
+            <div class="popover-wrap auto-w">
+              <button type="button" class="btn btn-strip mgmt-live-chk-lbl" style="min-height:32px; height:32px; font-size:12px;" data-pop="popMgmtLiveChk">${liveLbl} ▾</button>
+              <div class="popover-body" id="popMgmtLiveChk">
+                <label class="toggle-row" style="margin-bottom:10px;">
+                  <input type="checkbox" class="toggle-input" id="mAutoRefTog" ${appState.liveAutoRefresh ? 'checked' : ''} />
+                  <span class="toggle-switch"></span><span>Auto-refresh</span>
+                </label>
+                <label class="field-label">Interval</label>
+                <select class="select-field" id="mAutoRefIv" ${appState.liveAutoRefresh ? '' : 'disabled'}>
+                  ${['3s', '15s', '30s'].map((iv) => `<option value="${iv}" ${appState.liveRefreshInterval === iv ? 'selected' : ''}>${iv}</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <button type="button" class="btn btn-icon" title="Refresh live readings now" data-action="manual-refresh">${SVG.refresh}</button>
+          </div>
+        ` : `
+          <div style="margin-top:9px; display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            <label for="mFileUpload" class="btn btn-primary" style="min-height:33px; padding:0 13px; font-size:12px; cursor:pointer; display:inline-flex; align-items:center; gap:5px;">+ Add File</label>
+            <input type="file" id="mFileUpload" accept=".csv,.json" multiple style="display:none;" />
+            ${appState.uploadedFiles.length > 1 ? `<button type="button" class="btn" data-action="clear-uploaded-files" style="min-height:31px; padding:0 10px; font-size:12px; color:#DC2626; border-color:#FECACA; background:#FEF2F2;">Clear all</button>` : ''}
+          </div>
+          ${appState.uploadedFiles.length ? `
+          <div style="margin-top:8px; display:flex; flex-wrap:wrap; gap:6px;">
+            ${appState.uploadedFiles.map((f, idx) => `
+              <span style="display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; background:#F0FDF4; border:1px solid #86EFAC; color:#166534; font-size:11.5px; font-weight:600; max-width:100%;">
+                <span style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${esc(f.name)} <span style="color:#475569; font-weight:500;">(${f.rows.length})</span></span>
+                <button type="button" data-action="remove-uploaded-file" data-val="${idx}" title="Remove ${esc(f.name)}" style="border:none; background:transparent; color:#166534; font-weight:800; cursor:pointer; padding:0 2px; line-height:1; font-size:13px; flex-shrink:0;">×</button>
+              </span>
+            `).join('')}
+          </div>` : '<div style="margin-top:6px; font-size:11.5px; color:#64748B;">Accepts one or more .csv / .json trial logs</div>'}
+        `}
+      </div>
+    </div>`;
+  }
+
+  function renderSwipeStackHtml(stackKey, title, cardHtmlList) {
+    const activeIdx = Math.min(Math.max(0, appState.swipeIdx[stackKey] || 0), cardHtmlList.length - 1);
+    return `<div class="mgmt-swipe-col">
+      <div class="mgmt-swipe-title">${esc(title)}</div>
+      <div class="mgmt-swipe-box" data-swipe-box="${stackKey}">
+        <div class="mgmt-swipe-viewport" data-swipe-stack="${stackKey}" tabindex="0" aria-label="${esc(title)} swipeable cards">
+          ${cardHtmlList.map((html, idx) => `<div class="mgmt-swipe-slide" data-slide-idx="${idx}">${html}</div>`).join('')}
+        </div>
+        <div class="mgmt-swipe-dots" role="tablist" aria-label="${esc(title)} cards">
+          ${cardHtmlList.map((_, idx) => `<button type="button" class="mgmt-swipe-dot ${idx === activeIdx ? 'active' : ''}" data-swipe-jump="${stackKey}" data-slide-idx="${idx}" aria-label="Show card ${idx + 1} of ${cardHtmlList.length}"></button>`).join('')}
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function bindSwipeStacks() {
+    const viewports = Array.from(document.querySelectorAll('.mgmt-swipe-viewport[data-swipe-stack]'));
+    if (!viewports.length) return;
+
+    // 1. Measure tallest natural card across both boxes so both boxes share an identical, unclipped height
+    let maxSlideH = 166;
+    viewports.forEach((vp) => {
+      vp.querySelectorAll('.mgmt-swipe-slide').forEach((sl) => {
+        const card = sl.querySelector('.kpi-card');
+        if (card) {
+          const prevH = sl.style.height;
+          sl.style.height = 'auto';
+          const h = Math.ceil(card.getBoundingClientRect().height) + 24;
+          sl.style.height = prevH;
+          if (h > maxSlideH) maxSlideH = h;
+        }
+      });
+    });
+    const finalH = Math.max(168, maxSlideH);
+
+    viewports.forEach((vp) => {
+      const key = vp.dataset.swipeStack;
+      const box = vp.closest('.mgmt-swipe-box');
+      const slides = Array.from(vp.querySelectorAll('.mgmt-swipe-slide'));
+      const dots = Array.from(box ? box.querySelectorAll('.mgmt-swipe-dot') : []);
+      const count = slides.length;
+      if (!count) return;
+
+      vp.style.height = `${finalH}px`;
+      slides.forEach((sl) => {
+        sl.style.height = `${finalH}px`;
+        sl.style.minHeight = `${finalH}px`;
+      });
+
+      const setActiveDot = (idx) => {
+        const clamped = Math.min(Math.max(0, idx), count - 1);
+        appState.swipeIdx[key] = clamped;
+        dots.forEach((d, i) => d.classList.toggle('active', i === clamped));
+      };
+
+      // Restore current card instantly without jump animation
+      const initIdx = Math.min(Math.max(0, appState.swipeIdx[key] || 0), count - 1);
+      vp.dataset.slideH = String(finalH);
+      vp.style.scrollBehavior = 'auto';
+      vp.scrollTop = initIdx * finalH;
+      vp.style.scrollBehavior = 'smooth';
+      setActiveDot(initIdx);
+
+      if (vp.dataset.swipeBound === '1') return;
+      vp.dataset.swipeBound = '1';
+
+      // Sync dot state on manual scroll / touch swipe
+      let scrollTimer = null;
+      vp.addEventListener('scroll', () => {
+        const sh = Number(vp.dataset.slideH) || finalH;
+        const idx = Math.round(vp.scrollTop / sh);
+        setActiveDot(idx);
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          const snapped = Math.min(Math.max(0, Math.round(vp.scrollTop / sh)), count - 1);
+          setActiveDot(snapped);
+        }, 90);
+      }, { passive: true });
+
+      // Discrete 1-card wheel/trackpad step with seamless page pass-through at first/last card
+      let wheelLockUntil = 0;
+      vp.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) < 4) return;
+        const sh = Number(vp.dataset.slideH) || finalH;
+        const dir = e.deltaY > 0 ? 1 : -1;
+        const cur = Math.min(Math.max(0, Math.round(vp.scrollTop / sh)), count - 1);
+        if ((cur === 0 && dir < 0) || (cur === count - 1 && dir > 0)) {
+          // At boundary: let outer page scroll naturally so user is never trapped!
+          return;
+        }
+        e.preventDefault();
+        const now = Date.now();
+        if (now < wheelLockUntil) return;
+        wheelLockUntil = now + 280;
+        const next = Math.min(Math.max(0, cur + dir), count - 1);
+        setActiveDot(next);
+        vp.scrollTo({ top: next * sh, behavior: 'smooth' });
+      }, { passive: false });
+
+      // Clickable vertical dots
+      dots.forEach((dot) => {
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const sh = Number(vp.dataset.slideH) || finalH;
+          const idx = Number(dot.dataset.slideIdx) || 0;
+          setActiveDot(idx);
+          vp.scrollTo({ top: idx * sh, behavior: 'smooth' });
+        });
+      });
+    });
+  }
+
+  function ensureFloatTip() {
+    let tip = document.getElementById('agFloatTip');
+    if (!tip) {
+      tip = document.createElement('div');
+      tip.id = 'agFloatTip';
+      document.body.appendChild(tip);
+    }
+    return tip;
+  }
+
+  function showFloatTipFor(el) {
+    if (!el || !el.dataset.tip) return;
+    const tip = ensureFloatTip();
+    tip.textContent = el.dataset.tip;
+    tip.style.left = '0px';
+    tip.style.top = '0px';
+    tip.classList.add('visible');
+    const r = el.getBoundingClientRect();
+    const tr = tip.getBoundingClientRect();
+    let left = r.right - tr.width;
+    if (left < 10) left = Math.max(10, Math.min(r.left, window.innerWidth - tr.width - 10));
+    if (left + tr.width > window.innerWidth - 10) left = window.innerWidth - tr.width - 10;
+    let top = r.top - tr.height - 8;
+    if (top < 10) top = r.bottom + 8;
+    if (top + tr.height > window.innerHeight - 10) top = Math.max(10, window.innerHeight - tr.height - 10);
+    tip.style.left = `${Math.round(left)}px`;
+    tip.style.top = `${Math.round(top)}px`;
+  }
+
+  function hideFloatTip() {
+    const tip = document.getElementById('agFloatTip');
+    if (tip) tip.classList.remove('visible');
+  }
+
+  function positionFixedPopover(popEl, btnEl) {
+    if (!popEl || !btnEl) return;
+    popEl.classList.add('popover-fixed');
+    popEl.style.left = '10px';
+    popEl.style.top = '10px';
+    popEl.style.right = 'auto';
+    popEl.style.bottom = 'auto';
+    const br = btnEl.getBoundingClientRect();
+    const pr = popEl.getBoundingClientRect();
+    const w = Math.min(pr.width || 300, window.innerWidth - 20);
+    let left = br.left;
+    if (left + w > window.innerWidth - 10) left = window.innerWidth - w - 10;
+    if (left < 10) left = 10;
+    let top = br.bottom + 6;
+    if (top + pr.height > window.innerHeight - 10) {
+      top = Math.max(10, br.top - pr.height - 6);
+    }
+    popEl.style.width = `${Math.round(w)}px`;
+    popEl.style.left = `${Math.round(left)}px`;
+    popEl.style.top = `${Math.round(top)}px`;
   }
 
   function renderMgmtOverview() {
@@ -1570,12 +1848,35 @@
 
     parkAllVault3D();
     if (!ctx) {
-      root.innerHTML = renderMgmtInputStrip(rows, batches, maxIdx) + `<div class="preview-banner"><span class="preview-banner-txt">Upload a .csv or .json file or switch to Live (Supabase) to view telemetry.</span></div>`;
+      root.innerHTML = `
+        <div class="mgmt-ov-top-grid">
+          <div class="mgmt-ov-col">
+            <div class="mgmt-ov-head">
+              <div class="seg-control">
+                <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
+                <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+              </div>
+            </div>
+            <div class="preview-banner" style="margin:0;"><span class="preview-banner-txt">Upload a .csv or .json file in the Dataset tab on the right, or switch to Live (Supabase) to view telemetry.</span></div>
+          </div>
+          <div class="mgmt-ov-col">
+            <div class="mgmt-ov-head"><h3 class="mgmt-ov-ctrl-title">Control</h3></div>
+            <div class="mgmt-ctrl-card" id="mgmtControlCard">
+              <div class="mgmt-ctrl-tabs" role="tablist">
+                <button type="button" class="mgmt-ctrl-tab active" data-action="mgmt-ctrl-tab" data-val="dataset">Dataset</button>
+                <button type="button" class="mgmt-ctrl-tab" data-action="mgmt-ctrl-tab" data-val="telemetry">Telemetry</button>
+                <button type="button" class="mgmt-ctrl-tab" data-action="mgmt-ctrl-tab" data-val="mcycle">M-Cycle</button>
+              </div>
+              <div class="mgmt-ctrl-body">${renderMgmtControlDatasetHtml(rows, batches, maxIdx)}</div>
+            </div>
+          </div>
+        </div>
+      `;
       bindMgmtStripEvents();
       return;
     }
 
-    let cfg, sim, sweepRows, commGrid = null, pumpOnEff = true, effPumpMin = 2, fanMlAuto = true;
+    let cfg, sim, sweepRows, pumpOnEff = true, effPumpMin = 2, fanMlAuto = true;
     if (isProto) {
       const mlFanDuty = P.computeFanDutyPct(appState.ambientRef, appState.ambientRh, ctx.gas);
       const fanSpd = appState.protoMlEcoFan ? mlFanDuty : appState.protoFanSpeed;
@@ -1603,7 +1904,6 @@
       });
       sim = P.solveMCycleSimulation(cfg);
       sweepRows = P.sweepAirSplit(cfg);
-      commGrid = P.sweepCommercialGrid(cfg);
       pumpOnEff = P.computePumpOn(sim.t_chamber_c, sim.rh_chamber_pct, false);
       effPumpMin = pumpOnEff ? 2 : 0;
       fanMlAuto = false;
@@ -1620,70 +1920,56 @@
           : (sim.t_chamber_c >= 25.5 && sim.rh_chamber_pct <= 88 ? 'Triggered ON: Temp ≥ 25.5 °C & RH ≤ 88%'
             : (sim.t_chamber_c <= 24.0 ? 'Standby OFF: cooled to ≤ 24.0 °C' : 'Hysteresis deadband (24.0–25.5 °C)'))));
 
-    const pumpCardsHtml = [
+    const pumpCardsList = [
       kpiCardHtml({ label: 'Water pump state', valueHtml: pumpOnEff ? 'ON' : 'OFF', badgeText: isProto && !appState.protoMlAuto ? 'Manual ON/OFF' : 'ML Auto · Binary ON/OFF', badgeCls: pumpOnEff ? 'badge-green' : 'badge-teal', icon: SVG.droplet, iconBg: pumpOnEff ? '#DCFCE7' : '#F1F5F9', subtitleHtml: pumpReason }),
       kpiCardHtml({ label: 'Pump ON duration', valueHtml: `${effPumpMin} min / 15 min`, badgeText: `Duty ${Math.round((effPumpMin / 15) * 100)}% · ${pumpOnEff ? 'Active' : 'Standby'}`, badgeCls: pumpOnEff ? 'badge-teal' : 'badge-slate', icon: SVG.cpu, iconBg: '#CCFBF1', subtitleHtml: 'Binary ON/OFF schedule' }),
       kpiCardHtml({ label: 'Fan speed (PWM)', valueHtml: `${cfg.fan_speed_pct.toFixed(0)}%`, badgeText: `${fanVNow.toFixed(2)} V eff. · ${fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'ML Gas Purge' : 'ML Ridge') : 'Manual'}`, badgeCls: fanMlAuto ? (P.computeGasPurgeActive(ctx.gas) ? 'badge-amber' : 'badge-green') : 'badge-amber', icon: SVG.wind, iconBg: '#DCFCE7', subtitleHtml: `Boosts ≥85% at ≥250 ppm gas; optimal ≤180 ppm` }),
       kpiCardHtml({ label: 'Core evaporation · Tank', valueHtml: `${sim.evap_ml_hr.toFixed(1)} mL/h`, badgeText: `~${tankH.toFixed(0)} h est. (${cfg.reservoir_liters.toFixed(1)} L tank)`, badgeCls: 'badge-teal', icon: SVG.droplet, iconBg: '#CCFBF1' }),
-    ].join('');
+    ];
 
-    // Engineering controls expander (persists open/closed state across live 3s ticks)
-    const engOpen = appState.expandedPanels.mcycle_eng ? 'open' : '';
-    const engHtml = isProto ? `
-      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
-        <summary>M-Cycle Engineering Controls</summary>
-        <div class="exp-body">
-          <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; margin:8px 0 12px;">
-            <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; color:#475569;">M-CYCLE &amp; ACTUATOR MODEL</span>
-              <span class="kpi-badge ${appState.protoMlAuto && appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}">${appState.protoMlAuto && appState.protoMlEcoFan ? 'ML Auto Control' : 'Manual Override'}</span>
-            </div>
-            <div style="display:flex; align-items:center; gap:18px; flex-wrap:wrap;">
-              <label class="toggle-row"><input type="checkbox" class="toggle-input" id="pMlAuto" ${appState.protoMlAuto ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Pump (Binary ON/OFF)</span></label>
-              <label class="toggle-row"><input type="checkbox" class="toggle-input" id="pMlEco" ${appState.protoMlEcoFan ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Fan Speed (0–100% PWM)</span></label>
-            </div>
-          </div>
-          <div class="grid-3">
-            <div>
-              <label class="field-label">Working Air Split r (%): <strong class="mono">${appState.protoWorkSplit}%</strong></label>
-              <input type="range" class="range-slider" id="pSplit" min="20" max="75" step="1" value="${appState.protoWorkSplit}" />
-              <div style="font-size:12px; color:#64748B;">${appState.protoWorkSplit}% wet exhaust · ${100 - appState.protoWorkSplit}% cooled crate air · Range 20–75%</div>
-            </div>
-            <div>
-              <label class="field-label">Top Fan Speed (%): <strong class="mono">${cfg.fan_speed_pct.toFixed(0)}%</strong></label>
-              <input type="range" class="range-slider" id="pFan" min="20" max="100" step="5" value="${Math.round(cfg.fan_speed_pct)}" ${appState.protoMlEcoFan ? 'disabled' : ''} />
-              <div style="font-size:12px; color:#64748B;">${appState.protoMlEcoFan ? 'ML Auto' : 'Manual'}: <strong>${cfg.fan_speed_pct.toFixed(0)}% · ${fanVNow.toFixed(2)} V</strong> eff.</div>
-            </div>
-            <div>
-              <label class="field-label">Pump ON Duration (min / 15-min cycle): <strong class="mono">${effPumpMin} min</strong></label>
-              <input type="range" class="range-slider" id="pPumpMin" min="0" max="15" step="1" value="${effPumpMin}" ${appState.protoMlAuto ? 'disabled' : ''} />
-              <div style="font-size:12px; color:#64748B;">${appState.protoMlAuto ? 'ML Auto' : 'Manual'}: <strong>${pumpOnEff ? 'ON' : 'OFF'}</strong> · Runs <strong>${effPumpMin} min</strong> / 15 min</div>
-            </div>
-          </div>
-          <div style="border-top:1px solid #E2E8E4; margin-top:12px; padding-top:10px;">
-            <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:10px 14px; font-size:0.78rem; color:#475569;">
-              <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
-              10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
-            </div>
+    // M-Cycle Engineering Controls (expanded directly inside Control > M-Cycle tab)
+    const mcycleTabHtml = isProto ? `
+      <div class="mgmt-ctrl-stack">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#475569;">M-CYCLE &amp; ACTUATOR MODEL</span>
+          <span class="kpi-badge ${appState.protoMlAuto && appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}">${appState.protoMlAuto && appState.protoMlEcoFan ? 'ML Auto Control' : 'Manual Override'}</span>
+        </div>
+        <div style="display:flex; flex-direction:column; gap:8px; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px;">
+          <label class="toggle-row" style="font-size:0.8rem;"><input type="checkbox" class="toggle-input" id="pMlAuto" ${appState.protoMlAuto ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Pump (Binary ON/OFF)</span></label>
+          <label class="toggle-row" style="font-size:0.8rem;"><input type="checkbox" class="toggle-input" id="pMlEco" ${appState.protoMlEcoFan ? 'checked' : ''} /><span class="toggle-switch"></span><span>ML Auto Fan Speed (0–100% PWM)</span></label>
+        </div>
+        <div>
+          <label class="field-label">Working Air Split r (%): <strong class="mono">${appState.protoWorkSplit}%</strong></label>
+          <input type="range" class="range-slider" id="pSplit" min="20" max="75" step="1" value="${appState.protoWorkSplit}" />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoWorkSplit}% wet exhaust · ${100 - appState.protoWorkSplit}% cooled crate air · Range 20–75%</div>
+        </div>
+        <div>
+          <label class="field-label">Top Fan Speed (%): <strong class="mono">${cfg.fan_speed_pct.toFixed(0)}%</strong></label>
+          <input type="range" class="range-slider" id="pFan" min="20" max="100" step="5" value="${Math.round(cfg.fan_speed_pct)}" ${appState.protoMlEcoFan ? 'disabled' : ''} />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoMlEcoFan ? 'ML Auto' : 'Manual'}: <strong>${cfg.fan_speed_pct.toFixed(0)}% · ${fanVNow.toFixed(2)} V</strong> eff.</div>
+        </div>
+        <div>
+          <label class="field-label">Pump ON Duration (min / 15-min cycle): <strong class="mono">${effPumpMin} min</strong></label>
+          <input type="range" class="range-slider" id="pPumpMin" min="0" max="15" step="1" value="${effPumpMin}" ${appState.protoMlAuto ? 'disabled' : ''} />
+          <div style="font-size:11.5px; color:#64748B;">${appState.protoMlAuto ? 'ML Auto' : 'Manual'}: <strong>${pumpOnEff ? 'ON' : 'OFF'}</strong> · Runs <strong>${effPumpMin} min</strong> / 15 min</div>
+        </div>
+        <div class="mgmt-ctrl-divider">
+          <div style="background:#F8FAFC; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px; font-size:0.74rem; color:#475569; line-height:1.45;">
+            <strong style="color:#0F172A;">Prototype Hardware Specifications (Locked):</strong>
+            10W / 10D Al Core (1.0 mm) · 3.0 mm Gap · 5 mm XPE Lid · 240×200 mm Cellulose Pad · 25 mm Plenum · Active Fan Ethylene Gas-Purge (≥250 ppm → ≥85% PWM)
           </div>
         </div>
-      </details>
+      </div>
     ` : `
-      <details class="ag-expander" data-exp-id="mcycle_eng" ${engOpen}>
-        <summary>M-Cycle Engineering Controls (Commercial 480L Bin · Short-Wall 16W/16D)</summary>
-        <div class="exp-body">
-          <div class="grid-3" style="margin-top:8px;">
-            <div><label class="field-label">Number of top fans: <strong class="mono">${appState.commNFans}</strong></label><input type="range" class="range-slider" id="cNFans" min="1" max="8" step="1" value="${appState.commNFans}" /></div>
-            <div><label class="field-label">Fan model</label><select class="select-field" id="cFanModel">${Object.keys(P.FAN_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commFanModel ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-            <div><label class="field-label">Working Air Split r (%): <strong class="mono">${appState.commWorkSplit}%</strong></label><input type="range" class="range-slider" id="cSplit" min="20" max="75" step="1" value="${appState.commWorkSplit}" /></div>
-          </div>
-          <div class="grid-3" style="margin-top:10px;">
-            <div><label class="field-label">Insulation material</label><select class="select-field" id="cInsul">${Object.keys(P.INSULATION_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commInsulType ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-            <div><label class="field-label">Wall &amp; floor insulation: <strong class="mono">${appState.commWallInsulMm} mm</strong></label><input type="range" class="range-slider" id="cWallMm" min="15" max="80" step="5" value="${appState.commWallInsulMm}" /></div>
-            <div><label class="field-label">Fan speed: <strong class="mono">${appState.commFanSpeed}%</strong></label><input type="range" class="range-slider" id="cFanSpd" min="20" max="100" step="5" value="${appState.commFanSpeed}" /></div>
-          </div>
-        </div>
-      </details>
+      <div class="mgmt-ctrl-stack">
+        <div style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569;">Commercial 480L Bin · Short-Wall 16W/16D</div>
+        <div><label class="field-label">Number of top fans: <strong class="mono">${appState.commNFans}</strong></label><input type="range" class="range-slider" id="cNFans" min="1" max="8" step="1" value="${appState.commNFans}" /></div>
+        <div><label class="field-label">Fan model</label><select class="select-field" id="cFanModel">${Object.keys(P.FAN_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commFanModel ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
+        <div><label class="field-label">Working Air Split r (%): <strong class="mono">${appState.commWorkSplit}%</strong></label><input type="range" class="range-slider" id="cSplit" min="20" max="75" step="1" value="${appState.commWorkSplit}" /></div>
+        <div><label class="field-label">Insulation material</label><select class="select-field" id="cInsul">${Object.keys(P.INSULATION_PRESETS).map((k) => `<option value="${esc(k)}" ${k === appState.commInsulType ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
+        <div><label class="field-label">Wall &amp; floor insulation: <strong class="mono">${appState.commWallInsulMm} mm</strong></label><input type="range" class="range-slider" id="cWallMm" min="15" max="80" step="5" value="${appState.commWallInsulMm}" /></div>
+        <div><label class="field-label">Fan speed: <strong class="mono">${appState.commFanSpeed}%</strong></label><input type="range" class="range-slider" id="cFanSpd" min="20" max="100" step="5" value="${appState.commFanSpeed}" /></div>
+      </div>
     `;
 
     // Operating point banner
@@ -1704,59 +1990,133 @@
 
     // Sub-tab content
     let subtabHtml = '';
+    let aiCtx = ctx;
+    let aiExp = null;
+    let aiBatchRows = null;
+    let aiBatchPreds = null;
+    let aiTrialLabels = null;
     if (appState.mgmtSubtab === 'thermal') {
       const dropC = Math.max(0, sim.t_amb_c - sim.t_supply_c);
-      const commVolNowL = Math.round((cfg.inner_l_mm * cfg.inner_w_mm * cfg.inner_h_mm) / 1e6);
-      const commVol60L = Math.round(((cfg.outer_l_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_w_mm - 2 * (60 + cfg.shell_hdpe_mm)) * (cfg.outer_h_mm - 2 * (60 + cfg.shell_hdpe_mm))) / 1e6);
-      const commVolSavedL = Math.max(0, commVolNowL - commVol60L);
-      subtabHtml = `<div class="grid-2">
+      subtabHtml = `
+      <div style="font-size:12px; color:#64748B; margin:0 0 10px;">
+        Note: Both graphs vary dynamically with ambient temperature and relative humidity (currently ${sim.t_amb_c.toFixed(1)} °C, ${sim.rh_amb_pct.toFixed(0)}% RH).
+      </div>
+      <div class="grid-2">
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air` : 'Optimization map: Fans × Insulation thickness (°C)'}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air</div>
           <div id="mgmtChartLeft" style="width:100%; height:340px;"></div>
-          ${!isProto ? `<div style="margin-top:8px; padding:8px 11px; background:#F0FDF4; border:1px solid #BBF7D0; border-radius:10px; font-size:12px; color:#166534; line-height:1.45;">
-            <strong>★ Selected design (${cfg.n_fans} fans @ ${cfg.fan_speed_pct.toFixed(0)}% PWM · ${cfg.wall_insul_mm} mm PU):</strong>
-            ${cfg.n_fans} fans give full airflow coverage across the ${cfg.pad_width_mm} mm core (1–3 fans leave edge dead zones; 6–8 fans add excess motor heat). ${cfg.wall_insul_mm} mm walls preserve <strong>~${commVolSavedL} L (+${Math.round((commVolSavedL / Math.max(1, commVol60L)) * 100)}%)</strong> more cargo volume than 60 mm walls for only ~0.2 °C difference.
-          </div>` : ''}
         </div>
         <div class="chart-card">
-          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">${isProto ? `Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core` : `Box is coldest (${bestPt.t_chamber_c.toFixed(1)} °C) at ${bestPt.r_pct}% wet exhaust / ${100 - bestPt.r_pct}% cooled air`}</div>
+          <div style="font-size:0.95rem; font-weight:800; color:#0F172A; margin-bottom:6px;">Outside air drops ${dropC.toFixed(1)} °C (${sim.t_amb_c.toFixed(0)} °C → ${sim.t_supply_c.toFixed(1)} °C) down the M-Cycle core</div>
           <div id="mgmtChartRight" style="width:100%; height:340px;"></div>
         </div>
       </div>`;
     } else if (appState.mgmtSubtab === 'ai') {
       const w = P.ESP32_WEIGHTS;
-      const cd = P.gradeCountdown(ctx.pred_rem, ctx.grade);
+      const useSimAi = appState.aiExplainSource === 'simulated';
+      if (useSimAi) {
+        const simPred = P.predictHours(w, sim.t_chamber_c, sim.rh_chamber_pct, sim.eff_gas_ppm, ctx.thermal);
+        aiCtx = {
+          ...ctx,
+          temp: sim.t_chamber_c,
+          rh: sim.rh_chamber_pct,
+          gas: sim.eff_gas_ppm,
+          thermal: ctx.thermal,
+          pred_rem: simPred,
+          grade: P.classifyGrade(simPred),
+        };
+      }
+      aiExp = P.explainPrediction(w, rows, aiCtx);
+      const xm = aiExp.xMean;
+      const [dTemp, dRh, dGas, dTherm] = aiExp.deltas.map(([, d]) => d);
+      const cd = P.gradeCountdown(aiCtx.pred_rem, aiCtx.grade);
       const sgn = (v) => (v >= 0 ? '+' : '−');
-      const eqGen = `Remaining Hours = max(0, ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}·ThermalHours)`;
-      const eqSub = `= ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}(${ctx.temp.toFixed(1)}) ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}(${ctx.rh.toFixed(1)}) ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}(${ctx.gas.toFixed(0)}) ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}(${ctx.thermal.toFixed(0)}) = <strong>${ctx.pred_rem.toFixed(1)} h</strong> → <strong>Grade ${ctx.grade}</strong>`;
+      const termCol = (d) => (d >= 0 ? '#15803D' : '#DC2626');
+      const fmtTerm = (coef, val, avg, valDec, delta) =>
+        `<span style="color:${termCol(delta)}; font-weight:700;">${sgn(coef)} ${Math.abs(coef).toFixed(2)}(${val.toFixed(valDec)} − ${avg.toFixed(valDec)})</span>`;
+      const eqGen = `Remaining Hours = max(0, ${w.bias.toFixed(2)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(2)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(2)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(2)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(2)}·ThermalHours)`;
+      const fmtRawTerm = (coef, val, valDec, delta) =>
+        `<span style="color:${termCol(delta)}; font-weight:700;">${sgn(coef)} ${Math.abs(coef).toFixed(2)}(${val.toFixed(valDec)})</span>`;
+      const eqRawSub = `= ${w.bias.toFixed(2)} ${fmtRawTerm(w.w_temp, aiCtx.temp, 1, dTemp)} ${fmtRawTerm(w.w_rh, aiCtx.rh, 1, dRh)} ${fmtRawTerm(w.w_gas, aiCtx.gas, 0, dGas)} ${fmtRawTerm(w.w_thermal, aiCtx.thermal, 0, dTherm)} = <strong style="color:#0F172A;">${aiCtx.pred_rem.toFixed(1)} h</strong> → <strong style="color:#0F172A;">Grade ${aiCtx.grade}</strong>`;
+      const eqCentered = `Dataset Avg (${aiExp.base.toFixed(1)} h) ${fmtTerm(w.w_temp, aiCtx.temp, xm.temp, 1, dTemp)} ${fmtTerm(w.w_rh, aiCtx.rh, xm.rh, 1, dRh)} ${fmtTerm(w.w_gas, aiCtx.gas, xm.gas, 0, dGas)} ${fmtTerm(w.w_thermal, aiCtx.thermal, xm.thermal_hours, 0, dTherm)}`;
+      aiBatchRows = rows.filter((r) => String(r.batch_id) === String(ctx.batch));
+      aiBatchPreds = aiBatchRows.map((r) => P.predictHours(w, r.temp, r.rh, r.gas, r.thermal_hours));
+      const explicitTrials = aiBatchRows.map((r) => {
+        const v = r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours;
+        return v != null && Number.isFinite(Number(v)) ? Number(v) : null;
+      });
+      if (explicitTrials.some((v) => v != null)) {
+        aiTrialLabels = explicitTrials;
+      } else {
+        const remVals = aiBatchRows.map((r) => (r.remaining_hours != null && Number.isFinite(Number(r.remaining_hours)) ? Number(r.remaining_hours) : null));
+        const pairDiffs = remVals.map((v, i) => (v != null ? Math.abs(aiBatchPreds[i] - v) : null)).filter((v) => v != null);
+        const meanDiffCheck = pairDiffs.length ? pairDiffs.reduce((a, b) => a + b, 0) / pairDiffs.length : 0;
+        // Distinguish real measured trial labels from ESP32 echoing its own Ridge prediction (~0.01 h diff)
+        aiTrialLabels = (pairDiffs.length > 0 && meanDiffCheck >= 0.1) ? remVals : null;
+      }
+      const validPairs = aiTrialLabels
+        ? aiBatchPreds.map((p, i) => (aiTrialLabels[i] != null ? [p, aiTrialLabels[i]] : null)).filter(Boolean)
+        : [];
+      const avgModAll = aiBatchPreds.length ? aiBatchPreds.reduce((a, b) => a + b, 0) / aiBatchPreds.length : aiCtx.pred_rem;
+      let eqModelErr = '';
+      if (validPairs.length > 0) {
+        const mae = validPairs.reduce((s, [p, a]) => s + Math.abs(p - a), 0) / validPairs.length;
+        const avgModP = validPairs.reduce((s, [p]) => s + p, 0) / validPairs.length;
+        const avgTriP = validPairs.reduce((s, [, a]) => s + a, 0) / validPairs.length;
+        eqModelErr = `<div>Avg Diff (MAE) = (1/${validPairs.length}) · Σ |Model − Trial| = <strong style="color:#0F766E;">${mae.toFixed(2)} h</strong></div><div style="color:#64748B;">(Model avg ${avgModP.toFixed(1)} h vs. Trial avg ${avgTriP.toFixed(1)} h)</div>`;
+      } else {
+        eqModelErr = `<div>Avg Diff (MAE) = (1/N) · Σ |Model − Trial| = <strong style="color:#64748B;">N/A</strong></div><div style="color:#64748B;">(Model avg ${avgModAll.toFixed(1)} h · Trial: N/A — updates once trial data is logged)</div>`;
+      }
       const chips = [['A', '≥ 48 h'], ['B', '24–48 h'], ['C', '8–24 h'], ['D', '< 8 h']].map(([g, rng]) => {
-        const cur = g === ctx.grade;
+        const cur = g === aiCtx.grade;
         const bg = cur ? (g === 'A' ? '#DCFCE7' : '#FEF3C7') : '#F8FAF9';
         const fg = cur ? (g === 'A' ? '#166534' : '#92400E') : '#475569';
         const bd = cur ? (g === 'A' ? '#86EFAC' : '#FCD34D') : '#E2E8E4';
         return `<span style="padding:2px 9px; border-radius:999px; background:${bg}; color:${fg}; border:1px solid ${bd}; font-size:12px; font-weight:${cur ? 800 : 600};">Grade ${g}: ${rng}</span>`;
       }).join('');
+      const aiSourceNote = useSimAi
+        ? `Uses live simulated chamber conditions (<strong>${sim.t_chamber_c.toFixed(1)} °C, ${sim.rh_chamber_pct.toFixed(1)}% RH</strong> from ${sim.t_amb_c.toFixed(1)} °C / ${sim.rh_amb_pct.toFixed(0)}% RH outside) — adjust Outside Temp/RH or M-Cycle controls above to test what-if scenarios.`
+        : `Uses the selected ESP32 checkpoint reading (<strong>${ctx.temp.toFixed(1)} °C, ${ctx.rh.toFixed(1)}% RH</strong>) — adjust the Checkpoint slider above to inspect other recorded readings.`;
       subtabHtml = `
-        <div class="sec-title" style="margin-top:0;">Why Grade ${ctx.grade}?</div>
-        ${cd.next ? `<span class="countdown-pill">Drops to Grade ${cd.next} in about ${cd.hours.toFixed(0)} h if conditions stay the same</span>` : '<span class="countdown-pill urgent">Already Grade D (&lt; 8 h remaining)</span>'}
-        <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #15803D; border-radius:14px; padding:12px 16px; margin:12px 0 14px;">
-          <div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; margin-bottom:6px;">Shelf-life &amp; Grade prediction formula (Ridge model)</div>
-          <div class="mono" style="font-size:13px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; line-height:1.6; overflow-wrap:break-word;">
-            <div>${eqGen}</div><div style="color:#0F766E; margin-top:2px;">${eqSub}</div>
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:8px;">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div class="sec-title" style="margin:0;">Why Grade ${aiCtx.grade}?</div>
+            ${cd.next ? `<span class="countdown-pill" style="margin:0;">Drops to Grade ${cd.next} in about ${cd.hours.toFixed(0)} h if conditions stay the same</span>` : '<span class="countdown-pill urgent" style="margin:0;">Already Grade D (&lt; 8 h remaining)</span>'}
           </div>
-          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;"><span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>${chips}</div>
-          <div style="font-size:12px; color:#64748B; margin-top:7px;">Synced with ESP32 model_weights.h (computed in full float precision) · Prototype baseline (pending field calibration)</div>
+          <div class="seg-control" style="margin:0;">
+            <button type="button" class="seg-btn ${!useSimAi ? 'active' : ''}" data-action="ai-source" data-val="recorded">ESP32 Recorded</button>
+            <button type="button" class="seg-btn ${useSimAi ? 'active' : ''}" data-action="ai-source" data-val="simulated">Weather Simulation</button>
+          </div>
         </div>
-        <div class="grid-2">
-          <div class="chart-card">
-            <div style="font-size:0.96rem; font-weight:800;">Linear SHAP attribution by sensor</div>
-            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Starts from the dataset average and shows how many hours each sensor adds or subtracts relative to a typical reading.</div>
-            <div id="mgmtShapChart" style="width:100%; height:340px;"></div>
+        <div style="font-size:12px; color:#64748B; margin:0 0 10px;">${aiSourceNote}</div>
+        <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-left:4px solid #15803D; border-radius:14px; padding:12px 16px; margin:0 0 14px;">
+          <div style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#475569; margin-bottom:6px;">Shelf-life &amp; Grade prediction formula (Ridge model)</div>
+          <div class="mono" style="font-size:13px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 12px; line-height:1.7; overflow-wrap:break-word;">
+            <div>${eqGen}</div>
+            <div style="margin-top:3px;">${eqRawSub}</div>
           </div>
-          <div class="chart-card">
+          <div style="display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-top:9px;">
+            <span style="font-size:12px; font-weight:700; color:#475569;">Grade thresholds:</span>${chips}
+            <span style="font-size:12px; color:#64748B; margin-left:auto;"><span style="color:#15803D; font-weight:700;">Green</span> = adds hours vs. avg · <span style="color:#DC2626; font-weight:700;">Red</span> = subtracts hours vs. avg</span>
+          </div>
+          <div style="font-size:12px; color:#64748B; margin-top:6px;">Synced with ESP32 model_weights.h (computed in full float precision) · Prototype baseline (pending field calibration)</div>
+        </div>
+        <div class="grid-2" style="align-items:stretch;">
+          <div class="chart-card" style="display:flex; flex-direction:column;">
+            <div style="font-size:0.96rem; font-weight:800;">Linear SHAP attribution by sensor</div>
+            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Same Ridge model rewritten around the dataset average (${aiExp.base.toFixed(1)} h) to show how many hours each sensor adds or subtracts relative to a typical reading:</div>
+            <div class="mono" style="font-size:11.5px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:8px; padding:7px 10px; line-height:1.55; margin-bottom:6px; overflow-wrap:break-word;">
+              <div>${eqCentered}</div>
+            </div>
+            <div id="mgmtShapChart" style="width:100%; height:340px; margin-top:auto;"></div>
+          </div>
+          <div class="chart-card" style="display:flex; flex-direction:column;">
             <div style="font-size:0.96rem; font-weight:800;">Model vs measured · ${esc(ctx.batch)}</div>
-            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Source: <strong>${appState.isPreviewData ? 'Preview Data (Not Live)' : 'Live (Supabase)'}</strong> · Vertical dashed line marks active checkpoint.</div>
-            <div id="mgmtModelChart" style="width:100%; height:340px;"></div>
+            <div style="font-size:12px; color:#475569; margin:2px 0 6px;">Source: <strong>${appState.isPreviewData ? 'Preview Data (Not Live)' : 'Live (Supabase)'}</strong> · Vertical dashed line marks active checkpoint${useSimAi ? ' · Teal dashed line marks simulated weather prediction' : ''}.</div>
+            <div class="mono" style="font-size:11.5px; color:#0F172A; background:#F8FAF9; border:1px solid #E2E8E4; border-radius:8px; padding:7px 10px; line-height:1.55; margin-bottom:6px; overflow-wrap:break-word;">
+              <div>${eqModelErr}</div>
+            </div>
+            <div id="mgmtModelChart" style="width:100%; height:340px; margin-top:auto;"></div>
           </div>
         </div>
       `;
@@ -1816,75 +2176,92 @@
     const mgmtFanDuty = appState.protoMlEcoFan ? (latestSync?.fan_duty_pct ?? Math.round(cfg.fan_speed_pct)) : appState.protoFanSpeed;
     const mgmtPumpOn = appState.protoMlAuto ? (latestSync?.pump_on ?? pumpOnEff) : (appState.protoPumpOnMin > 0);
 
-    const mgmtLiveHwBarHtml = `
-      <div style="background:#FFFFFF; border:1px solid #E2E8E4; border-radius:14px; padding:12px 14px; margin-bottom:12px; box-shadow:0 2px 10px rgba(15,23,42,0.04);">
-        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
-          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-            <span style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#0F172A;">Live Crate Telemetry &amp; ESP32 Control</span>
-            <span class="kpi-badge ${appState.isBleActive ? 'badge-green' : 'badge-teal'}">${appState.isBleActive ? `BLE Live · ${esc(appState.bleDeviceName || 'AgroCool-Crate01')}` : 'Synced View'}</span>
-            <span id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; font-size:11px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:999px; padding:2px 9px;">
-              ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
-            </span>
-          </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="${appState.isBleActive ? 'ble-disconnect' : 'ble-connect'}">${appState.isBleActive ? 'Disconnect BLE' : 'Connect BLE'}</button>
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
-            <button type="button" class="btn" style="min-height:30px; padding:0 10px; font-size:12px; background:#F0FDF4; color:#166534; border-color:#86EFAC;" data-action="reset-ml-auto">Return to Auto ML</button>
-          </div>
+    const telemetryTabHtml = `
+      <div class="mgmt-ctrl-stack">
+        <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;">
+          <span style="font-size:11.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em; color:#0F172A;">Live Crate Telemetry &amp; ESP32 Control</span>
+          <span class="kpi-badge ${appState.isBleActive ? 'badge-green' : 'badge-teal'}">${appState.isBleActive ? `BLE Live · ${esc(appState.bleDeviceName || 'AgroCool-Crate01')}` : 'Synced View'}</span>
         </div>
-        <div class="mono" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(125px, 1fr)); gap:8px; margin-bottom:10px; font-size:12px;">
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">INNER CHAMBER</div><strong>${mgmtInnerT.toFixed(1)}°C · ${mgmtInnerRh.toFixed(0)}% RH</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">OUTER AMBIENT</div><strong>${mgmtOuterT.toFixed(1)}°C · ${mgmtOuterRh.toFixed(0)}% RH</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">GAS · THERMAL</div><strong>${Math.round(mgmtGas)} ppm · ${mgmtThermal.toFixed(1)} °C·h</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">SHELF LIFE</div><strong>Grade ${mgmtGrade} · ${mgmtRem.toFixed(1)} h</strong></div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:7px 10px;"><div style="font-size:10.5px; color:#64748B;">BATTERY · SOLAR</div><strong>${mgmtBatPct.toFixed(0)}%${mgmtBatV != null ? ` (${mgmtBatV.toFixed(2)}V)` : ''} · ${mgmtSolar ? 'Solar ON' : 'Standby'}</strong></div>
+        <span id="bleAckLiveBadge" class="mono" style="display:${appState.esp32Ack ? 'inline-flex' : 'none'}; font-size:11px; font-weight:700; color:#166534; background:#DCFCE7; border:1px solid #86EFAC; border-radius:999px; padding:3px 9px; width:fit-content; max-width:100%; overflow-wrap:anywhere;">
+          ${appState.esp32Ack ? `ACK ✓ Fan ${esc(appState.esp32Ack.fan_mode)} (${appState.esp32Ack.fan_duty_pct ?? '--'}%) · Pump ${esc(appState.esp32Ack.pump_mode)} (${appState.esp32Ack.pump_on ? 'ON' : 'OFF'})` : ''}
+        </span>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px;" data-action="${appState.isBleActive ? 'ble-disconnect' : 'ble-connect'}">${appState.isBleActive ? 'Disconnect BLE' : 'Connect BLE'}</button>
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px;" data-action="reset-thermal-hours">Reset Thermal Hrs</button>
+          <button type="button" class="btn" style="min-height:31px; padding:0 10px; font-size:12px; background:#F0FDF4; color:#166534; border-color:#86EFAC;" data-action="reset-ml-auto">Return to Auto ML</button>
         </div>
-        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(240px, 1fr)); gap:10px; align-items:center;">
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px;">
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; margin-bottom:4px;">
-              <span>Fan Speed: <span class="mono" id="mgmtLiveFanVal">${mgmtFanDuty}%</span></span>
-              <span class="kpi-badge ${appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}" id="mgmtLiveFanMode">${appState.protoMlEcoFan ? 'Auto ML' : 'Manual'}</span>
-            </div>
-            <input type="range" class="range-slider" id="mgmtLiveFanSlider" min="0" max="100" step="1" value="${mgmtFanDuty}" style="touch-action:pan-y; width:100%;" />
+        <div class="mono mgmt-ctrl-tel-grid">
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">INNER CHAMBER</div><strong>${mgmtInnerT.toFixed(1)}°C · ${mgmtInnerRh.toFixed(0)}% RH</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">OUTER AMBIENT</div><strong>${mgmtOuterT.toFixed(1)}°C · ${mgmtOuterRh.toFixed(0)}% RH</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">GAS · THERMAL</div><strong>${Math.round(mgmtGas)} ppm · ${mgmtThermal.toFixed(1)} °C·h</strong></div>
+          <div class="mgmt-ctrl-tel-tile"><div style="font-size:10px; color:#64748B;">SHELF LIFE</div><strong>Grade ${mgmtGrade} · ${mgmtRem.toFixed(1)} h</strong></div>
+          <div class="mgmt-ctrl-tel-tile span-2"><div style="font-size:10px; color:#64748B;">BATTERY · SOLAR</div><strong>${mgmtBatPct.toFixed(0)}%${mgmtBatV != null ? ` (${mgmtBatV.toFixed(2)}V)` : ''} · ${mgmtSolar ? 'Solar ON' : 'Standby'}</strong></div>
+        </div>
+        <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; font-size:12px; font-weight:700; margin-bottom:4px;">
+            <span>Fan Speed: <span class="mono" id="mgmtLiveFanVal">${mgmtFanDuty}%</span></span>
+            <span class="kpi-badge ${appState.protoMlEcoFan ? 'badge-green' : 'badge-amber'}" id="mgmtLiveFanMode">${appState.protoMlEcoFan ? 'Auto ML' : 'Manual'}</span>
           </div>
-          <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:8px 12px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
-            <div>
-              <div style="font-size:12px; font-weight:700;">Water Pump: <span class="mono" id="mgmtLivePumpVal">${mgmtPumpOn ? 'ON' : 'OFF'}</span></div>
-              <div style="font-size:11px; color:#64748B;" id="mgmtLivePumpMode">${appState.protoMlAuto ? 'Auto ML' : 'Manual override'}</div>
-            </div>
-            <div style="display:flex; gap:5px;">
-              <button type="button" class="btn ${appState.protoMlAuto ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="auto">Auto</button>
-              <button type="button" class="btn ${!appState.protoMlAuto && mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="on">ON</button>
-              <button type="button" class="btn ${!appState.protoMlAuto && !mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="off">OFF</button>
-            </div>
+          <input type="range" class="range-slider" id="mgmtLiveFanSlider" min="0" max="100" step="1" value="${mgmtFanDuty}" style="touch-action:pan-y; width:100%;" />
+        </div>
+        <div style="background:#F8FAF9; border:1px solid #E2E8E4; border-radius:10px; padding:9px 11px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <div>
+            <div style="font-size:12px; font-weight:700;">Water Pump: <span class="mono" id="mgmtLivePumpVal">${mgmtPumpOn ? 'ON' : 'OFF'}</span></div>
+            <div style="font-size:11px; color:#64748B;" id="mgmtLivePumpMode">${appState.protoMlAuto ? 'Auto ML' : 'Manual override'}</div>
+          </div>
+          <div style="display:flex; gap:5px; flex-wrap:wrap;">
+            <button type="button" class="btn ${appState.protoMlAuto ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="auto">Auto</button>
+            <button type="button" class="btn ${!appState.protoMlAuto && mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="on">ON</button>
+            <button type="button" class="btn ${!appState.protoMlAuto && !mgmtPumpOn ? 'btn-primary' : ''}" style="min-height:30px; padding:0 9px; font-size:11.5px;" data-action="mgmt-pump-cmd" data-val="off">OFF</button>
           </div>
         </div>
       </div>
     `;
 
+    const ctrlTab = appState.mgmtCtrlTab || 'dataset';
+    const ctrlBodyHtml = ctrlTab === 'telemetry'
+      ? telemetryTabHtml
+      : (ctrlTab === 'mcycle' ? mcycleTabHtml : renderMgmtControlDatasetHtml(rows, batches, maxIdx));
+
     root.innerHTML = `
-      ${renderMgmtInputStrip(rows, batches, maxIdx)}
-      ${mgmtLiveHwBarHtml}
-      ${renderMgmtHeadlineStrip(ctx)}
-      ${P.isControlBatch(ctx.batch) ? `<div style="display:inline-flex; align-items:center; gap:8px; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; border-radius:999px; padding:4px 12px; font-size:0.76rem; font-weight:700; margin-bottom:10px;"><span>Viewing Control Batch</span><span>·</span><span>Showing Simulated AgroCool Comparison</span></div>` : ''}
-      <div>
-        <div class="seg-control">
-          <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
-          <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+      <div class="mgmt-ov-top-grid">
+        <div class="mgmt-ov-col">
+          <div class="mgmt-ov-head">
+            <div class="seg-control">
+              <button type="button" class="seg-btn ${isProto ? 'active' : ''}" data-action="unit-mode" data-val="prototype">Prototype 40L (470×330×300 mm)</button>
+              <button type="button" class="seg-btn ${!isProto ? 'active' : ''}" data-action="unit-mode" data-val="commercial">Commercial Bin 480L</button>
+            </div>
+            ${P.isControlBatch(ctx.batch) ? `<div style="display:inline-flex; align-items:center; gap:6px; background:#F1F5F9; border:1px solid #CBD5E1; color:#334155; border-radius:999px; padding:4px 10px; font-size:0.74rem; font-weight:700;"><span>Control Batch · Simulated AgroCool</span></div>` : ''}
+          </div>
+          <div class="mgmt-3d-shell">
+            <div id="mgmt3dSlot" style="width:100%; height:554px; min-height:0;"></div>
+            <div class="mgmt-3d-mob-guard ${appState.mobile3dUnlocked ? 'unlocked' : ''}" id="mgmt3dMobGuard" aria-hidden="true"></div>
+            <button type="button" class="mgmt-3d-mob-btn ${appState.mobile3dUnlocked ? 'active' : ''}" id="mgmt3dMobBtn" data-action="toggle-mob-3d">${appState.mobile3dUnlocked ? 'Done (scroll page)' : 'Tap to rotate 3D'}</button>
+          </div>
+        </div>
+
+        <div class="mgmt-ov-col">
+          <div class="mgmt-ov-head">
+            <h3 class="mgmt-ov-ctrl-title">Control</h3>
+          </div>
+          <div class="mgmt-ctrl-card" id="mgmtControlCard">
+            <div class="mgmt-ctrl-tabs" role="tablist" aria-label="Control panels">
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'dataset'}" class="mgmt-ctrl-tab ${ctrlTab === 'dataset' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="dataset">Dataset</button>
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'telemetry'}" class="mgmt-ctrl-tab ${ctrlTab === 'telemetry' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="telemetry">Telemetry</button>
+              <button type="button" role="tab" aria-selected="${ctrlTab === 'mcycle'}" class="mgmt-ctrl-tab ${ctrlTab === 'mcycle' ? 'active' : ''}" data-action="mgmt-ctrl-tab" data-val="mcycle">M-Cycle</button>
+            </div>
+            <div class="mgmt-ctrl-body" id="mgmtCtrlBody">${ctrlBodyHtml}</div>
+          </div>
         </div>
       </div>
 
-      <div class="mgmt-vault-grid">
-        <div id="mgmt3dSlot" style="width:100%; height:auto; min-height:0;"></div>
-        <div id="mgmtKpiCol">${kpis.html}</div>
+      ${renderMgmtHeadlineStrip(ctx)}
+
+      <div class="mgmt-swipe-row">
+        ${renderSwipeStackHtml('tempHumid', 'Temp & Humid', kpis.cards)}
+        ${renderSwipeStackHtml('pumpFan', 'Pump & Fan', pumpCardsList)}
       </div>
 
-      <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:12px 0 4px;">
-        <div style="font-size:12.5px; font-weight:800; text-transform:uppercase; letter-spacing:.06em; color:#334155;">Pump &amp; water</div>
-      </div>
-      <div class="mgmt-kpi-grid-4">${pumpCardsHtml}</div>
-
-      ${engHtml}
       ${opBannerHtml}
 
       <div class="subtabs-bar">
@@ -1896,7 +2273,7 @@
     `;
 
     // Mount persistent 3D viewer (zero-reset!) — tallied with live ESP32 readings when connected
-    const h3d = window.innerWidth < 640 ? 360 : 625;
+    const h3d = window.innerWidth <= 1024 ? 360 : 554;
     mountVault3D('mgmt3dSlot', isProto ? 'prototype' : 'commercial', h3d, {
       temp_now: isProto && liveBle ? mgmtInnerT : sim.t_chamber_c,
       rh_now: isProto && liveBle ? mgmtInnerRh : sim.rh_chamber_pct,
@@ -1917,9 +2294,9 @@
         const yMin = Math.min(sim.t_dp_c, ...sweepRows.map((d) => d.t_supply_c)) - 0.8;
         const yMax = Math.max(sim.t_wb_c, ...sweepRows.map((d) => d.t_chamber_c)) + 0.8;
         plotChart(elId, [
-          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_chamber_c), mode: 'lines+markers', name: 'Box temp (°C)', line: { color: '#15803D', width: 3 }, marker: { size: 6 } },
-          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_supply_c), mode: 'lines+markers', name: 'Cooler air out (°C)', line: { color: '#0F766E', width: 2.5 }, marker: { size: 5 } },
-          { x: [bestPt.r_pct], y: [bestPt.t_chamber_c], mode: 'markers', name: `Optimal r=${bestPt.r_pct}%`, marker: { size: 12, color: '#D97706', symbol: 'star', line: { color: '#0F172A', width: 1 } } },
+          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_chamber_c), mode: 'lines+markers', name: 'Box temp (°C)', line: { color: '#15803D', width: 3 }, marker: { size: 6 }, hovertemplate: '<b>Box temp</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>' },
+          { x: sweepRows.map((d) => d.r_pct), y: sweepRows.map((d) => d.t_supply_c), mode: 'lines+markers', name: 'Cooler air out (°C)', line: { color: '#0F766E', width: 2.5 }, marker: { size: 5 }, hovertemplate: '<b>Cooler air out</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>' },
+          { x: [bestPt.r_pct], y: [bestPt.t_chamber_c], mode: 'markers', name: `Optimal r=${bestPt.r_pct}%`, marker: { size: 12, color: '#D97706', symbol: 'star', line: { color: '#0F172A', width: 1 } }, hovertemplate: `<b>Optimal r=${bestPt.r_pct}%</b><br>(%{x:.0f}%, %{y:.2f} °C)<extra></extra>` },
         ], {
           height: 340,
           margin: { l: 58, r: 16, t: 48, b: 56 },
@@ -1935,51 +2312,50 @@
           ],
         });
       };
-      if (isProto) {
-        plotSplit('mgmtChartLeft');
-        const yMin2 = Math.min(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_wb_c) - 1;
-        const yMax2 = Math.max(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_amb_c) + 1.2;
-        plotChart('mgmtChartRight', [
-          { x: sim.x_mm, y: sim.t_dry_profile, mode: 'lines', name: `Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)`, line: { color: '#0F766E', width: 3 } },
-          { x: sim.x_mm, y: sim.t_wet_profile, mode: 'lines', name: 'Exhaust going up (carries heat out)', line: { color: '#D97706', width: 2.5 } },
-          { x: sim.x_mm, y: sim.t_surf_profile, mode: 'lines', name: 'Wet cellulose pad surface', line: { color: '#15803D', width: 2, dash: 'dot' }, visible: 'legendonly' },
-        ], {
-          height: 340,
-          margin: { l: 58, r: 16, t: 48, b: 56 },
-          xaxis: { title: { text: 'Distance down plate (mm)', standoff: 8 } },
-          yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin2, yMax2] },
-          shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } }],
-          annotations: [
-            { xref: 'paper', x: 0.99, y: sim.t_wb_c, text: `WB ${sim.t_wb_c.toFixed(1)} °C`, showarrow: false, xanchor: 'right', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#475569' } },
-            { x: sim.x_mm[0], y: sim.t_dry_profile[0], text: `${sim.t_amb_c.toFixed(0)}°C in`, showarrow: false, xanchor: 'left', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
-            { x: sim.x_mm[sim.x_mm.length - 1], y: sim.t_dry_profile[sim.t_dry_profile.length - 1], text: `${sim.t_supply_c.toFixed(1)}°C out`, showarrow: false, xanchor: 'right', yanchor: 'top', yshift: -4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
-          ],
-        });
-      } else if (commGrid) {
-        const selFIdx = commGrid.fanCounts.indexOf(cfg.n_fans);
-        const selIIdx = commGrid.insulMmList.indexOf(Math.round(cfg.wall_insul_mm));
-        const hmShapes = (selFIdx >= 0 && selIIdx >= 0) ? [{
-          type: 'rect',
-          x0: selFIdx - 0.5, x1: selFIdx + 0.5,
-          y0: selIIdx - 0.5, y1: selIIdx + 0.5,
-          line: { color: '#FFFFFF', width: 3 },
-          fillcolor: 'rgba(255,255,255,0)',
-        }] : [];
-        plotChart('mgmtChartLeft', [{
-          type: 'heatmap',
-          z: commGrid.zMat,
-          x: commGrid.fanCounts.map((n) => `${n} fan${n > 1 ? 's' : ''}`),
-          y: commGrid.insulMmList.map((m) => `${m} mm`),
-          colorscale: [[0, '#15803D'], [0.5, '#F59E0B'], [1, '#DC2626']],
-          text: commGrid.zMat.map((r, ri) => r.map((v, ci) => `${v.toFixed(1)}°C${ri === selIIdx && ci === selFIdx ? ' ★' : ''}`)),
-          texttemplate: '%{text}',
-          textfont: { size: 11, color: '#FFFFFF' },
-        }], { height: 340, showlegend: false, shapes: hmShapes, xaxis: { title: 'Number of top axial fans' }, yaxis: { title: 'Wall & lid insulation' } });
-        plotSplit('mgmtChartRight');
-      }
+      plotSplit('mgmtChartLeft');
+      const yMin2 = Math.min(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_wb_c) - 1;
+      const yMax2 = Math.max(...sim.t_dry_profile, ...sim.t_wet_profile, sim.t_amb_c) + 1.2;
+      plotChart('mgmtChartRight', [
+        {
+          x: sim.x_mm,
+          y: sim.t_dry_profile,
+          mode: 'lines',
+          name: `Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)`,
+          line: { color: '#0F766E', width: 3 },
+          hovertemplate: `<b>Air going down (cooled to ${sim.t_supply_c.toFixed(1)}°C)</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>`,
+        },
+        {
+          x: sim.x_mm,
+          y: sim.t_wet_profile,
+          mode: 'lines',
+          name: 'Exhaust going up (carries heat out)',
+          line: { color: '#D97706', width: 2.5 },
+          hovertemplate: '<b>Exhaust going up (carries heat out)</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>',
+        },
+        {
+          x: sim.x_mm,
+          y: sim.t_surf_profile,
+          mode: 'lines',
+          name: 'Wet cellulose pad surface',
+          line: { color: '#15803D', width: 2, dash: 'dot' },
+          visible: 'legendonly',
+          hovertemplate: '<b>Wet cellulose pad surface</b><br>(%{x:.2f} mm, %{y:.2f} °C)<extra></extra>',
+        },
+      ], {
+        height: 340,
+        margin: { l: 58, r: 16, t: 48, b: 56 },
+        xaxis: { title: { text: 'Distance down plate (mm)', standoff: 8 } },
+        yaxis: { title: { text: 'Temp (°C)', standoff: 6 }, range: [yMin2, yMax2] },
+        shapes: [{ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sim.t_wb_c, y1: sim.t_wb_c, line: { dash: 'dot', color: '#94A3B8', width: 1.2 } }],
+        annotations: [
+          { xref: 'paper', x: 0.99, y: sim.t_wb_c, text: `WB ${sim.t_wb_c.toFixed(1)} °C`, showarrow: false, xanchor: 'right', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#475569' } },
+          { x: sim.x_mm[0], y: sim.t_dry_profile[0], text: `${sim.t_amb_c.toFixed(0)}°C in`, showarrow: false, xanchor: 'left', yanchor: 'bottom', yshift: 4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
+          { x: sim.x_mm[sim.x_mm.length - 1], y: sim.t_dry_profile[sim.t_dry_profile.length - 1], text: `${sim.t_supply_c.toFixed(1)}°C out`, showarrow: false, xanchor: 'right', yanchor: 'top', yshift: -4, bgcolor: 'rgba(255,255,255,0.92)', font: { size: 12, color: '#0F766E' } },
+        ],
+      });
     } else if (appState.mgmtSubtab === 'ai') {
-      const exp = P.explainPrediction(P.ESP32_WEIGHTS, rows, ctx);
-      const finalVal = exp.base + exp.deltas.reduce((s, [, d]) => s + d, 0);
+      const exp = aiExp || P.explainPrediction(P.ESP32_WEIGHTS, rows, aiCtx);
+      const finalVal = Math.max(0, exp.base + exp.deltas.reduce((s, [, d]) => s + d, 0));
       plotChart('mgmtShapChart', [{
         type: 'waterfall',
         x: ['Dataset Avg', ...exp.deltas.map(([l]) => l), 'Predicted'],
@@ -1987,34 +2363,42 @@
         measure: ['absolute', ...exp.deltas.map(() => 'relative'), 'total'],
         text: [`${exp.base.toFixed(1)} h`, ...exp.deltas.map(([, d]) => `${d >= 0 ? '+' : ''}${d.toFixed(1)} h`), `${finalVal.toFixed(1)} h`],
         textposition: 'outside', cliponaxis: false,
+        hovertemplate: '<b>%{x}</b><br>%{text}<extra></extra>',
         increasing: { marker: { color: '#15803D' } }, decreasing: { marker: { color: '#DC2626' } }, totals: { marker: { color: '#0F172A' } },
       }], { height: 340, showlegend: false, margin: { t: 24, b: 60, l: 52, r: 24 }, yaxis: { title: 'Predicted remaining hours (h)' } });
 
-      const bRows = rows.filter((r) => String(r.batch_id) === String(ctx.batch));
+      const bRows = aiBatchRows || rows.filter((r) => String(r.batch_id) === String(ctx.batch));
       const xs = bRows.map((_, i) => i);
-      const preds = bRows.map((r) => P.predictHours(P.ESP32_WEIGHTS, r.temp, r.rh, r.gas, r.thermal_hours));
+      const preds = aiBatchPreds || bRows.map((r) => P.predictHours(P.ESP32_WEIGHTS, r.temp, r.rh, r.gas, r.thermal_hours));
       const traces = [];
-      if (bRows.some((r) => r.remaining_hours != null)) {
-        traces.push({ x: xs, y: bRows.map((r) => r.remaining_hours), mode: 'lines+markers', name: 'Measured (trial label)', line: { color: '#F59E0B', width: 2.2, dash: 'dot' }, marker: { size: 5 } });
+      if (aiTrialLabels && aiTrialLabels.some((v) => v != null)) {
+        traces.push({ x: xs, y: aiTrialLabels, mode: 'lines+markers', name: 'Measured (trial label)', line: { color: '#F59E0B', width: 2.2, dash: 'dot' }, marker: { size: 5 } });
       }
       traces.push({ x: xs, y: preds, mode: 'lines+markers', name: 'Model prediction', line: { color: '#15803D', width: 2.8 }, marker: { size: 5 } });
+      const modelShapes = [
+        { type: 'line', x0: ctx.step, x1: ctx.step, yref: 'paper', y0: 0, y1: 1, line: { dash: 'dot', color: '#0F172A', width: 1 } },
+        { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 48, y1: 48, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
+        { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 24, y1: 24, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
+      ];
+      const modelAnnots = [
+        { xref: 'paper', x: 1.01, y: 48, text: 'Grade A ≥48h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
+        { xref: 'paper', x: 1.01, y: 24, text: 'Grade B ≥24h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
+      ];
+      if (appState.aiExplainSource === 'simulated') {
+        modelShapes.push({ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: aiCtx.pred_rem, y1: aiCtx.pred_rem, line: { dash: 'dash', color: '#0F766E', width: 1.6 } });
+        modelAnnots.push({ xref: 'paper', x: 1.01, y: aiCtx.pred_rem, text: `Sim ${aiCtx.pred_rem.toFixed(1)}h`, showarrow: false, xanchor: 'left', font: { size: 11, color: '#0F766E' } });
+      }
       plotChart('mgmtModelChart', traces, {
-        height: 340, margin: { t: 46, b: 48, l: 52, r: 78 },
+        height: 340, margin: { t: 46, b: 60, l: 52, r: 82 },
         xaxis: { title: 'Reading #' }, yaxis: { title: 'Remaining hours (h)' },
-        shapes: [
-          { type: 'line', x0: ctx.step, x1: ctx.step, yref: 'paper', y0: 0, y1: 1, line: { dash: 'dot', color: '#0F172A', width: 1 } },
-          { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 48, y1: 48, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
-          { type: 'line', xref: 'paper', x0: 0, x1: 1, y0: 24, y1: 24, line: { dash: 'dot', color: '#CBD5E1', width: 1 } },
-        ],
-        annotations: [
-          { xref: 'paper', x: 1.01, y: 48, text: 'Grade A ≥48h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
-          { xref: 'paper', x: 1.01, y: 24, text: 'Grade B ≥24h', showarrow: false, xanchor: 'left', font: { size: 11, color: '#64748B' } },
-        ],
+        shapes: modelShapes,
+        annotations: modelAnnots,
       });
     }
 
     bindMgmtStripEvents();
     bindMgmtEngEvents();
+    bindSwipeStacks();
   }
 
   function renderMgmtTrends() {
@@ -2349,7 +2733,7 @@
     const batches = getUniqueBatches(rows);
     const w = P.ESP32_WEIGHTS;
     const sgn = (v) => (v >= 0 ? '+' : '−');
-    const eqWrapped = `Remaining Hours = max(0, ${w.bias.toFixed(4)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(4)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(4)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(4)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(4)}·ThermalHours)`;
+    const eqWrapped = `Remaining Hours = max(0, ${w.bias.toFixed(2)} ${sgn(w.w_temp)} ${Math.abs(w.w_temp).toFixed(2)}·Temp ${sgn(w.w_rh)} ${Math.abs(w.w_rh).toFixed(2)}·RH ${sgn(w.w_gas)} ${Math.abs(w.w_gas).toFixed(2)}·Gas ${sgn(w.w_thermal)} ${Math.abs(w.w_thermal).toFixed(2)}·ThermalHours)`;
     const cppCode = `// Raw-space unscaled weights synced with firmware/ml_export/model_weights.h\nstatic constexpr float SHELF_BIAS           = ${w.bias.toFixed(6)}f;\nstatic constexpr float SHELF_W_TEMP         = ${w.w_temp.toFixed(6)}f;\nstatic constexpr float SHELF_W_RH           = ${w.w_rh.toFixed(6)}f;\nstatic constexpr float SHELF_W_GAS          = ${w.w_gas.toFixed(6)}f;\nstatic constexpr float SHELF_W_THERMAL      = ${w.w_thermal.toFixed(6)}f;\n\n// Variable Fan Speed Ridge + Active Ethylene Gas-Purge Hysteresis\nstatic constexpr float FAN_BIAS             = ${w.fan_bias.toFixed(6)}f;\nstatic constexpr float FAN_W_TEMP           = ${w.fan_w_temp.toFixed(6)}f;\nstatic constexpr float FAN_W_RH             = ${w.fan_w_rh.toFixed(6)}f;\nstatic constexpr float FAN_W_GAS            = ${w.fan_w_gas.toFixed(6)}f;\nstatic constexpr float GAS_PURGE_ON_PPM     = ${w.gas_purge_on_ppm.toFixed(1)}f;\nstatic constexpr float GAS_PURGE_OFF_PPM    = ${w.gas_purge_off_ppm.toFixed(1)}f;\nstatic constexpr int   GAS_PURGE_MIN_FAN_PCT = ${w.gas_purge_min_fan_pct};`;
 
     const pinout = [
@@ -2473,13 +2857,14 @@
       appState.liveRefreshInterval = e.target.value;
       renderAll();
     });
-    document.getElementById('mFileUpload')?.addEventListener('change', (e) => {
-      const file = e.target.files?.[0];
-      if (!file) return;
-      const reader = new FileReader();
-      reader.onload = () => {
+    document.getElementById('mFileUpload')?.addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      let addedCount = 0;
+      let totalNewRows = 0;
+      for (const file of files) {
         try {
-          const text = String(reader.result || '');
+          const text = await file.text();
           let parsed = [];
           if (file.name.toLowerCase().endsWith('.json')) {
             const raw = JSON.parse(text);
@@ -2488,45 +2873,70 @@
             const lines = text.trim().split(/\r?\n/);
             const hdr = lines[0].split(',').map((h) => h.trim().toLowerCase());
             for (let i = 1; i < lines.length; i++) {
+              if (!lines[i].trim()) continue;
               const vals = lines[i].split(',');
               const obj = {};
               hdr.forEach((h, j) => { obj[h] = vals[j]?.trim(); });
               parsed.push(obj);
             }
           }
+          const fallbackBatch = file.name.replace(/\.[^.]+$/, '') || `Uploaded_${appState.uploadedFiles.length + 1}`;
           const fallbackBaseMs = Date.now() - Math.max(0, parsed.length - 1) * 60000;
-          appState.uploadedRows = parsed.map((r, i) => {
+          const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+          const boolVal = (v) => {
+            if (v === null || v === undefined || v === '') return null;
+            if (typeof v === 'boolean') return v;
+            const s = String(v).trim().toLowerCase();
+            if (s === 'true' || s === '1' || s === 'yes' || s === 'on') return true;
+            if (s === 'false' || s === '0' || s === 'no' || s === 'off') return false;
+            return null;
+          };
+          const fileRows = parsed.map((r, i) => {
             const rawTs = r.created_at || r.Created_At || r.recorded_at || r.Recorded_At;
-            const num = (v) => (v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
-            return {
+            const row = {
               id: i + 1,
-              batch_id: r.batch_id || r.BatchID || r.batchid || 'Uploaded_1',
+              batch_id: r.batch_id || r.BatchID || r.batchid || fallbackBatch,
               crate_id: r.crate_id || r.Crate_ID || 'crate-01',
               temp: Number(r.temp ?? r.Temp),
               rh: Number(r.rh ?? r.RH),
               gas: Number(r.gas ?? r.Gas),
               thermal_hours: Number(r.thermal_hours ?? r.Thermal_Hours ?? 0),
-              remaining_hours: r.remaining_hours != null || r.Remaining_Hours != null ? Number(r.remaining_hours ?? r.Remaining_Hours) : null,
+              remaining_hours: num(r.remaining_hours ?? r.Remaining_Hours),
               temp_out: num(r.temp_out ?? r.Temp_Out),
               rh_out: num(r.rh_out ?? r.RH_Out),
               fan_duty_pct: num(r.fan_duty_pct ?? r.Fan_Duty_Pct),
-              pump_on: r.pump_on != null ? Boolean(r.pump_on) : null,
-              solar_charging: r.solar_charging != null ? Boolean(r.solar_charging) : null,
+              pump_on: boolVal(r.pump_on ?? r.Pump_On),
+              solar_charging: boolVal(r.solar_charging ?? r.Solar_Charging),
               battery_pct: num(r.battery_pct ?? r.Battery_Pct),
               battery_v: num(r.battery_v ?? r.Battery_V),
               uptime_sec: num(r.uptime_sec),
               created_at: rawTs || new Date(fallbackBaseMs + i * 60000).toISOString(),
             };
+            const act = num(r.actual_remaining_hours ?? r.trial_remaining_hours ?? r.measured_remaining_hours);
+            if (act !== null) row.actual_remaining_hours = act;
+            return row;
           }).filter((r) => Number.isFinite(r.temp) && Number.isFinite(r.rh));
-          appState.uploadedFileName = file.name;
-          appState.selBatch = null;
-          showToast(`Loaded ${appState.uploadedRows.length} readings from ${file.name}`);
-          renderAll();
+
+          const existingIdx = appState.uploadedFiles.findIndex((f) => f.name === file.name);
+          if (existingIdx >= 0) {
+            appState.uploadedFiles[existingIdx] = { name: file.name, rows: fileRows };
+          } else {
+            appState.uploadedFiles.push({ name: file.name, rows: fileRows });
+          }
+          addedCount += 1;
+          totalNewRows += fileRows.length;
         } catch (err) {
-          showToast(`Could not parse file: ${err.message}`);
+          showToast(`Could not parse ${file.name}: ${err.message}`);
         }
-      };
-      reader.readAsText(file);
+      }
+      e.target.value = '';
+      appState.uploadedRows = appState.uploadedFiles.flatMap((f) => f.rows).map((r, idx) => ({ ...r, id: idx + 1 }));
+      appState.uploadedFileName = appState.uploadedFiles.map((f) => f.name).join(', ');
+      if (!appState.selBatch) appState.selBatch = null;
+      if (addedCount > 0) {
+        showToast(`Added ${totalNewRows} readings from ${addedCount === 1 ? files[0].name : `${addedCount} files`} (${appState.uploadedRows.length} total)`);
+        renderAll();
+      }
     });
   }
 
@@ -3458,7 +3868,31 @@
     }
   }, true);
 
+  document.addEventListener('pointerover', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) showFloatTipFor(tipBtn);
+  });
+  document.addEventListener('pointerout', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn && !tipBtn.contains(e.relatedTarget)) hideFloatTip();
+  });
+  document.addEventListener('focusin', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) showFloatTipFor(tipBtn);
+  });
+  document.addEventListener('focusout', (e) => {
+    if (e.target.closest('.mgmt-swipe-box .kpi-tip')) hideFloatTip();
+  });
+
   document.addEventListener('click', (e) => {
+    const tipBtn = e.target.closest('.mgmt-swipe-box .kpi-tip');
+    if (tipBtn) {
+      e.stopPropagation();
+      showFloatTipFor(tipBtn);
+      return;
+    }
+    hideFloatTip();
+
     // Popover toggle
     const popBtn = e.target.closest('[data-pop]');
     if (popBtn) {
@@ -3466,12 +3900,23 @@
       const targetId = popBtn.dataset.pop;
       const target = document.getElementById(targetId);
       const wasOpen = target?.classList.contains('open');
-      document.querySelectorAll('.popover-body.open').forEach((p) => p.classList.remove('open'));
-      if (target && !wasOpen) target.classList.add('open');
+      document.querySelectorAll('.popover-body.open').forEach((p) => {
+        p.classList.remove('open');
+        p.classList.remove('popover-fixed');
+      });
+      if (target && !wasOpen) {
+        target.classList.add('open');
+        if (popBtn.closest('.mgmt-ctrl-card')) {
+          positionFixedPopover(target, popBtn);
+        }
+      }
       return;
     }
     if (!e.target.closest('.popover-body')) {
-      document.querySelectorAll('.popover-body.open').forEach((p) => p.classList.remove('open'));
+      document.querySelectorAll('.popover-body.open').forEach((p) => {
+        p.classList.remove('open');
+        p.classList.remove('popover-fixed');
+      });
     }
 
     // Mode & Nav switches
@@ -3656,6 +4101,37 @@
     } else if (act === 'reset-demo') { resetDemo(); }
     else if (act === 'unit-mode') { appState.mgmtUnitMode = val; renderAll(); }
     else if (act === 'mgmt-subtab') { appState.mgmtSubtab = val; renderAll(); }
+    else if (act === 'mgmt-ctrl-tab') { appState.mgmtCtrlTab = val; renderAll(); }
+    else if (act === 'toggle-mob-3d') {
+      appState.mobile3dUnlocked = !appState.mobile3dUnlocked;
+      const guard = document.getElementById('mgmt3dMobGuard');
+      const btn = document.getElementById('mgmt3dMobBtn');
+      if (guard) guard.classList.toggle('unlocked', appState.mobile3dUnlocked);
+      if (btn) {
+        btn.classList.toggle('active', appState.mobile3dUnlocked);
+        btn.textContent = appState.mobile3dUnlocked ? 'Done (scroll page)' : 'Tap to rotate 3D';
+      }
+      syncVault3DPosition();
+    }
+    else if (act === 'ai-source') { appState.aiExplainSource = val; renderAll(); }
+    else if (act === 'remove-uploaded-file') {
+      const idx = Number(val);
+      if (idx >= 0 && idx < appState.uploadedFiles.length) {
+        const removed = appState.uploadedFiles.splice(idx, 1)[0];
+        appState.uploadedRows = appState.uploadedFiles.flatMap((f) => f.rows).map((r, i) => ({ ...r, id: i + 1 }));
+        appState.uploadedFileName = appState.uploadedFiles.map((f) => f.name).join(', ');
+        appState.selBatch = null;
+        showToast(`Removed ${removed.name}`);
+        renderAll();
+      }
+    } else if (act === 'clear-uploaded-files') {
+      appState.uploadedFiles = [];
+      appState.uploadedRows = [];
+      appState.uploadedFileName = '';
+      appState.selBatch = null;
+      showToast('Cleared all uploaded files.');
+      renderAll();
+    }
     else if (act === 'roi-reset') {
       Object.assign(appState, {
         roiPreset: 'Banana', roiCapex: 640.56, roiPNormal: 5.00, roiBatchKg: 7.5, roiBatchesMo: 8,
@@ -3706,8 +4182,21 @@
   window.addEventListener('resize', () => {
     syncSpringPill('agModeTrack', 'agModePill', '.mode-item.active');
     if (appState.viewMode === 'management') syncSpringPill('agNavTrack', 'agNavPill', '.nav-item.active');
+    hideFloatTip();
+    document.querySelectorAll('.popover-body.popover-fixed.open').forEach((p) => {
+      p.classList.remove('open');
+      p.classList.remove('popover-fixed');
+    });
     syncVault3DPosition();
+    bindSwipeStacks();
   });
+  window.addEventListener('scroll', () => {
+    hideFloatTip();
+    document.querySelectorAll('.popover-body.popover-fixed.open').forEach((p) => {
+      p.classList.remove('open');
+      p.classList.remove('popover-fixed');
+    });
+  }, { passive: true });
 
   // Boot
   initSupabaseSync();
